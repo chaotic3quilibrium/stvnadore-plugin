@@ -107,6 +107,10 @@ public final class StvnSettings implements PersistentStateComponent<StvnSettings
         public NestedContainerWrapPolicy payloadNestedWrapPolicy = NestedContainerWrapPolicy.PRESERVE_AUTHORED;
         /** If true, encodes characters {@code > 0x7F} as uppercase {@code \u005CuXXXX} when converting fenced strings to simple strings. */
         public boolean escapeNonAsciiInSimpleStrings = false;
+        /** If true, starts an in-place live-template fence tag rename after converting strings to fenced blocks. */
+        public boolean autoRenameFenceTagOnConversion = false;
+        /** If true, restores the original interior caret and scroll position after completing a fence tag rename. */
+        public boolean restoreCaretAfterFenceTagRename = true;
         /** Cell ellipsis placement mode in the Namespace Dependencies Browser. */
         public NamespaceEllipsisMode browserEllipsisMode = NamespaceEllipsisMode.MIDDLE;
         /** Trailing suffix code-point count preserved under {@link NamespaceEllipsisMode#MIDDLE}. */
@@ -151,6 +155,28 @@ public final class StvnSettings implements PersistentStateComponent<StvnSettings
     public boolean isEscapeNonAsciiInSimpleStrings() {
         synchronized (lock) {
             return myState.escapeNonAsciiInSimpleStrings;
+        }
+    }
+
+    /**
+     * Returns whether forward string-to-fenced conversions immediately start an in-place fence tag rename.
+     *
+     * @return {@code true} when post-conversion live-template tag rename is enabled; {@code false} by default
+     */
+    public boolean isAutoRenameFenceTagOnConversion() {
+        synchronized (lock) {
+            return myState.autoRenameFenceTagOnConversion;
+        }
+    }
+
+    /**
+     * Returns whether {@code Shift+F6} fence tag rename restores the original interior body caret and viewport.
+     *
+     * @return {@code true} by default; {@code false} when the caret stays on the snapped delimiter
+     */
+    public boolean isRestoreCaretAfterFenceTagRename() {
+        synchronized (lock) {
+            return myState.restoreCaretAfterFenceTagRename;
         }
     }
 

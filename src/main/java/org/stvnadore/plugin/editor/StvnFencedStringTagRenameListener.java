@@ -8,6 +8,8 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.RangeMarker;
+import com.intellij.openapi.editor.ScrollType;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiDocumentManager;
@@ -15,12 +17,22 @@ import com.intellij.psi.PsiFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.plugin.editor.StvnFencedStringPsiSupport.PostRenameCaretPolicy;
+import org.stvnadore.plugin.settings.StvnSettings;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil.DelimiterSide;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil.FencedDelimiterSpan;
 
-import java.util.regex.Pattern;
+import java.awt.Point;
+import java.awt.Rectangle;
 
 /**
- * Intercepts template completion for fenced string tag renames.
- * Enforces Rule STR-04 character class constraints and blocks delimiter collisions inside the payload.
+ * Intercepts template completion and cancellation for fenced string tag renames.
+ * <p>
+ * Enforces Rule {@code STR-04} character class constraints, blocks delimiter collisions inside the payload,
+ * guarantees exact {@code [originalTag]} restoration on rollback or {@code Esc} cancellation (even when the
+ * in-flight tag is cleared to {@code ""}), and applies post-rename caret and viewport restoration policies.
  */
 @NullMarked
 public final class StvnFencedStringTagRenameListener extends TemplateEditingAdapter {
@@ -37,142 +49,159 @@ public final class StvnFencedStringTagRenameListener extends TemplateEditingAdap
     public static final String INVALID_TAG_ERROR_MSG =
         "Cannot rename tag: tag must match ^[a-zA-Z0-9_-]{1,256}$ and cannot be empty or contain whitespace.";
 
-    private static final Pattern VALID_TAG_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,256}$");
-
     private final Project project;
     private final Editor editor;
     private final PsiFile file;
-    private final int elementStartOffset;
+    private final FencedDelimiterSpan initialSpan;
+    private final RangeMarker openBracketedTagMarker;
+    private final RangeMarker closeBracketedTagMarker;
     private final String originalTag;
-    private final TextRange originalOpenTagRange;
-    private final TextRange originalCloseTagRange;
-    private final int payloadRelativeStart;
-    private final int payloadRelativeEnd;
-    private final int initialCaretOffset;
-    private final boolean inCloseTag;
-    private final int openBracketIdx;
+    private final DelimiterSide primarySide;
+    private final PostRenameCaretPolicy caretPolicy;
+    private final int referenceCaretOffset;
+    private final boolean startedInInterior;
+    private final int initialHorizontalScrollOffset;
+    private final int initialVerticalScrollOffset;
 
     private @Nullable String committedTag = null;
     private boolean reverted = false;
 
     /**
-     * Constructs a new StvnFencedStringTagRenameListener instance.
+     * Constructs a new {@code StvnFencedStringTagRenameListener} instance.
      *
-     * @param project the active IntelliJ project
-     * @param editor the current text editor
-     * @param file the containing PSI file
-     * @param elementStartOffset start offset of the fenced string element
-     * @param originalTag the original tag name before editing
-     * @param originalOpenTagRange document range of the opening tag
-     * @param originalCloseTagRange document range of the closing tag
-     * @param payloadRelativeStart relative start offset of the inner payload
-     * @param payloadRelativeEnd relative end offset of the inner payload
-     * @param initialCaretOffset caret offset before initiating rename
-     * @param inCloseTag whether the rename was initiated from the closing tag
-     * @param openBracketIdx relative index of the opening bracket
+     * @param project                       active IntelliJ project
+     * @param editor                        current text editor
+     * @param file                          containing STVN PSI file
+     * @param initialSpan                   parsed fenced delimiter coordinates prior to template start
+     * @param openBracketedTagMarker        non-greedy marker spanning {@code [TAG]} in {@code """[TAG]}
+     * @param closeBracketedTagMarker       non-greedy marker spanning {@code [TAG]} in {@code [TAG]"""}
+     * @param primarySide                   snapped primary delimiter side
+     * @param caretPolicy                   post-rename caret placement policy
+     * @param referenceCaretOffset          initial caret offset (for {@code Shift+F6}) or target body/prefix offset
+     * @param startedInInterior             whether {@code Shift+F6} started strictly inside body content
+     * @param initialHorizontalScrollOffset editor horizontal scroll offset before template start
+     * @param initialVerticalScrollOffset   editor vertical scroll offset before template start
      */
-    public StvnFencedStringTagRenameListener(Project project,
-                                            Editor editor,
-                                            PsiFile file,
-                                            int elementStartOffset,
-                                            String originalTag,
-                                            TextRange originalOpenTagRange,
-                                            TextRange originalCloseTagRange,
-                                            int payloadRelativeStart,
-                                            int payloadRelativeEnd,
-                                            int initialCaretOffset,
-                                            boolean inCloseTag,
-                                            int openBracketIdx) {
+    public StvnFencedStringTagRenameListener(
+            Project project,
+            Editor editor,
+            PsiFile file,
+            FencedDelimiterSpan initialSpan,
+            RangeMarker openBracketedTagMarker,
+            RangeMarker closeBracketedTagMarker,
+            DelimiterSide primarySide,
+            PostRenameCaretPolicy caretPolicy,
+            int referenceCaretOffset,
+            boolean startedInInterior,
+            int initialHorizontalScrollOffset,
+            int initialVerticalScrollOffset
+    ) {
         this.project = project;
         this.editor = editor;
         this.file = file;
-        this.elementStartOffset = elementStartOffset;
-        this.originalTag = originalTag;
-        this.originalOpenTagRange = originalOpenTagRange;
-        this.originalCloseTagRange = originalCloseTagRange;
-        this.payloadRelativeStart = payloadRelativeStart;
-        this.payloadRelativeEnd = payloadRelativeEnd;
-        this.initialCaretOffset = initialCaretOffset;
-        this.inCloseTag = inCloseTag;
-        this.openBracketIdx = openBracketIdx;
+        this.initialSpan = initialSpan;
+        this.openBracketedTagMarker = openBracketedTagMarker;
+        this.closeBracketedTagMarker = closeBracketedTagMarker;
+        this.originalTag = initialSpan.tag();
+        this.primarySide = primarySide;
+        this.caretPolicy = caretPolicy;
+        this.referenceCaretOffset = referenceCaretOffset;
+        this.startedInInterior = startedInInterior;
+        this.initialHorizontalScrollOffset = initialHorizontalScrollOffset;
+        this.initialVerticalScrollOffset = initialVerticalScrollOffset;
     }
 
     @Override
     public void beforeTemplateFinished(@NotNull TemplateState state, Template template) {
         String newTag = extractProposedTag(state);
 
-        // Constraint 1: Character class and length bounds
-        if (newTag == null || !VALID_TAG_PATTERN.matcher(newTag).matches()) {
+        if (newTag == null || !StvnFencedStringDelimiterUtil.isValidFenceTag(newTag)) {
             revertToOriginalTag();
             HintManager.getInstance().showErrorHint(editor, INVALID_TAG_ERROR_MSG);
             return;
         }
 
-        // Constraint 2: Payload delimiter collision guard
         if (hasPayloadCollision(newTag)) {
             revertToOriginalTag();
             HintManager.getInstance().showErrorHint(editor, COLLISION_ERROR_MSG);
             return;
         }
 
-        // Commit valid document changes
         this.committedTag = newTag;
         PsiDocumentManager.getInstance(project).commitDocument(editor.getDocument());
     }
 
     @Override
     public void templateCancelled(Template template) {
-        revertToOriginalTag();
+        try {
+            revertToOriginalTag();
+            applyRollbackCaretAndViewport();
+        } finally {
+            disposeMarkers();
+        }
     }
 
     @Override
     public void templateFinished(@NotNull Template template, boolean brokenOff) {
-        Document doc = editor.getDocument();
-        if (reverted) {
-            if (initialCaretOffset >= 0 && initialCaretOffset <= doc.getTextLength()) {
-                editor.getCaretModel().moveToOffset(initialCaretOffset);
+        try {
+            Document doc = editor.getDocument();
+            if (reverted) {
+                applyRollbackCaretAndViewport();
+                return;
             }
-            return;
-        }
 
-        String newTag = this.committedTag;
-        int openTagStart = elementStartOffset + openBracketIdx + 1;
-        if (newTag == null) {
-            int openCloseBracket = doc.getText().indexOf(']', openTagStart);
-            if (openCloseBracket > openTagStart) {
-                newTag = doc.getText(new TextRange(openTagStart, openCloseBracket));
-            } else {
-                newTag = originalTag;
-            }
-        }
-
-        if (!inCloseTag) {
-            int targetOffset = openTagStart + newTag.length();
-            if (targetOffset >= 0 && targetOffset <= doc.getTextLength()) {
-                editor.getCaretModel().moveToOffset(targetOffset);
-            }
-        } else {
-            int delta = newTag.length() - originalTag.length();
-            int closingTagStart = elementStartOffset + originalCloseTagRange.getStartOffset() + delta;
-            if (closingTagStart < 0 || closingTagStart + newTag.length() > doc.getTextLength() ||
-                !doc.getText(new TextRange(closingTagStart, closingTagStart + newTag.length())).equals(newTag)) {
-                String fullText = doc.getText();
-                int searchBoundary = Math.min(fullText.length(), elementStartOffset + payloadRelativeEnd + delta + 300);
-                int lastTriple = fullText.lastIndexOf("\"\"\"", searchBoundary);
-                if (lastTriple > elementStartOffset) {
-                    int closeBracket = fullText.lastIndexOf(']', lastTriple);
-                    if (closeBracket > elementStartOffset) {
-                        int openBracket = fullText.lastIndexOf('[', closeBracket);
-                        if (openBracket >= 0 && openBracket < closeBracket) {
-                            closingTagStart = openBracket + 1;
-                        }
-                    }
+            int elementStartOffset = initialSpan.fullRange().startOffset();
+            String newTag = this.committedTag;
+            int openTagStart = initialSpan.openTagRange().startOffset();
+            if (newTag == null) {
+                if (openBracketedTagMarker.isValid()
+                        && openBracketedTagMarker.getEndOffset() >= openBracketedTagMarker.getStartOffset() + 2) {
+                    newTag = doc.getText(new TextRange(
+                        openBracketedTagMarker.getStartOffset() + 1,
+                        openBracketedTagMarker.getEndOffset() - 1
+                    ));
+                } else {
+                    newTag = originalTag;
                 }
             }
-            int targetOffset = closingTagStart + newTag.length();
-            if (targetOffset >= 0 && targetOffset <= doc.getTextLength()) {
-                editor.getCaretModel().moveToOffset(targetOffset);
+
+            if (caretPolicy == PostRenameCaretPolicy.CONVERSION_OPEN_TRIPLE_QUOTE_PREFIX) {
+                int prefixCaret = Math.clamp(elementStartOffset + 3, 0, doc.getTextLength());
+                editor.getCaretModel().moveToOffset(prefixCaret);
+                return;
             }
+
+            if (caretPolicy == PostRenameCaretPolicy.RECOVERY_INTERIOR_BODY_LINE) {
+                int bodyCaret = StvnFencedStringDelimiterUtil.computeRestoredInteriorCaretOffset(
+                    referenceCaretOffset, originalTag.length(), newTag.length(), doc.getTextLength()
+                );
+                editor.getCaretModel().moveToOffset(bodyCaret);
+                return;
+            }
+
+            if (startedInInterior && StvnSettings.getInstance(project).isRestoreCaretAfterFenceTagRename()) {
+                int restoredOffset = StvnFencedStringDelimiterUtil.computeRestoredInteriorCaretOffset(
+                    referenceCaretOffset, originalTag.length(), newTag.length(), doc.getTextLength()
+                );
+                editor.getCaretModel().moveToOffset(restoredOffset);
+                restoreViewportScroll(restoredOffset);
+                return;
+            }
+
+            if (primarySide == DelimiterSide.OPEN) {
+                int targetOffset = openBracketedTagMarker.isValid()
+                    ? openBracketedTagMarker.getEndOffset() - 1
+                    : openTagStart + newTag.length();
+                editor.getCaretModel().moveToOffset(Math.clamp(targetOffset, 0, doc.getTextLength()));
+            } else {
+                int delta = newTag.length() - originalTag.length();
+                int targetOffset = closeBracketedTagMarker.isValid()
+                    ? closeBracketedTagMarker.getEndOffset() - 1
+                    : initialSpan.closeTagRange().startOffset() + delta + newTag.length();
+                editor.getCaretModel().moveToOffset(Math.clamp(targetOffset, 0, doc.getTextLength()));
+            }
+        } finally {
+            disposeMarkers();
         }
     }
 
@@ -182,7 +211,7 @@ public final class StvnFencedStringTagRenameListener extends TemplateEditingAdap
             return editor.getDocument().getText(range);
         }
         var value = state.getVariableValue("TAG");
-        if (value != null && !value.getText().isEmpty()) {
+        if (value != null) {
             return value.getText();
         }
         return null;
@@ -191,21 +220,27 @@ public final class StvnFencedStringTagRenameListener extends TemplateEditingAdap
     private boolean hasPayloadCollision(String newTag) {
         Document doc = editor.getDocument();
         int docLength = doc.getTextLength();
-        int delta = newTag.length() - originalTag.length();
-        int absPayloadStart = elementStartOffset + payloadRelativeStart + delta;
-        int absPayloadEnd = elementStartOffset + payloadRelativeEnd + delta;
+        int openDelta;
+        if (openBracketedTagMarker.isValid()) {
+            int inFlightOpenTagLen = Math.max(
+                0,
+                openBracketedTagMarker.getEndOffset() - openBracketedTagMarker.getStartOffset() - 2
+            );
+            openDelta = inFlightOpenTagLen - originalTag.length();
+        } else {
+            openDelta = newTag.length() - originalTag.length();
+        }
+        int absPayloadStart = initialSpan.openLineBreakEndOffset() + openDelta;
+        int absPayloadEnd = closeBracketedTagMarker.isValid()
+            ? closeBracketedTagMarker.getStartOffset()
+            : initialSpan.closeDelimiterRange().startOffset() + openDelta;
 
         if (absPayloadStart < 0 || absPayloadEnd > docLength || absPayloadStart > absPayloadEnd) {
             return false;
         }
 
-        String payload = doc.getText(new TextRange(absPayloadStart, absPayloadEnd));
-
-        String closingCollision = "[" + newTag + "]\"\"\"";
-        String openingCollision = "\"\"\"[" + newTag + "]";
-
-        return payload.contains(closingCollision) ||
-               payload.contains(openingCollision);
+        CharSequence payload = doc.getCharsSequence().subSequence(absPayloadStart, absPayloadEnd);
+        return StvnFencedStringDelimiterUtil.hasPayloadCollision(payload, newTag);
     }
 
     private void revertToOriginalTag() {
@@ -215,37 +250,51 @@ public final class StvnFencedStringTagRenameListener extends TemplateEditingAdap
         reverted = true;
 
         Document doc = editor.getDocument();
-        Runnable mutation = () -> {
-            String fullText = doc.getText();
-            int docLength = fullText.length();
+        String canonicalBracketedTag = StvnVocabulary.DELIM_OPEN_BRACKET
+            + originalTag
+            + StvnVocabulary.DELIM_CLOSE_BRACKET;
 
-            // 1. Locate and revert closing delimiter tag first (higher offset in document)
-            int searchBoundary = Math.min(docLength, elementStartOffset + payloadRelativeEnd + 300);
-            int lastTriple = fullText.lastIndexOf("\"\"\"", searchBoundary);
-            if (lastTriple > elementStartOffset) {
-                int closeBracket = fullText.lastIndexOf(']', lastTriple);
-                if (closeBracket > elementStartOffset) {
-                    int openBracket = fullText.lastIndexOf('[', closeBracket);
-                    if (openBracket >= 0 && openBracket < closeBracket) {
-                        doc.replaceString(openBracket + 1, closeBracket, originalTag);
+        Runnable mutation = () -> {
+            // 1. Revert closing delimiter first (higher offset) so opening marker offsets stay undisturbed
+            if (closeBracketedTagMarker.isValid()) {
+                doc.replaceString(
+                    closeBracketedTagMarker.getStartOffset(),
+                    closeBracketedTagMarker.getEndOffset(),
+                    canonicalBracketedTag
+                );
+            } else {
+                String fullText = doc.getText();
+                int lastTriple = fullText.lastIndexOf(
+                    "\"\"\"",
+                    Math.min(fullText.length(), initialSpan.closeDelimiterRange().endOffset() + 1024)
+                );
+                if (lastTriple > initialSpan.fullRange().startOffset()) {
+                    int closeBracket = fullText.lastIndexOf(']', lastTriple);
+                    int openBracket = closeBracket >= 0 ? fullText.lastIndexOf('[', closeBracket) : -1;
+                    if (openBracket >= initialSpan.fullRange().startOffset() && openBracket < closeBracket) {
+                        doc.replaceString(openBracket, closeBracket + 1, canonicalBracketedTag);
                     }
                 }
             }
 
-            // 2. Locate and revert opening delimiter tag second (lower offset in document)
-            String updatedText = doc.getText();
-            int openBracket = updatedText.indexOf('[', elementStartOffset);
-            if (openBracket >= 0) {
-                int openCloseBracket = updatedText.indexOf(']', openBracket);
-                if (openCloseBracket > openBracket) {
-                    doc.replaceString(openBracket + 1, openCloseBracket, originalTag);
+            // 2. Revert opening delimiter second (lower offset)
+            if (openBracketedTagMarker.isValid()) {
+                doc.replaceString(
+                    openBracketedTagMarker.getStartOffset(),
+                    openBracketedTagMarker.getEndOffset(),
+                    canonicalBracketedTag
+                );
+            } else {
+                String updatedText = doc.getText();
+                int openBracket = updatedText.indexOf('[', initialSpan.fullRange().startOffset());
+                int closeBracket = openBracket >= 0 ? updatedText.indexOf(']', openBracket + 1) : -1;
+                if (openBracket >= 0 && closeBracket > openBracket) {
+                    doc.replaceString(openBracket, closeBracket + 1, canonicalBracketedTag);
                 }
             }
 
-            PsiDocumentManager.getInstance(project).commitDocument(doc);
-
-            if (initialCaretOffset >= 0 && initialCaretOffset <= doc.getTextLength()) {
-                editor.getCaretModel().moveToOffset(initialCaretOffset);
+            if (file.isValid()) {
+                PsiDocumentManager.getInstance(project).commitDocument(doc);
             }
         };
 
@@ -254,5 +303,32 @@ public final class StvnFencedStringTagRenameListener extends TemplateEditingAdap
         } else {
             WriteCommandAction.runWriteCommandAction(project, mutation);
         }
+    }
+
+    private void applyRollbackCaretAndViewport() {
+        Document doc = editor.getDocument();
+        int target = Math.clamp(referenceCaretOffset, 0, doc.getTextLength());
+        editor.getCaretModel().moveToOffset(target);
+        if (startedInInterior) {
+            restoreViewportScroll(target);
+        }
+    }
+
+    private void restoreViewportScroll(int caretOffset) {
+        var scrollingModel = editor.getScrollingModel();
+        scrollingModel.scrollHorizontally(initialHorizontalScrollOffset);
+        scrollingModel.scrollVertically(initialVerticalScrollOffset);
+        Rectangle visibleArea = scrollingModel.getVisibleArea();
+        if (visibleArea.width > 0 && visibleArea.height > 0) {
+            Point caretPoint = editor.visualPositionToXY(editor.offsetToVisualPosition(caretOffset));
+            if (!visibleArea.contains(caretPoint)) {
+                scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE);
+            }
+        }
+    }
+
+    private void disposeMarkers() {
+        openBracketedTagMarker.dispose();
+        closeBracketedTagMarker.dispose();
     }
 }

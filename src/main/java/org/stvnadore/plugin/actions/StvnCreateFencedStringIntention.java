@@ -21,8 +21,12 @@ import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.StvnBundle;
 import org.stvnadore.plugin.StvnFileType;
 import org.stvnadore.plugin.StvnLanguage;
+import org.stvnadore.plugin.editor.StvnFencedStringPsiSupport;
+import org.stvnadore.plugin.editor.StvnFencedStringPsiSupport.PostRenameCaretPolicy;
 import org.stvnadore.plugin.intentions.StvnContainerLayoutUtil;
 import org.stvnadore.plugin.intentions.StvnConvertEscapedStringToFencedIntention;
+import org.stvnadore.plugin.settings.StvnSettings;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil.DelimiterSide;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.StringLiteral;
@@ -42,6 +46,7 @@ public final class StvnCreateFencedStringIntention
         implements PriorityAction {
 
     private static final String DEFAULT_RECOVERY_TAG = "FENCE";
+    private static final String FENCE_START_SENTINEL = "\u0000FENCE\u0000";
     private static final String CARE_SENTINEL = "\u0000CARET\u0000";
 
     /**
@@ -172,7 +177,9 @@ public final class StvnCreateFencedStringIntention
 
         String lineSep = doc.getText().contains("\r\n") ? "\r\n" : "\n";
         String tagToken = StvnVocabulary.DELIM_OPEN_BRACKET + DEFAULT_RECOVERY_TAG + StvnVocabulary.DELIM_CLOSE_BRACKET;
-        boolean commitPhysical = file.isPhysical() && !IntentionPreviewUtils.isPreviewElement(file);
+        boolean commitPhysical = file.isPhysical()
+            && !IntentionPreviewUtils.isPreviewElement(file)
+            && !IntentionPreviewUtils.isPreviewElement(element);
 
         if (tryExpandIncompleteFenceInsideMap(project, file, doc, editor, lineStart, lineText, tripleIdx, lineSep, tagToken, commitPhysical)) {
             return;
@@ -190,15 +197,45 @@ public final class StvnCreateFencedStringIntention
         String baseIndent = baseIndentSb.toString();
         String innerIndent = baseIndent + "  ";
 
-        int insertOffset = lineStart + tripleIdx + 3;
+        int tripleStart = lineStart + tripleIdx;
+        int insertOffset = tripleStart + 3;
         String insertion = tagToken + lineSep + innerIndent + lineSep + baseIndent + tagToken + "\"\"\"";
         doc.insertString(insertOffset, insertion);
+        int caretPos = insertOffset + tagToken.length() + lineSep.length() + innerIndent.length();
         if (commitPhysical) {
             PsiDocumentManager.getInstance(project).commitDocument(doc);
+            finishRecoveryCaretOrAutoRename(project, editor, file, doc, tripleStart, caretPos);
+            return;
         }
 
-        int caretPos = insertOffset + tagToken.length() + lineSep.length() + innerIndent.length();
         editor.getCaretModel().moveToOffset(caretPos);
+    }
+
+    private static void finishRecoveryCaretOrAutoRename(
+            Project project,
+            Editor editor,
+            PsiFile file,
+            Document doc,
+            int materializedFenceStart,
+            int bodyCaretOffset
+    ) {
+        int clampedBodyCaret = Math.clamp(bodyCaretOffset, 0, doc.getTextLength());
+        if (StvnSettings.getInstance(project).isAutoRenameFenceTagOnConversion()) {
+            var resolvedOpt = StvnFencedStringPsiSupport.findFencedStringStartingAt(file, materializedFenceStart);
+            if (resolvedOpt.isPresent()) {
+                StvnFencedStringPsiSupport.startFenceTagRenameTemplate(
+                    project,
+                    editor,
+                    file,
+                    resolvedOpt.get(),
+                    DelimiterSide.OPEN,
+                    PostRenameCaretPolicy.RECOVERY_INTERIOR_BODY_LINE,
+                    clampedBodyCaret
+                );
+                return;
+            }
+        }
+        editor.getCaretModel().moveToOffset(clampedBodyCaret);
     }
 
     private static boolean tryExpandIncompleteFenceInsideMap(
@@ -264,13 +301,21 @@ public final class StvnCreateFencedStringIntention
             sb.append(lineSep).append(mapIndent).append(StvnVocabulary.DELIM_CLOSE_BRACE);
 
             String rendered = sb.toString();
-            int sentinelIdx = rendered.indexOf(CARE_SENTINEL);
-            String cleanRendered = rendered.replace(CARE_SENTINEL, "");
+            int fenceSentinelIdx = rendered.indexOf(FENCE_START_SENTINEL);
+            String withoutFenceSentinel = rendered.replace(FENCE_START_SENTINEL, "");
+            int sentinelIdx = withoutFenceSentinel.indexOf(CARE_SENTINEL);
+            String cleanRendered = withoutFenceSentinel.replace(CARE_SENTINEL, "");
             int replaceStart = lineStart + outerBraceOpen;
             int replaceEnd = lineStart + outerBraceClose + 1;
             doc.replaceString(replaceStart, replaceEnd, cleanRendered);
             if (commitPhysical) {
                 PsiDocumentManager.getInstance(project).commitDocument(doc);
+                if (sentinelIdx >= 0 && fenceSentinelIdx >= 0) {
+                    finishRecoveryCaretOrAutoRename(
+                        project, editor, file, doc, replaceStart + fenceSentinelIdx, replaceStart + sentinelIdx
+                    );
+                    return true;
+                }
             }
             if (sentinelIdx >= 0) {
                 editor.getCaretModel().moveToOffset(replaceStart + sentinelIdx);
@@ -306,17 +351,26 @@ public final class StvnCreateFencedStringIntention
         String fullReplacement = (precededOnLine ? lineSep + entryIndent : "")
             + expandedEntry
             + (followedOnLine ? lineSep + entryIndent : "");
-        int sentinelIdx = fullReplacement.indexOf(CARE_SENTINEL);
-        String cleanReplacement = fullReplacement.replace(CARE_SENTINEL, "");
+        int fenceSentinelIdx = fullReplacement.indexOf(FENCE_START_SENTINEL);
+        String withoutFenceSentinel = fullReplacement.replace(FENCE_START_SENTINEL, "");
+        int sentinelIdx = withoutFenceSentinel.indexOf(CARE_SENTINEL);
+        String cleanReplacement = withoutFenceSentinel.replace(CARE_SENTINEL, "");
 
         int startCol = precededOnLine ? retreatSpacesInLine(lineText, entryBrackOpen) : entryBrackOpen;
         int endCol = followedOnLine ? advanceSpacesInLine(lineText, entryBrackClose + 1) : entryBrackClose + 1;
-        doc.replaceString(lineStart + startCol, lineStart + endCol, cleanReplacement);
+        int replaceStart = lineStart + startCol;
+        doc.replaceString(replaceStart, lineStart + endCol, cleanReplacement);
         if (commitPhysical) {
             PsiDocumentManager.getInstance(project).commitDocument(doc);
+            if (sentinelIdx >= 0 && fenceSentinelIdx >= 0) {
+                finishRecoveryCaretOrAutoRename(
+                    project, editor, file, doc, replaceStart + fenceSentinelIdx, replaceStart + sentinelIdx
+                );
+                return true;
+            }
         }
         if (sentinelIdx >= 0) {
-            editor.getCaretModel().moveToOffset(lineStart + startCol + sentinelIdx);
+            editor.getCaretModel().moveToOffset(replaceStart + sentinelIdx);
         }
         return true;
     }
@@ -338,7 +392,7 @@ public final class StvnCreateFencedStringIntention
         }
         String slotIndent = entryIndent + "  ";
         String fenceBodyIndent = slotIndent + "  ";
-        String fenceSlot = "\"\"\"" + tagToken
+        String fenceSlot = FENCE_START_SENTINEL + "\"\"\"" + tagToken
             + lineSep + fenceBodyIndent + CARE_SENTINEL
             + lineSep + slotIndent + tagToken + "\"\"\"";
         String keySlot = tripleIsKey ? fenceSlot : normalizeStandaloneValueSnippet(project, keyCand);

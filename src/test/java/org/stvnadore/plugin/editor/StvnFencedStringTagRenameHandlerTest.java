@@ -245,7 +245,7 @@ public final class StvnFencedStringTagRenameHandlerTest extends BasePlatformTest
             handler.isAvailableOnDataContext(dataContext));
     }
 
-    public void testRenameWhenCaretIsInPayloadDoesNotTriggerHandler() {
+    public void testRenameWhenCaretIsInPayloadSnapsToDelimiterAndRestoresInteriorCaret() {
         String code = """
             {
               :type :String
@@ -258,8 +258,29 @@ public final class StvnFencedStringTagRenameHandlerTest extends BasePlatformTest
 
         var handler = new StvnFencedStringTagRenameHandler();
         DataContext dataContext = ((EditorEx) myFixture.getEditor()).getDataContext();
-        assertFalse("Handler must not trigger when caret is inside string body",
+        assertTrue("Handler must activate across the full fenced string including interior body",
             handler.isAvailableOnDataContext(dataContext));
+
+        int initialCaretOffset = myFixture.getEditor().getCaretModel().getOffset();
+        handler.invoke(getProject(), myFixture.getEditor(), myFixture.getFile(), dataContext);
+
+        TemplateState state = TemplateManagerImpl.getTemplateState(myFixture.getEditor());
+        assertNotNull("Live template state must activate from interior body", state);
+
+        myFixture.type("SQL\n");
+
+        String expected = """
+            {
+              :type :String
+              :body \"\"\"[SQL]
+              SELECT 1;
+              [SQL]\"\"\"
+            }
+            """;
+        myFixture.checkResult(expected);
+        int expectedRestoredCaret = initialCaretOffset + ("SQL".length() - "VALID".length());
+        assertEquals("Interior caret must restore with exact opening tag length delta",
+            expectedRestoredCaret, myFixture.getEditor().getCaretModel().getOffset());
     }
 
     public void testRenameCancelledRestoresInitialCaretOffset() {

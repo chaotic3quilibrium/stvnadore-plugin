@@ -126,6 +126,16 @@ intellijPlatform {
             "  <li><b>Canonical Formatting &amp; VOP Projections:</b> Column-aligned STVN 2.0.0 source formatting, Pretty/Compact IR canonicalization, hermetic <code>.stvn_d</code> / <code>.stvn</code> extraction, and zero-trust CAS repository publishing.</li>\n" +
             "</ul>")
         changeNotes.set("""
+            <h3>2.0.0 - 2026.11.28</h3>
+            <ul>
+              <li><b>Fenced String Rename UX &amp; 3-Way Delimiter Navigation:</b>
+                <ul>
+                  <li>Expanded <code>Shift+F6</code> fence-tag renaming across the full <code>[startOffset, endOffset]</code> span with nearest-delimiter snapping and configurable interior caret/scroll restoration.</li>
+                  <li>Added configurable post-conversion in-place fence-tag live-template handoff across both forward string fencing intentions under <b>Settings | Languages &amp; Frameworks | STVN</b>.</li>
+                  <li>Added three complementary <code>[TAG]</code> delimiter-jump mechanisms: <code>Ctrl+[</code> / <code>Ctrl+]</code>, <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Alt+Left</code> back-stack history.</li>
+                </ul>
+              </li>
+            </ul>
             <h3>2.0.0 - 2026.11.24</h3>
             <ul>
               <li><b>Unified <code>:use</code> Alias Inlay Hints &amp; 3-Scope Namespace Browser:</b>
@@ -688,6 +698,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnGauntletV11PostBatch3PluginSyncAndUnicodeTest*.class")
     exclude("**/StvnFencedStringRoundTripAndIntentionPriorityTest*.class")
     exclude("**/StvnCapacitySplitAndMapEntryIntentionsTest*.class")
+    exclude("**/StvnFencedStringRenameAndNavigationTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.plugin.editor.StvnFencedStringPsiSupport;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.reference.StvnConstantReference;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
@@ -50,6 +51,30 @@ public final class StvnGotoDeclarationHandler implements GotoDeclarationHandler 
 
         var file = sourceElement.getContainingFile();
         if (file == null) return null;
+
+        // 0. Balanced Rule STR-04 Fenced String Delimiter Ping-Pong ("""[TAG] <-> [TAG]""").
+        // Interior body characters return null so Ctrl+Hover never underlines multi-line body text.
+        var resolvedFenced = StvnFencedStringPsiSupport.extractValidFencedString(sourceElement);
+        if (resolvedFenced.isPresent()) {
+            var span = resolvedFenced.get().span();
+            if (span.isCaretOnOpenDelimiter(offset)) {
+                TextRange closeRange = StvnFencedStringPsiSupport.toTextRange(span.closeDelimiterRange());
+                String label = StvnVocabulary.DELIM_OPEN_BRACKET
+                    + span.tag()
+                    + StvnVocabulary.DELIM_CLOSE_BRACKET
+                    + "\"\"\"";
+                return new PsiElement[]{ new StvnFenceDelimiterNavigationTarget(file, closeRange, label) };
+            }
+            if (span.isCaretOnCloseDelimiter(offset)) {
+                TextRange openRange = StvnFencedStringPsiSupport.toTextRange(span.openDelimiterRange());
+                String label = "\"\"\""
+                    + StvnVocabulary.DELIM_OPEN_BRACKET
+                    + span.tag()
+                    + StvnVocabulary.DELIM_CLOSE_BRACKET;
+                return new PsiElement[]{ new StvnFenceDelimiterNavigationTarget(file, openRange, label) };
+            }
+            return null;
+        }
 
         // 1. MetaKindValue (#DEFS, #BODY, etc.)
         var kindVal = PsiTreeUtil.getParentOfType(sourceElement, MetaKindValue.class, false);
@@ -249,6 +274,17 @@ public final class StvnGotoDeclarationHandler implements GotoDeclarationHandler 
      */
     public @Nullable TextRange getGotoDeclarationRange(@Nullable PsiElement sourceElement, int offset, @Nullable Editor editor) {
         if (sourceElement == null || sourceElement instanceof PsiWhiteSpace || sourceElement instanceof PsiComment) {
+            return null;
+        }
+        var resolvedFenced = StvnFencedStringPsiSupport.extractValidFencedString(sourceElement);
+        if (resolvedFenced.isPresent()) {
+            var span = resolvedFenced.get().span();
+            if (span.isCaretOnOpenDelimiter(offset)) {
+                return StvnFencedStringPsiSupport.toTextRange(span.openDelimiterRange());
+            }
+            if (span.isCaretOnCloseDelimiter(offset)) {
+                return StvnFencedStringPsiSupport.toTextRange(span.closeDelimiterRange());
+            }
             return null;
         }
         var kindVal = PsiTreeUtil.getParentOfType(sourceElement, MetaKindValue.class, false);

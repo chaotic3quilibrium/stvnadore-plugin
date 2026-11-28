@@ -14,6 +14,16 @@
     ]]></description>
 
     <change-notes><![CDATA[
+      <h3>2.0.0 - 2026.11.28</h3>
+      <ul>
+        <li><b>Fenced String Rename UX &amp; 3-Way Delimiter Navigation:</b>
+          <ul>
+            <li>Expanded <code>Shift+F6</code> fence-tag renaming across the full <code>[startOffset, endOffset]</code> span with nearest-delimiter snapping and configurable interior caret/scroll restoration.</li>
+            <li>Added configurable post-conversion in-place fence-tag live-template handoff across both forward string fencing intentions under <b>Settings | Languages &amp; Frameworks | STVN</b>.</li>
+            <li>Added three complementary <code>"""[TAG]</code> &harr; <code>[TAG]"""</code> delimiter-jump mechanisms: <code>Ctrl+[</code> / <code>Ctrl+]</code> (plus <code>[...]</code> and <code>(...)</code> container code-block matching), <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Alt+Left</code> back-stack history.</li>
+          </ul>
+        </li>
+      </ul>
       <h3>2.0.0 - 2026.11.24</h3>
       <ul>
         <li><b>Unified <code>:use</code> Alias Inlay Hints &amp; 3-Scope Namespace Browser:</b>
@@ -94,11 +104,15 @@
         <!-- 1d. Dynamic Substrate Enclave Icon Provider (*.stvn_ir.* and *.stvn_cas.*) -->
         <iconProvider implementation="org.stvnadore.plugin.icons.StvnIconProvider"/>
 
-        <!-- 1b. Brace Matcher and Folding Builder -->
+        <!-- 1b. Brace Matcher, Folding Builder, and Fenced String Delimiter Navigation -->
         <lang.braceMatcher language="STVN"
                            implementationClass="org.stvnadore.plugin.editor.StvnBraceMatcher"/>
         <lang.foldingBuilder language="STVN"
                              implementationClass="org.stvnadore.plugin.editor.StvnFoldingBuilder"/>
+        <codeBlockSupportHandler language="STVN"
+                                 implementationClass="org.stvnadore.plugin.editor.StvnFencedStringCodeBlockSupportHandler"/>
+        <editorActionHandler action="EditorMatchBrace"
+                             implementationClass="org.stvnadore.plugin.editor.StvnMatchBraceActionHandler"/>
 
         <!-- 2. Core Parser Definition -->
         <lang.parserDefinition language="STVN"

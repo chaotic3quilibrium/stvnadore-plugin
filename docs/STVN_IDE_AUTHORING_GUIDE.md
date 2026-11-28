@@ -487,7 +487,12 @@ Under STVN 2.0.0 Specification § 5.3 (**Rule `STR-04`**):
   * On an escaped `"..."` string containing `\"`, `\\`, `\/`, `\n`, `\t`, or printable `\uXXXX` / emoji escapes (`"🚀\n👨‍💻"`), invoke **Convert escaped string to fenced string** (`StvnConvertEscapedStringToFencedIntention`). The two forward fencing intentions are strictly mutually exclusive, exclude all `:DateTime`, `:meta`, and `:include` literals, and reject strings containing `\r` (`\r` or `\u000D`), hazardous control/bidi/invisible scalars, unpaired surrogates, or unpreserved leading spaces.
   * On any valid `"""[TAG]...[TAG]"""` fenced string block, invoke **Convert fenced string to escaped string** (`StvnConvertFencedStringToSimpleIntention`) to decode the fenced body using context-sensitive `#preserveIndent` rules (always stripping common leading ASCII spaces on inline `#regex` and string bound facets per § 5.3 item 6) and emit a canonically escaped `"..."` literal (encoding characters `> 0x7F` as uppercase `\uXXXX` when **Escape non-ASCII characters as \uXXXX when converting to simple strings** is enabled under **Settings | Languages & Frameworks | STVN**). Leaf string conversion intentions rank #1 (`Priority.TOP`) ahead of enclosing container expand/collapse actions.
   * On any valid single-line `"..."` simple string literal, invoke **Escape non-ASCII characters as \uXXXX** (`StvnEscapeNonAsciiInStringIntention`, `Priority.NORMAL`) to encode raw UTF-16 code units `> 0x7F` as uppercase 4-hex `\uXXXX` sequences while preserving existing escapes verbatim, or invoke **Unescape \uXXXX sequences to UTF-8** (`StvnUnescapeUnicodeInStringIntention`, `Priority.NORMAL`) to decode paired UTF-16 surrogate escapes (`\uD83D\uDE80`), `\u200D` ZWJ, `\uFE0F` variation selectors, and printable Unicode scalars back to UTF-8 while keeping lone surrogates, controls, line breaks, `"`, `\`, and forbidden bidirectional/invisible scalars safely escaped.
-* **Synchronized Tag Rename (`Shift+F6`):** Renames both `"""[TAG]` and `[TAG]"""` simultaneously with payload collision protection.
+  * Enable **Start in-place fence tag rename after converting to fenced strings** under **Settings | Languages & Frameworks | STVN** (disabled by default) to launch linked live-template tag editing immediately after conversion (placing the post-`Enter` caret on the blank indented body line when recovering an incomplete opener, or immediately before `[TAG]` in `"""[TAG]` when converting an existing string).
+* **Full-Span Synchronized Tag Rename (`Shift+F6`):** Invoke `Shift+F6` anywhere inside `[startOffset, endOffset]` of a balanced `"""[TAG]` ... `[TAG]"""` block (even when both delimiters are scrolled off-screen). The editor snaps to the nearest delimiter (by line distance first, then character offset, breaking ties toward `"""[TAG]`), scrolls the active `[TAG]` slot into view, synchronizes both delimiters in real time with Rule `STR-04` collision protection, and restores your original interior body caret and viewport scroll position when **Restore original caret position after fence tag rename** (`true` by default under **Settings | Languages & Frameworks | STVN**) is enabled.
+* **Three Complementary Fence-Delimiter Jump Shortcuts (`"""[TAG]` &harr; `[TAG]"""`):**
+  * **`Ctrl+[` / `Ctrl+]`** (`Ctrl+Shift+[` / `Ctrl+Shift+]` with selection): Jump or select to the opening `"""[TAG]` or closing `[TAG]"""` boundary from anywhere inside a fenced string, while preserving matched-delimiter highlighting and sticky off-screen scope headers.
+  * **`Ctrl+Shift+M`** (*Move Caret to Matching Brace*): Ping-pong bidirectionally between `"""[TAG]` and `[TAG]"""`.
+  * **`Ctrl+Click` / `Ctrl+B`**: Click or invoke *Go to Declaration* directly on `"""[TAG]` or `[TAG]"""` to jump to the opposite delimiter with `Ctrl+Alt+Left` navigation back-stack history (interior body text is never underlined on `Ctrl+Hover`).
 
 ---
 
@@ -665,8 +670,10 @@ flowchart TD
 | **Reorder Metadata / Enum Variants**| Canonical facet or enum filter reordering           | `Alt+Enter`             | `⌥Enter`                   |
 | **Reformat STVN Document**          | Native / Core Source Formatter                      | `Ctrl+Alt+L`            | `Cmd+Alt+L`                |
 | **Quick Documentation**             | Show Schema Lineage, Compliance & UTC Preview       | `Ctrl+Q`                | `F1` / `Ctrl+J`            |
-| **Jump to Definition**              | Two-Hop `:use` & Per-Hop Inlay Declaration Jump     | `Ctrl+B` / `Ctrl+Click` | `⌘B` / `⌘Click`            |
-| **Rename Symbol or Fence Tag**      | Bare-Identifier Symbol / Synchronized Fence Rename  | `Shift+F6`              | `⇧F6`                      |
+| **Jump to Definition / Opposite Fence** | Two-Hop `:use`, Inlay Hop, or `"""[TAG]` &harr; `[TAG]"""` Jump | `Ctrl+B` / `Ctrl+Click` | `⌘B` / `⌘Click`    |
+| **Jump to Code Block / Fence Start or End** | Move Caret to Enclosing Container or Fence Boundary     | `Ctrl+[` / `Ctrl+]`     | `⌥⌘[` / `⌥⌘]`              |
+| **Match Brace / Ping-Pong Fence**   | Jump Between Matching Braces or `"""[TAG]` &harr; `[TAG]"""` | `Ctrl+Shift+M`         | `⌃M`                       |
+| **Rename Symbol or Fence Tag**      | Symbol Rename or Full-Span Nearest-Delimiter Fence Rename | `Shift+F6`             | `⇧F6`                      |
 
 ---
 

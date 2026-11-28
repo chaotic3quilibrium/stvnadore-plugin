@@ -20,8 +20,12 @@ import org.stvnadore.core.StvnStringCharacterPolicy;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.StvnBundle;
 import org.stvnadore.plugin.StvnLanguage;
+import org.stvnadore.plugin.editor.StvnFencedStringPsiSupport;
+import org.stvnadore.plugin.editor.StvnFencedStringPsiSupport.PostRenameCaretPolicy;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
+import org.stvnadore.plugin.settings.StvnSettings;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil.DelimiterSide;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.IncludeStmt;
@@ -202,28 +206,48 @@ public final class StvnConvertEscapedStringToFencedIntention
         PsiDocumentManager docManager = PsiDocumentManager.getInstance(project);
         boolean commitPhysical = file != null
             && file.isPhysical()
-            && !IntentionPreviewUtils.isPreviewElement(spec.stringLiteral());
+            && !IntentionPreviewUtils.isPreviewElement(spec.stringLiteral())
+            && !IntentionPreviewUtils.isPreviewElement(file);
         if (commitPhysical) {
             docManager.doPostponedOperationsAndUnblockDocument(document);
         }
 
+        int materializedFenceStart;
         MetadataEntry metaEntry = PsiTreeUtil.getParentOfType(spec.stringLiteral(), MetadataEntry.class);
         if (metaEntry != null) {
             MetadataMap metaMap = PsiTreeUtil.getParentOfType(metaEntry, MetadataMap.class);
             if (metaMap != null && !metaMap.textContains('\n')) {
-                replaceSingleLineMetadataMap(document, metaMap, metaEntry, spec);
+                materializedFenceStart = replaceSingleLineMetadataMap(document, metaMap, metaEntry, spec);
             } else {
                 int ownerIndent = computeLineLeadingSpaces(document, metaEntry.getTextRange().getStartOffset());
                 String fenced = renderFencedLiteral(spec.decoded(), spec.tag(), spec.preserveIndent(), ownerIndent);
                 TextRange litRange = spec.stringLiteral().getTextRange();
                 document.replaceString(litRange.getStartOffset(), litRange.getEndOffset(), fenced);
+                materializedFenceStart = litRange.getStartOffset();
             }
         } else {
-            replacePayloadOrConstantString(document, spec);
+            materializedFenceStart = replacePayloadOrConstantString(document, spec);
         }
 
-        if (commitPhysical) {
+        if (commitPhysical && file != null) {
             docManager.commitDocument(document);
+            int prefixCaretOffset = Math.clamp(materializedFenceStart + 3, 0, document.getTextLength());
+            if (StvnSettings.getInstance(project).isAutoRenameFenceTagOnConversion()) {
+                var resolvedOpt = StvnFencedStringPsiSupport.findFencedStringStartingAt(file, materializedFenceStart);
+                if (resolvedOpt.isPresent()) {
+                    StvnFencedStringPsiSupport.startFenceTagRenameTemplate(
+                        project,
+                        editor,
+                        file,
+                        resolvedOpt.get(),
+                        DelimiterSide.OPEN,
+                        PostRenameCaretPolicy.CONVERSION_OPEN_TRIPLE_QUOTE_PREFIX,
+                        prefixCaretOffset
+                    );
+                    return;
+                }
+            }
+            editor.getCaretModel().moveToOffset(prefixCaretOffset);
         }
     }
 
@@ -349,7 +373,7 @@ public final class StvnConvertEscapedStringToFencedIntention
             .isPresent();
     }
 
-    private static void replaceSingleLineMetadataMap(
+    private static int replaceSingleLineMetadataMap(
             Document document,
             MetadataMap metaMap,
             MetadataEntry targetEntry,
@@ -360,12 +384,14 @@ public final class StvnConvertEscapedStringToFencedIntention
         String entryPrefix = " ".repeat(entryIndent);
         StringBuilder sb = new StringBuilder();
         sb.append(StvnVocabulary.DELIM_OPEN_BRACE);
+        int relFenceOffset = 0;
         for (MetadataEntry entry : metaMap.getMetadataEntryList()) {
             sb.append('\n').append(entryPrefix);
             if (entry == targetEntry) {
                 PsiElement facetKw = entry.getFirstChild();
                 String facetText = facetKw != null ? facetKw.getText().trim() : "";
                 sb.append(facetText).append(' ');
+                relFenceOffset = sb.length();
                 sb.append(renderFencedLiteral(spec.decoded(), spec.tag(), false, entryIndent));
             } else {
                 sb.append(entry.getText().trim());
@@ -374,9 +400,10 @@ public final class StvnConvertEscapedStringToFencedIntention
         sb.append('\n').append(" ".repeat(mapDeclIndent)).append(StvnVocabulary.DELIM_CLOSE_BRACE);
         TextRange mapRange = metaMap.getTextRange();
         document.replaceString(mapRange.getStartOffset(), mapRange.getEndOffset(), sb.toString());
+        return mapRange.getStartOffset() + relFenceOffset;
     }
 
-    private static void replacePayloadOrConstantString(Document document, ConversionSpec spec) {
+    private static int replacePayloadOrConstantString(Document document, ConversionSpec spec) {
         StringLiteral strLit = spec.stringLiteral();
         PsiElement outermostSingleLineContainer = findOutermostSingleLinePayloadContainer(strLit);
         NonFourSlotMapEntryBounds mapEntryBounds = findOutermostNonFourSlotMapEntryBounds(strLit);
@@ -388,32 +415,45 @@ public final class StvnConvertEscapedStringToFencedIntention
                 : computeLineLeadingSpaces(document, mapEntryBounds.lbrackOffset());
             int slotIndent = entryIndent + 2;
             String slotPrefix = " ".repeat(slotIndent);
-            String keyRendered = PsiTreeUtil.isAncestor(mapEntryBounds.keyVal(), strLit, false)
-                ? renderExpandedValue(mapEntryBounds.keyVal(), strLit, spec, slotIndent)
+            boolean targetInKey = PsiTreeUtil.isAncestor(mapEntryBounds.keyVal(), strLit, false);
+            int[] keyRelFence = { 0 };
+            int[] valRelFence = { 0 };
+            String keyRendered = targetInKey
+                ? renderExpandedValue(mapEntryBounds.keyVal(), strLit, spec, slotIndent, keyRelFence)
                 : renderSiblingMapEntrySlot(mapEntryBounds.keyVal(), slotIndent);
             String valRendered = PsiTreeUtil.isAncestor(mapEntryBounds.entryVal(), strLit, false)
-                ? renderExpandedValue(mapEntryBounds.entryVal(), strLit, spec, slotIndent)
+                ? renderExpandedValue(mapEntryBounds.entryVal(), strLit, spec, slotIndent, valRelFence)
                 : renderSiblingMapEntrySlot(mapEntryBounds.entryVal(), slotIndent);
-            String symmetricEntry = (mapEntryBounds.precededOnLine() ? "\n" + " ".repeat(entryIndent) : "")
+            String headerPrefix = (mapEntryBounds.precededOnLine() ? "\n" + " ".repeat(entryIndent) : "")
                 + StvnVocabulary.DELIM_OPEN_BRACKET
-                + "\n" + slotPrefix + keyRendered
-                + "\n" + slotPrefix + valRendered
+                + "\n" + slotPrefix;
+            String middleSep = "\n" + slotPrefix;
+            String symmetricEntry = headerPrefix
+                + keyRendered
+                + middleSep + valRendered
                 + "\n" + " ".repeat(entryIndent) + StvnVocabulary.DELIM_CLOSE_BRACKET
                 + (mapEntryBounds.followedOnLine() ? "\n" + " ".repeat(entryIndent) : "");
             document.replaceString(mapEntryBounds.replaceStartOffset(), mapEntryBounds.replaceEndOffset(), symmetricEntry);
-            return;
+            int relFenceOffset = targetInKey
+                ? headerPrefix.length() + keyRelFence[0]
+                : headerPrefix.length() + keyRendered.length() + middleSep.length() + valRelFence[0];
+            return mapEntryBounds.replaceStartOffset() + relFenceOffset;
         }
         if (outermostSingleLineContainer != null) {
             int baseIndent = computeLineLeadingSpaces(document, outermostSingleLineContainer.getTextRange().getStartOffset());
-            String expanded = expandPayloadContainer(outermostSingleLineContainer, strLit, spec, baseIndent);
+            int[] containerRelFence = { 0 };
+            String expanded = expandPayloadContainer(
+                outermostSingleLineContainer, strLit, spec, baseIndent, containerRelFence
+            );
             TextRange seqRange = outermostSingleLineContainer.getTextRange();
             document.replaceString(seqRange.getStartOffset(), seqRange.getEndOffset(), expanded);
-            return;
+            return seqRange.getStartOffset() + containerRelFence[0];
         }
         int ownerIndent = computeLineLeadingSpaces(document, strLit.getTextRange().getStartOffset());
         String fenced = renderFencedLiteral(spec.decoded(), spec.tag(), spec.preserveIndent(), ownerIndent);
         TextRange litRange = strLit.getTextRange();
         document.replaceString(litRange.getStartOffset(), litRange.getEndOffset(), fenced);
+        return litRange.getStartOffset();
     }
 
     private record NonFourSlotMapEntryBounds(
@@ -618,7 +658,8 @@ public final class StvnConvertEscapedStringToFencedIntention
             PsiElement container,
             StringLiteral targetLiteral,
             ConversionSpec spec,
-            int containerIndent
+            int containerIndent,
+            int[] relFenceOut
     ) {
         List<Value> elements = new ArrayList<>(PsiTreeUtil.getChildrenOfTypeAsList(container, Value.class));
         int childIndent = containerIndent + 2;
@@ -636,16 +677,24 @@ public final class StvnConvertEscapedStringToFencedIntention
                 boolean targetInVal = PsiTreeUtil.isAncestor(entryVal, targetLiteral, false);
                 sb.append('\n').append(childPrefix).append(StvnVocabulary.DELIM_OPEN_BRACKET);
                 if (targetInKey || targetInVal) {
-                    sb.append('\n').append(slotPrefix).append(
-                        targetInKey
-                            ? renderExpandedValue(keyVal, targetLiteral, spec, slotIndent)
-                            : StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(keyVal)
-                    );
-                    sb.append('\n').append(slotPrefix).append(
-                        targetInVal
-                            ? renderExpandedValue(entryVal, targetLiteral, spec, slotIndent)
-                            : StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(entryVal)
-                    );
+                    sb.append('\n').append(slotPrefix);
+                    if (targetInKey) {
+                        int[] nestedRel = { 0 };
+                        int base = sb.length();
+                        sb.append(renderExpandedValue(keyVal, targetLiteral, spec, slotIndent, nestedRel));
+                        relFenceOut[0] = base + nestedRel[0];
+                    } else {
+                        sb.append(StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(keyVal));
+                    }
+                    sb.append('\n').append(slotPrefix);
+                    if (targetInVal) {
+                        int[] nestedRel = { 0 };
+                        int base = sb.length();
+                        sb.append(renderExpandedValue(entryVal, targetLiteral, spec, slotIndent, nestedRel));
+                        relFenceOut[0] = base + nestedRel[0];
+                    } else {
+                        sb.append(StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(entryVal));
+                    }
                     sb.append('\n').append(childPrefix).append(StvnVocabulary.DELIM_CLOSE_BRACKET);
                 } else {
                     sb.append(StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(keyVal))
@@ -666,7 +715,10 @@ public final class StvnConvertEscapedStringToFencedIntention
         for (Value val : elements) {
             sb.append('\n').append(childPrefix);
             if (PsiTreeUtil.isAncestor(val, targetLiteral, false)) {
-                sb.append(renderExpandedValue(val, targetLiteral, spec, childIndent));
+                int[] nestedRel = { 0 };
+                int base = sb.length();
+                sb.append(renderExpandedValue(val, targetLiteral, spec, childIndent, nestedRel));
+                relFenceOut[0] = base + nestedRel[0];
             } else {
                 sb.append(StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(val));
             }
@@ -679,29 +731,32 @@ public final class StvnConvertEscapedStringToFencedIntention
             Value val,
             StringLiteral targetLiteral,
             ConversionSpec spec,
-            int valueIndent
+            int valueIndent,
+            int[] relFenceOut
     ) {
         if (val.getStringLiteral() == targetLiteral) {
+            relFenceOut[0] = 0;
             return renderFencedLiteral(spec.decoded(), spec.tag(), spec.preserveIndent(), valueIndent);
         }
         if (val.getCollectionValue() != null) {
             TupleLiteral nestedTuple = val.getCollectionValue().getTupleLiteral();
             if (nestedTuple != null && !nestedTuple.textContains('\n')) {
-                return expandPayloadContainer(nestedTuple, targetLiteral, spec, valueIndent);
+                return expandPayloadContainer(nestedTuple, targetLiteral, spec, valueIndent, relFenceOut);
             }
             ListLiteral nestedList = val.getCollectionValue().getListLiteral();
             if (nestedList != null && !nestedList.textContains('\n')) {
-                return expandPayloadContainer(nestedList, targetLiteral, spec, valueIndent);
+                return expandPayloadContainer(nestedList, targetLiteral, spec, valueIndent, relFenceOut);
             }
             MapLiteral nestedMap = val.getCollectionValue().getMapLiteral();
             if (nestedMap != null && !nestedMap.textContains('\n')) {
-                return expandPayloadContainer(nestedMap, targetLiteral, spec, valueIndent);
+                return expandPayloadContainer(nestedMap, targetLiteral, spec, valueIndent, relFenceOut);
             }
         }
         String rawVal = val.getText();
         int relStart = targetLiteral.getTextRange().getStartOffset() - val.getTextRange().getStartOffset();
         int relEnd = targetLiteral.getTextRange().getEndOffset() - val.getTextRange().getStartOffset();
         String fenced = renderFencedLiteral(spec.decoded(), spec.tag(), spec.preserveIndent(), valueIndent);
+        relFenceOut[0] = relStart;
         return rawVal.substring(0, relStart) + fenced + rawVal.substring(relEnd);
     }
 

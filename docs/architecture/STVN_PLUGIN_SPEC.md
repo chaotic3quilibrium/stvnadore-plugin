@@ -660,6 +660,27 @@ flowchart LR
     StrFence["Plain, Escaped, Nested, and Recovery String Fencing"] --> AutoFourSlot["4-Slot MapEntry Symmetry + Zero Sibling Bracket Padding"]
 ```
 
+### 4.43 Full-Span Fenced String Tag Rename UX, Post-Conversion Live-Template Handoff & 3-Way Delimiter Navigation
+- **Pure-Java Delimiter Coordinate Parser (`StvnFencedStringDelimiterUtil`):**
+  - Parses balanced `LITERAL_STRING_FENCED` tokens (`"""[TAG]` ... `[TAG]"""`) with zero `com.intellij.*` imports into immutable `FencedDelimiterSpan` coordinates (`fullRange`, `openDelimiterRange`, `openTagRange`, `openLineBreakEndOffset`, `interiorBodyRange`, `bodyContentRange`, `closeDelimiterRange`, `closeTagRange`), rejecting malformed, untagged, empty-tag, single-line headerless, invalid-tag, premature-close, and mismatched inputs cleanly (`Optional.empty()`).
+- **Full-Span `Shift+F6` Activation, Nearest-Delimiter Snapping & Interior Caret Restoration (`Target 1`):**
+  - `StvnFencedStringTagRenameHandler` and `StvnFencedStringPsiSupport` activate across `[startOffset, endOffset]` inclusive while yielding at `startOffset` and `endOffset` whenever an adjacent `TypeKeyword` (`:Type`) or `ValueKeyword` (`#CONST`) touches the boundary.
+  - Snaps to the nearest delimiter using line distance first and character-offset distance second (breaking exact ties toward `"""[TAG]`), registers the snapped `[TAG]` as the primary inline `Template` variable with the opposite `[TAG]` mirrored (`ScrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)`), enforces Rule `STR-04` character-class and payload-collision rollback via non-greedy `RangeMarker` brackets (including `Backspace`-to-empty `Esc` cancellation), and restores `initialCaretOffset + finalTagDelta` plus horizontal/vertical scroll offsets when `StvnSettings.isRestoreCaretAfterFenceTagRename()` (`true` default) is enabled.
+- **Configurable Post-Conversion Live-Template Handoff (`Target 2`):**
+  - Exposes `autoRenameFenceTagOnConversion` (`false` default) and `restoreCaretAfterFenceTagRename` (`true` default) in `StvnSettings.State` and `StvnConfigurable` (**Settings | Languages & Frameworks | STVN**).
+  - `StvnConvertEscapedStringToFencedIntention` and `StvnCreateFencedStringIntention` place the non-modal caret after the opening triple-quote prefix of `"""[TAG]` on converted strings and on the blank indented body line on incomplete three-double-quote opener recovery when `autoRenameFenceTagOnConversion` is `false`, and launch the shared inline rename template (guarded against non-physical `IntentionPreviewInfo.DIFF` previews) with `$END$` after the opening triple-quote prefix of `"""[TAG]` on converted strings and on the blank indented interior body line on incomplete opener recovery when `true`.
+- **3-Way Fence-Delimiter Navigation (`Target 3`):**
+  - `StvnFencedStringCodeBlockSupportHandler` (`<codeBlockSupportHandler>`) supplies `[openDelimiterRange, closeDelimiterRange]` structural highlighting/sticky off-screen scope popups and `fullRange` `Ctrl+[` / `Ctrl+]` (`Ctrl+Shift+[` / `Ctrl+Shift+]`) jumps while `StvnBraceMatcher` marks `{...}`, `[...]`, and `(...)` `structural = true` for `100%` container fallback.
+  - `StvnMatchBraceActionHandler` (`<editorActionHandler action="EditorMatchBrace">`) ping-pongs `Ctrl+Shift+M` between `"""[TAG]` and `[TAG]"""` on single-token `LITERAL_STRING_FENCED` leaves while delegating `100%` of other contexts to the platform handler.
+  - `StvnGotoDeclarationHandler` returns `StvnFenceDelimiterNavigationTarget` (`FakePsiElement` + `SyntheticElement` with `IdeDocumentHistory` `Ctrl+Alt+Left` back-stack recording) strictly on `openDelimiterRange` and `closeDelimiterRange`, returning `null` across all interior body offsets so `Ctrl+Hover` never underlines multi-line payloads and `Shift+F6` remains `100%` deconflicted.
+
+```mermaid
+flowchart LR
+    SpanUtil["Pure-Java StvnFencedStringDelimiterUtil (Zero IntelliJ Imports)"] --> RenameUX["Full-Span Shift+F6 Nearest-Delimiter Snapping + Caret and Scroll Restore"]
+    SpanUtil --> ConvHand["Configurable Post-Conversion Fence-Tag Live Template Handoff"]
+    SpanUtil --> NavThree["3-Way Delimiter Jumps: Ctrl+[ and Ctrl+], Ctrl+Shift+M, Ctrl+Click and Ctrl+B"]
+```
+
 ---
 
 ## 5. Benchmarking & Quality Assurance Gates

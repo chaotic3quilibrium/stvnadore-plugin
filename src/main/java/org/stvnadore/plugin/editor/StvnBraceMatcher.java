@@ -17,8 +17,8 @@ public final class StvnBraceMatcher implements PairedBraceMatcher {
 
     private static final BracePair[] PAIRS = new BracePair[]{
         new BracePair(StvnTypes.LBRACE, StvnTypes.RBRACE, true),
-        new BracePair(StvnTypes.LBRACK, StvnTypes.RBRACK, false),
-        new BracePair(StvnTypes.LPAREN, StvnTypes.RPAREN, false)
+        new BracePair(StvnTypes.LBRACK, StvnTypes.RBRACK, true),
+        new BracePair(StvnTypes.LPAREN, StvnTypes.RPAREN, true)
     };
 
     @Override
