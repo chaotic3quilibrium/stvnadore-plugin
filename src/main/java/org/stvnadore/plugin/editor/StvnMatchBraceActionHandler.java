@@ -23,11 +23,11 @@ import java.util.OptionalInt;
 
 /**
  * {@code EditorMatchBrace} ({@code Ctrl+Shift+M}) handler enabling bidirectional ping-pong jumps
- * between {@code """[TAG]} and {@code [TAG]"""} on single-token {@code LITERAL_STRING_FENCED} leaves
- * while delegating {@code 100%} of all other contexts to the platform handler.
+ * between the canonical bracket anchors of {@code """[TAG]} and {@code [TAG]"""} on single-token
+ * {@code LITERAL_STRING_FENCED} leaves while delegating {@code 100%} of all other contexts to the platform handler.
  */
 @NullMarked
-public final class StvnMatchBraceActionHandler extends EditorActionHandler {
+public final class StvnMatchBraceActionHandler extends EditorActionHandler.ForEachCaret {
 
     private final EditorActionHandler originalHandler;
 
@@ -49,20 +49,22 @@ public final class StvnMatchBraceActionHandler extends EditorActionHandler {
     }
 
     @Override
-    protected void doExecute(@NotNull Editor editor, @Nullable Caret caret, DataContext dataContext) {
-        Caret activeCaret = caret != null ? caret : editor.getCaretModel().getCurrentCaret();
-        OptionalInt oppositeTarget = resolveOppositeFenceDelimiterTarget(editor, activeCaret, dataContext);
+    protected void doExecute(@NotNull Editor editor, @NotNull Caret caret, DataContext dataContext) {
+        OptionalInt oppositeTarget = resolveOppositeFenceDelimiterTarget(editor, caret, dataContext);
         if (oppositeTarget.isPresent()) {
+            int targetOffset = oppositeTarget.getAsInt();
             Project project = editor.getProject();
-            if (project != null) {
-                IdeDocumentHistory.getInstance(project).includeCurrentCommandAsNavigation();
+            if (project != null && caret.getOffset() != targetOffset) {
+                IdeDocumentHistory history = IdeDocumentHistory.getInstance(project);
+                history.includeCurrentCommandAsNavigation();
+                history.setCurrentCommandHasMoves();
             }
-            activeCaret.removeSelection();
-            activeCaret.moveToOffset(oppositeTarget.getAsInt());
+            caret.removeSelection();
+            caret.moveToOffset(targetOffset);
             EditorModificationUtil.scrollToCaret(editor);
             return;
         }
-        originalHandler.execute(editor, activeCaret, dataContext);
+        originalHandler.execute(editor, caret, dataContext);
     }
 
     private static OptionalInt resolveOppositeFenceDelimiterTarget(
@@ -97,10 +99,10 @@ public final class StvnMatchBraceActionHandler extends EditorActionHandler {
                 return OptionalInt.empty();
             }
             if (span.isCaretOnOpenDelimiter(offset)) {
-                return OptionalInt.of(span.closeDelimiterRange().startOffset());
+                return OptionalInt.of(span.closeAnchorOffset());
             }
             if (span.isCaretOnCloseDelimiter(offset)) {
-                return OptionalInt.of(span.openDelimiterRange().startOffset());
+                return OptionalInt.of(span.openAnchorOffset());
             }
         }
 
@@ -108,7 +110,7 @@ public final class StvnMatchBraceActionHandler extends EditorActionHandler {
         if (resolvedBefore.isPresent()) {
             FencedDelimiterSpan span = resolvedBefore.get().span();
             if (offset == span.fullRange().endOffset() && !isContainerBraceLeaf(atCaret)) {
-                return OptionalInt.of(span.openDelimiterRange().startOffset());
+                return OptionalInt.of(span.openAnchorOffset());
             }
         }
 

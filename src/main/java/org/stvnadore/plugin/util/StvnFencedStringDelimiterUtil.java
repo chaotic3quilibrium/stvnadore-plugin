@@ -113,6 +113,26 @@ public final class StvnFencedStringDelimiterUtil {
     ) {
 
         /**
+         * Returns the canonical opening-delimiter caret anchor offset immediately left of {@code [}
+         * in {@code """[TAG]} ({@code openTagRange.startOffset() - 1 == fullRange.startOffset() + 3}).
+         *
+         * @return 0-based document offset of {@code [} in {@code """[TAG]}
+         */
+        public int openAnchorOffset() {
+            return openTagRange.startOffset() - 1;
+        }
+
+        /**
+         * Returns the canonical closing-delimiter caret anchor offset immediately left of {@code [}
+         * in {@code [TAG]"""} ({@code closeDelimiterRange.startOffset() == closeTagRange.startOffset() - 1}).
+         *
+         * @return 0-based document offset of {@code [} in {@code [TAG]"""}
+         */
+        public int closeAnchorOffset() {
+            return closeDelimiterRange.startOffset();
+        }
+
+        /**
          * Checks whether {@code caretOffset} lies anywhere in {@code [fullRange.startOffset, fullRange.endOffset]}.
          *
          * @param caretOffset 0-based editor caret offset

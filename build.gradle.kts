@@ -132,7 +132,7 @@ intellijPlatform {
                 <ul>
                   <li>Expanded <code>Shift+F6</code> fence-tag renaming across the full <code>[startOffset, endOffset]</code> span with nearest-delimiter snapping and configurable interior caret/scroll restoration.</li>
                   <li>Added configurable post-conversion in-place fence-tag live-template handoff across both forward string fencing intentions under <b>Settings | Languages &amp; Frameworks | STVN</b>.</li>
-                  <li>Added three complementary <code>[TAG]</code> delimiter-jump mechanisms: <code>Ctrl+[</code> / <code>Ctrl+]</code>, <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Alt+Left</code> back-stack history.</li>
+                  <li>Added three complementary <code>[TAG]</code> delimiter-jump mechanisms unified on canonical <code>[</code> bracket anchors: <code>Ctrl+[</code> / <code>Ctrl+]</code> (climbing cleanly to enclosing containers on a second press), <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Hover</code> target-line tooltips and <code>Ctrl+Alt+Left</code> / <code>Ctrl+Alt+Right</code> navigation history.</li>
                 </ul>
               </li>
             </ul>

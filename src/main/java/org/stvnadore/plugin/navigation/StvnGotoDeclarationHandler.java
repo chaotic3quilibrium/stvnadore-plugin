@@ -18,6 +18,7 @@ import org.stvnadore.plugin.reference.StvnConstantReference;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.plugin.reference.StvnTypeReference;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil.DelimiterSide;
 import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.EnumDef;
 import org.stvnadore.psi.ListLiteral;
@@ -63,7 +64,16 @@ public final class StvnGotoDeclarationHandler implements GotoDeclarationHandler 
                     + span.tag()
                     + StvnVocabulary.DELIM_CLOSE_BRACKET
                     + "\"\"\"";
-                return new PsiElement[]{ new StvnFenceDelimiterNavigationTarget(file, closeRange, label) };
+                return new PsiElement[]{
+                    new StvnFenceDelimiterNavigationTarget(
+                        file,
+                        DelimiterSide.CLOSE,
+                        span.tag(),
+                        closeRange,
+                        span.closeAnchorOffset(),
+                        label
+                    )
+                };
             }
             if (span.isCaretOnCloseDelimiter(offset)) {
                 TextRange openRange = StvnFencedStringPsiSupport.toTextRange(span.openDelimiterRange());
@@ -71,7 +81,16 @@ public final class StvnGotoDeclarationHandler implements GotoDeclarationHandler 
                     + StvnVocabulary.DELIM_OPEN_BRACKET
                     + span.tag()
                     + StvnVocabulary.DELIM_CLOSE_BRACKET;
-                return new PsiElement[]{ new StvnFenceDelimiterNavigationTarget(file, openRange, label) };
+                return new PsiElement[]{
+                    new StvnFenceDelimiterNavigationTarget(
+                        file,
+                        DelimiterSide.OPEN,
+                        span.tag(),
+                        openRange,
+                        span.openAnchorOffset(),
+                        label
+                    )
+                };
             }
             return null;
         }

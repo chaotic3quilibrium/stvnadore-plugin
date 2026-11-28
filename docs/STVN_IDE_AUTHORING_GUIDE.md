@@ -490,9 +490,9 @@ Under STVN 2.0.0 Specification § 5.3 (**Rule `STR-04`**):
   * Enable **Start in-place fence tag rename after converting to fenced strings** under **Settings | Languages & Frameworks | STVN** (disabled by default) to launch linked live-template tag editing immediately after conversion (placing the post-`Enter` caret on the blank indented body line when recovering an incomplete opener, or immediately before `[TAG]` in `"""[TAG]` when converting an existing string).
 * **Full-Span Synchronized Tag Rename (`Shift+F6`):** Invoke `Shift+F6` anywhere inside `[startOffset, endOffset]` of a balanced `"""[TAG]` ... `[TAG]"""` block (even when both delimiters are scrolled off-screen). The editor snaps to the nearest delimiter (by line distance first, then character offset, breaking ties toward `"""[TAG]`), scrolls the active `[TAG]` slot into view, synchronizes both delimiters in real time with Rule `STR-04` collision protection, and restores your original interior body caret and viewport scroll position when **Restore original caret position after fence tag rename** (`true` by default under **Settings | Languages & Frameworks | STVN**) is enabled.
 * **Three Complementary Fence-Delimiter Jump Shortcuts (`"""[TAG]` &harr; `[TAG]"""`):**
-  * **`Ctrl+[` / `Ctrl+]`** (`Ctrl+Shift+[` / `Ctrl+Shift+]` with selection): Jump or select to the opening `"""[TAG]` or closing `[TAG]"""` boundary from anywhere inside a fenced string, while preserving matched-delimiter highlighting and sticky off-screen scope headers.
-  * **`Ctrl+Shift+M`** (*Move Caret to Matching Brace*): Ping-pong bidirectionally between `"""[TAG]` and `[TAG]"""`.
-  * **`Ctrl+Click` / `Ctrl+B`**: Click or invoke *Go to Declaration* directly on `"""[TAG]` or `[TAG]"""` to jump to the opposite delimiter with `Ctrl+Alt+Left` navigation back-stack history (interior body text is never underlined on `Ctrl+Hover`).
+  * **`Ctrl+[` / `Ctrl+]`** (`Ctrl+Shift+[` / `Ctrl+Shift+]` with selection): Jump or select directly to the canonical bracket anchor immediately left of `[` in `"""[TAG]` or `[TAG]"""`; pressing `Ctrl+[` or `Ctrl+]` a second time from that anchor climbs cleanly outward to the enclosing `[...]`, `{...}`, or `(...)` container while preserving matched-delimiter highlighting and sticky off-screen scope headers.
+  * **`Ctrl+Shift+M`** (*Move Caret to Matching Brace*): Ping-pong symmetrically between the canonical bracket anchors immediately left of `[` in `"""[TAG]` and `[TAG]"""`.
+  * **`Ctrl+Click` / `Ctrl+B`**: Hover with `Ctrl` on `"""[TAG]` or `[TAG]"""` to inspect the opposite delimiter tag and target line number, and click or press `Ctrl+B` to jump directly to the opposite canonical `[` anchor with `Ctrl+Alt+Left` / `Ctrl+Alt+Right` navigation history (interior body text is never underlined on `Ctrl+Hover`).
 
 ---
 
@@ -670,9 +670,9 @@ flowchart TD
 | **Reorder Metadata / Enum Variants**| Canonical facet or enum filter reordering           | `Alt+Enter`             | `⌥Enter`                   |
 | **Reformat STVN Document**          | Native / Core Source Formatter                      | `Ctrl+Alt+L`            | `Cmd+Alt+L`                |
 | **Quick Documentation**             | Show Schema Lineage, Compliance & UTC Preview       | `Ctrl+Q`                | `F1` / `Ctrl+J`            |
-| **Jump to Definition / Opposite Fence** | Two-Hop `:use`, Inlay Hop, or `"""[TAG]` &harr; `[TAG]"""` Jump | `Ctrl+B` / `Ctrl+Click` | `⌘B` / `⌘Click`    |
-| **Jump to Code Block / Fence Start or End** | Move Caret to Enclosing Container or Fence Boundary     | `Ctrl+[` / `Ctrl+]`     | `⌥⌘[` / `⌥⌘]`              |
-| **Match Brace / Ping-Pong Fence**   | Jump Between Matching Braces or `"""[TAG]` &harr; `[TAG]"""` | `Ctrl+Shift+M`         | `⌃M`                       |
+| **Jump to Definition / Opposite Fence** | Two-Hop `:use`, Inlay Hop, or `"""[TAG]` &harr; `[TAG]"""` `[` Anchor Jump | `Ctrl+B` / `Ctrl+Click` | `⌘B` / `⌘Click`    |
+| **Jump to Code Block / Fence Start or End** | Move Caret to Fence `[` Anchor, Then Climb to Enclosing Container | `Ctrl+[` / `Ctrl+]`     | `⌥⌘[` / `⌥⌘]`              |
+| **Match Brace / Ping-Pong Fence**   | Jump Between Matching Braces or `"""[TAG]` &harr; `[TAG]"""` `[` Anchors | `Ctrl+Shift+M`         | `⌃M`                       |
 | **Rename Symbol or Fence Tag**      | Symbol Rename or Full-Span Nearest-Delimiter Fence Rename | `Shift+F6`             | `⇧F6`                      |
 
 ---

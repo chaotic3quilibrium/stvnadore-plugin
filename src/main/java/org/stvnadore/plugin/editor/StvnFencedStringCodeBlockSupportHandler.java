@@ -10,9 +10,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Provides structural code-block delimiter highlighting, sticky off-screen scope hints, and
- * {@code Ctrl+[} / {@code Ctrl+]} ({@code Ctrl+Shift+[} / {@code Ctrl+Shift+]}) block navigation
- * for STVN Rule {@code STR-04} fenced string literals.
+ * Provides structural code-block delimiter highlighting, gutter scope lines, blank-line indent continuity,
+ * and sticky off-screen scope hints for STVN Rule {@code STR-04} fenced string literals while leaving
+ * {@code Ctrl+[} and {@code Ctrl+]} anchor navigation to {@link StvnCodeBlockNavigationActionHandler}.
  */
 @NullMarked
 public final class StvnFencedStringCodeBlockSupportHandler implements CodeBlockSupportHandler {
@@ -35,8 +35,8 @@ public final class StvnFencedStringCodeBlockSupportHandler implements CodeBlockS
 
     @Override
     public @NotNull TextRange getCodeBlockRange(@NotNull PsiElement elementAtCursor) {
-        return StvnFencedStringPsiSupport.extractValidFencedString(elementAtCursor)
-            .map(resolved -> StvnFencedStringPsiSupport.toTextRange(resolved.span().fullRange()))
-            .orElse(TextRange.EMPTY_RANGE);
+        // Return EMPTY_RANGE so CodeBlockUtil never clamps outward second-press container climbs
+        // to fullRange.startOffset / fullRange.endOffset when delegated from StvnCodeBlockNavigationActionHandler.
+        return TextRange.EMPTY_RANGE;
     }
 }

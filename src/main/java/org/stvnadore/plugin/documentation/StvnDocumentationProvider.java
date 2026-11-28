@@ -28,6 +28,7 @@ import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
 import org.stvnadore.plugin.ir.StvnEnumSubsetInfo;
 import org.stvnadore.plugin.metadata.StvnFacetMetadata;
 import org.stvnadore.plugin.metadata.StvnMetadataRegistry;
+import org.stvnadore.plugin.navigation.StvnFenceDelimiterNavigationTarget;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.psi.StvnSchemaFormatter;
@@ -37,6 +38,7 @@ import org.stvnadore.plugin.reference.StvnTypeReference;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
 import org.stvnadore.plugin.settings.StvnProjectSettings;
 import org.stvnadore.plugin.settings.StvnSettings;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil.DelimiterSide;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.plugin.validation.StvnDiagnosticCodes;
 import org.stvnadore.plugin.validation.StvnDiagnosticFormatter;
@@ -183,6 +185,10 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
 
         if (element instanceof StvnStringEscapeHoverElement escapeHoverElement) {
             return StvnStringEscapeHoverSupport.renderEscapeHoverHtml(escapeHoverElement);
+        }
+
+        if (element instanceof StvnFenceDelimiterNavigationTarget fenceTarget) {
+            return renderFenceDelimiterNavigationDoc(fenceTarget);
         }
 
         if (isTriviaOrBadElement(element) || (originalElement != null && isTriviaOrBadElement(originalElement))) {
@@ -388,7 +394,10 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         } else if (originalElement != null) {
             targetKw = PsiTreeUtil.getParentOfType(originalElement, TypeKeyword.class, false);
         }
-        var text = targetKw != null ? targetKw.getText().trim() : element.getText().trim();
+        var text = targetKw != null ? safeTrimmedText(targetKw) : safeTrimmedText(element);
+        if (text.isEmpty()) {
+            return null;
+        }
         var project = element.getProject();
         var preludeDef = StvnPreludeBridge.resolvePreludeTypeDefinition(project, text);
         if (preludeDef == null) {
@@ -440,7 +449,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
 
     private @Nullable String buildTargetDocumentation(PsiElement target, @Nullable PsiElement originalElement) {
         if (target != null) {
-            var targetText = target.getText().trim();
+            var targetText = safeTrimmedText(target);
             if (targetText.startsWith(":org/stvnadore/prelude/DateTime") || targetText.startsWith(":org/stvnadore/prelude/TimeEpoch")) {
                 return null;
             }
@@ -463,7 +472,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                         && StvnVocabulary.KEYWORD_PACKAGE.equals(enclosingDef.getTypeDefTarget().getText().trim())) {
                     return null;
                 }
-                return renderRhsBaseTypeCard(target.getText().trim(), enclosingDef, originalElement);
+                return renderRhsBaseTypeCard(safeTrimmedText(target), enclosingDef, originalElement);
             }
         }
 
@@ -3129,6 +3138,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (settings != null && !settings.getState().showHoverDocs) {
             return null;
         }
+        if (element instanceof StvnFenceDelimiterNavigationTarget fenceTarget) {
+            return formatFenceDelimiterQuickNavigateInfo(fenceTarget);
+        }
         if (isContainerDocumentationSuppressionTarget(element) || (originalElement != null && isContainerDocumentationSuppressionTarget(originalElement))) {
             return null;
         }
@@ -3140,7 +3152,10 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         var unqualifiedNotice = checkUnqualifiedPreludeReferenceNotice(target, element, originalElement);
         if (unqualifiedNotice != null) {
             TypeKeyword targetKw = (element instanceof TypeKeyword kw) ? kw : (originalElement != null ? PsiTreeUtil.getParentOfType(originalElement, TypeKeyword.class, false) : null);
-            var text = targetKw != null ? targetKw.getText().trim() : element.getText().trim();
+            var text = targetKw != null ? safeTrimmedText(targetKw) : safeTrimmedText(element);
+            if (text.isEmpty()) {
+                return null;
+            }
             var name = text.startsWith(StvnVocabulary.SIGIL_TYPIC) ? text.substring(1) : text;
             return "Unqualified reference to Standard Library Prelude type ':org/stvnadore/prelude/" + name + "'";
         }
@@ -3303,6 +3318,24 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         }
 
         return null;
+    }
+
+    private static String formatFenceDelimiterQuickNavigateInfo(StvnFenceDelimiterNavigationTarget fenceTarget) {
+        String prefix = fenceTarget.targetSide() == DelimiterSide.OPEN
+            ? "Opening fence delimiter "
+            : "Closing fence delimiter ";
+        return prefix
+            + escapeHtmlBody(fenceTarget.getText())
+            + " (line " + fenceTarget.targetOneBasedLineNumber() + ")";
+    }
+
+    private static String renderFenceDelimiterNavigationDoc(StvnFenceDelimiterNavigationTarget fenceTarget) {
+        String headerLabel = fenceTarget.targetSide() == DelimiterSide.OPEN
+            ? "Opening Fence Delimiter"
+            : "Closing Fence Delimiter";
+        return "<b>" + headerLabel + ":</b> <code>" + escapeHtmlBody(fenceTarget.getText()) + "</code><br/>"
+            + "<b>Discriminator Tag:</b> <code>" + escapeHtmlBody(fenceTarget.tag()) + "</code><br/>"
+            + "<b>Target Line:</b> <code>" + fenceTarget.targetOneBasedLineNumber() + "</code>";
     }
 
     private static @Nullable String getBuiltInSpecificationDoc(String keyword) {
@@ -4464,7 +4497,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return true;
         }
         if (element != null) {
-            var rawSigil = element.getText().trim();
+            var rawSigil = safeTrimmedText(element);
             if (rawSigil.equals(StvnVocabulary.SIGIL_VALUE) || rawSigil.equals(StvnVocabulary.SIGIL_TYPIC) || rawSigil.equals("/")) {
                 return true;
             }
@@ -4494,8 +4527,16 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (node != null && node.getElementType() == TokenType.BAD_CHARACTER) {
             return true;
         }
-        var text = element.getText().trim();
+        var text = safeTrimmedText(element);
         return text.equals(StvnVocabulary.SIGIL_VALUE) || text.equals(StvnVocabulary.SIGIL_TYPIC) || text.equals("/");
+    }
+
+    private static String safeTrimmedText(@Nullable PsiElement element) {
+        if (element == null) {
+            return "";
+        }
+        String raw = element.getText();
+        return raw != null ? raw.trim() : "";
     }
 
     private static boolean isScalarSlotArityOneTuple(Value value) {

@@ -30,6 +30,7 @@ final class StvnFencedStringDelimiterUtilUnitTest {
         assertEquals(new SpanRange(42, 42 + token.length()), span.fullRange());
         assertEquals(new SpanRange(42, 52), span.openDelimiterRange());
         assertEquals(new SpanRange(46, 51), span.openTagRange());
+        assertEquals(45, span.openAnchorOffset());
         assertEquals(53, span.openLineBreakEndOffset());
 
         int expectedCloseStart = 42 + token.length() - 10;
@@ -37,6 +38,9 @@ final class StvnFencedStringDelimiterUtilUnitTest {
         assertEquals(new SpanRange(53, expectedCloseStart), span.bodyContentRange());
         assertEquals(new SpanRange(expectedCloseStart, 42 + token.length()), span.closeDelimiterRange());
         assertEquals(new SpanRange(expectedCloseStart + 1, 42 + token.length() - 4), span.closeTagRange());
+        assertEquals(expectedCloseStart, span.closeAnchorOffset());
+        assertTrue(span.isCaretOnOpenDelimiter(span.openAnchorOffset()));
+        assertTrue(span.isCaretOnCloseDelimiter(span.closeAnchorOffset()));
 
         assertTrue(span.containsCaretInclusive(42));
         assertTrue(span.containsCaretInclusive(42 + token.length()));
@@ -51,26 +55,35 @@ final class StvnFencedStringDelimiterUtilUnitTest {
         assertEquals("SQL_2026-v1", sqlSpan.tag());
         assertEquals(new SpanRange(10, 26), sqlSpan.openDelimiterRange());
         assertEquals(new SpanRange(14, 25), sqlSpan.openTagRange());
+        assertEquals(13, sqlSpan.openAnchorOffset());
         assertEquals(27, sqlSpan.openLineBreakEndOffset());
         assertEquals(new SpanRange(10 + multiLine.length() - 16, 10 + multiLine.length()), sqlSpan.closeDelimiterRange());
+        assertEquals(10 + multiLine.length() - 16, sqlSpan.closeAnchorOffset());
 
         String emptyBody = "\"\"\"[A]\n[A]\"\"\"";
         FencedDelimiterSpan emptySpan = StvnFencedStringDelimiterUtil.parse(emptyBody, 0).orElseThrow();
         assertEquals("A", emptySpan.tag());
+        assertEquals(3, emptySpan.openAnchorOffset());
         assertEquals(7, emptySpan.openLineBreakEndOffset());
         assertEquals(new SpanRange(6, 7), emptySpan.interiorBodyRange());
         assertEquals(new SpanRange(7, 7), emptySpan.bodyContentRange());
+        assertEquals(7, emptySpan.closeAnchorOffset());
+        assertTrue(emptySpan.openAnchorOffset() < emptySpan.closeAnchorOffset());
         assertFalse(emptySpan.isCaretInInteriorBody(7));
 
         String crlfHeader = "\"\"\"[RAW] \t\r\n  payload\r\n[RAW]\"\"\"";
         FencedDelimiterSpan crlfSpan = StvnFencedStringDelimiterUtil.parse(crlfHeader, 5).orElseThrow();
+        assertEquals(8, crlfSpan.openAnchorOffset());
         assertEquals(5 + 12, crlfSpan.openLineBreakEndOffset());
+        assertEquals(5 + crlfHeader.length() - 8, crlfSpan.closeAnchorOffset());
         assertFalse(crlfSpan.isCaretInInteriorBody(5 + 9));
         assertTrue(crlfSpan.isCaretInInteriorBody(5 + 12));
 
         String crHeader = "\"\"\"[RAW]\rpayload[RAW]\"\"\"";
         FencedDelimiterSpan crSpan = StvnFencedStringDelimiterUtil.parse(crHeader, 0).orElseThrow();
+        assertEquals(3, crSpan.openAnchorOffset());
         assertEquals(9, crSpan.openLineBreakEndOffset());
+        assertEquals(crHeader.length() - 8, crSpan.closeAnchorOffset());
     }
 
     @Test
@@ -80,7 +93,9 @@ final class StvnFencedStringDelimiterUtilUnitTest {
 
         assertEquals("OUTER", span.tag());
         assertEquals(new SpanRange(20, 30), span.openDelimiterRange());
+        assertEquals(23, span.openAnchorOffset());
         assertEquals(new SpanRange(20 + nested.length() - 10, 20 + nested.length()), span.closeDelimiterRange());
+        assertEquals(20 + nested.length() - 10, span.closeAnchorOffset());
         assertTrue(StvnFencedStringDelimiterUtil.hasPayloadCollision(
             nested.substring(11, nested.length() - 10), "INNER"
         ));

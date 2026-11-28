@@ -1,10 +1,14 @@
 package org.stvnadore.plugin.editor;
 
 import com.intellij.codeInsight.intention.IntentionAction;
+import com.intellij.codeInsight.navigation.CtrlMouseData;
+import com.intellij.codeInsight.navigation.SingleTargetElementInfo;
+import com.intellij.codeInsight.navigation.actions.GotoDeclarationOrUsageHandler2;
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl;
 import com.intellij.codeInsight.template.impl.TemplateState;
 import com.intellij.openapi.actionSystem.DataContext;
 import com.intellij.openapi.actionSystem.IdeActions;
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.command.CommandProcessor;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.ex.EditorEx;
@@ -13,14 +17,20 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.fileEditor.ex.IdeDocumentHistory;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.impl.FakePsiElement;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.util.concurrency.AppExecutorUtil;
+import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.plugin.StvnBundle;
+import org.stvnadore.plugin.documentation.StvnDocumentationProvider;
 import org.stvnadore.plugin.navigation.StvnFenceDelimiterNavigationTarget;
 import org.stvnadore.plugin.navigation.StvnGotoDeclarationHandler;
 import org.stvnadore.plugin.settings.StvnConfigurable;
 import org.stvnadore.plugin.settings.StvnSettings;
 import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil;
+import org.stvnadore.plugin.util.StvnFencedStringDelimiterUtil.DelimiterSide;
 import org.stvnadore.plugin.validation.StvnFencedStringInspection;
 
 import javax.swing.JCheckBox;
@@ -432,7 +442,9 @@ public final class StvnFencedStringRenameAndNavigationTest extends BasePlatformT
         var psiFile = myFixture.getFile();
 
         int fenceStart = code.indexOf("\"\"\"[SQL]");
+        int openAnchor = fenceStart + 3;
         int closeStart = code.indexOf("[SQL]\"\"\"");
+        int closeAnchor = closeStart;
         int fenceEnd = closeStart + "[SQL]\"\"\"".length();
         int interiorSelectOffset = code.indexOf("FROM telemetry_events") + 5;
 
@@ -444,39 +456,39 @@ public final class StvnFencedStringRenameAndNavigationTest extends BasePlatformT
             List.of(new TextRange(fenceStart, fenceStart + 8), new TextRange(closeStart, fenceEnd)),
             cbHandler.getCodeBlockMarkerRanges(fencedLeaf)
         );
-        assertEquals(new TextRange(fenceStart, fenceEnd), cbHandler.getCodeBlockRange(fencedLeaf));
+        assertEquals(TextRange.EMPTY_RANGE, cbHandler.getCodeBlockRange(fencedLeaf));
 
         editor.getCaretModel().moveToOffset(interiorSelectOffset);
         myFixture.performEditorAction("EditorCodeBlockStart");
-        assertEquals("Ctrl+[ inside fenced body must jump to opening fence start",
-            fenceStart, editor.getCaretModel().getOffset());
+        assertEquals("Ctrl+[ inside fenced body must jump to canonical opening '[' anchor",
+            openAnchor, editor.getCaretModel().getOffset());
 
         editor.getCaretModel().moveToOffset(interiorSelectOffset);
         myFixture.performEditorAction("EditorCodeBlockEnd");
-        assertEquals("Ctrl+] inside fenced body must jump to closing fence end",
-            fenceEnd, editor.getCaretModel().getOffset());
+        assertEquals("Ctrl+] inside fenced body must jump to canonical closing '[' anchor",
+            closeAnchor, editor.getCaretModel().getOffset());
 
         editor.getCaretModel().moveToOffset(interiorSelectOffset);
         myFixture.performEditorAction("EditorCodeBlockStartWithSelection");
-        assertEquals(fenceStart, editor.getSelectionModel().getSelectionStart());
+        assertEquals(openAnchor, editor.getSelectionModel().getSelectionStart());
         assertEquals(interiorSelectOffset, editor.getSelectionModel().getSelectionEnd());
         editor.getSelectionModel().removeSelection();
 
         editor.getCaretModel().moveToOffset(interiorSelectOffset);
         myFixture.performEditorAction("EditorCodeBlockEndWithSelection");
         assertEquals(interiorSelectOffset, editor.getSelectionModel().getSelectionStart());
-        assertEquals(fenceEnd, editor.getSelectionModel().getSelectionEnd());
+        assertEquals(closeAnchor, editor.getSelectionModel().getSelectionEnd());
         editor.getSelectionModel().removeSelection();
 
-        // 3B. Ctrl+Shift+M (EditorMatchBrace) ping-pong between """[SQL] and [SQL]"""
+        // 3B. Ctrl+Shift+M (EditorMatchBrace) ping-pong between """|[SQL] and |[SQL]"""
         editor.getCaretModel().moveToOffset(fenceStart + 4);
         myFixture.performEditorAction("EditorMatchBrace");
-        assertEquals("Ctrl+Shift+M on opening fence must jump to closing delimiter start",
-            closeStart, editor.getCaretModel().getOffset());
+        assertEquals("Ctrl+Shift+M on opening fence must jump to canonical closing '[' anchor",
+            closeAnchor, editor.getCaretModel().getOffset());
 
         myFixture.performEditorAction("EditorMatchBrace");
-        assertEquals("Ctrl+Shift+M on closing fence must jump back to opening delimiter start",
-            fenceStart, editor.getCaretModel().getOffset());
+        assertEquals("Ctrl+Shift+M on closing fence must jump back to canonical opening '[' anchor",
+            openAnchor, editor.getCaretModel().getOffset());
 
         // 3C. Ctrl+Click / Ctrl+B (GotoDeclaration) on delimiters + null on interior + Back-Stack + Shift+F6 deconfliction
         var gotoHandler = new StvnGotoDeclarationHandler();
@@ -493,7 +505,7 @@ public final class StvnFencedStringRenameAndNavigationTest extends BasePlatformT
         assertNotNull(openTargets);
         assertEquals(1, openTargets.length);
         assertTrue(openTargets[0] instanceof StvnFenceDelimiterNavigationTarget);
-        assertEquals(closeStart, openTargets[0].getTextOffset());
+        assertEquals(closeAnchor, openTargets[0].getTextOffset());
 
         editor.getCaretModel().moveToOffset(openClickOffset);
         CommandProcessor.getInstance().executeCommand(
@@ -506,8 +518,8 @@ public final class StvnFencedStringRenameAndNavigationTest extends BasePlatformT
             null
         );
         myFixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION);
-        assertEquals("Ctrl+B on opening delimiter must jump to closing delimiter start",
-            closeStart, editor.getCaretModel().getOffset());
+        assertEquals("Ctrl+B on opening delimiter must jump to canonical closing '[' anchor",
+            closeAnchor, editor.getCaretModel().getOffset());
 
         // Back-stack verification (Ctrl+Alt+Left / IdeDocumentHistory.back)
         IdeDocumentHistory.getInstance(getProject()).back();
@@ -516,10 +528,10 @@ public final class StvnFencedStringRenameAndNavigationTest extends BasePlatformT
 
         // Ping-pong forward and back via GotoDeclaration
         myFixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION);
-        assertEquals(closeStart, editor.getCaretModel().getOffset());
+        assertEquals(closeAnchor, editor.getCaretModel().getOffset());
         myFixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION);
-        assertEquals("Ctrl+B on closing delimiter must ping-pong back to opening delimiter start",
-            fenceStart, editor.getCaretModel().getOffset());
+        assertEquals("Ctrl+B on closing delimiter must ping-pong back to canonical opening '[' anchor",
+            openAnchor, editor.getCaretModel().getOffset());
 
         // Verify Shift+F6 remains 100% functional on both delimiters alongside GotoDeclarationHandler
         var renameHandler = new StvnFencedStringTagRenameHandler();
@@ -618,6 +630,368 @@ public final class StvnFencedStringRenameAndNavigationTest extends BasePlatformT
 
         configurable.disposeUIResources();
         assertFalse(configurable.isModified());
+    }
+
+    public void testCtrlHoverFenceDelimiterQuickNavigateInfoGenerateDocAndNullGetTextSafety() throws Exception {
+        String code = """
+            {
+              :type :Map(:String :String)
+              :body {
+                [
+                  "escape_room"
+                  \"\"\"[REGEX]
+                    ^[a-z0-9_]+$
+                  [REGEX]\"\"\"
+                ]
+              }
+            }
+            """;
+        PsiFile psiFile = myFixture.configureByText("ctrl_hover_fence_delimiters.stvn", code);
+        Editor editor = myFixture.getEditor();
+        var gotoHandler = new StvnGotoDeclarationHandler();
+        var docProvider = new StvnDocumentationProvider();
+
+        int openHoverOffset = code.indexOf("\"\"\"[REGEX]") + 5;
+        int closeHoverOffset = code.indexOf("[REGEX]\"\"\"") + 3;
+        int interiorOffset = code.indexOf("^[a-z0-9_]+$") + 4;
+
+        PsiElement openLeaf = psiFile.findElementAt(openHoverOffset);
+        PsiElement closeLeaf = psiFile.findElementAt(closeHoverOffset);
+        assertNotNull(openLeaf);
+        assertNotNull(closeLeaf);
+
+        // 1. Opening fence Ctrl+Hover -> targets closing delimiter on line 8
+        PsiElement[] openTargets = gotoHandler.getGotoDeclarationTargets(openLeaf, openHoverOffset, editor);
+        assertNotNull(openTargets);
+        assertEquals(1, openTargets.length);
+        var toCloseTarget = (StvnFenceDelimiterNavigationTarget) openTargets[0];
+        assertEquals(DelimiterSide.CLOSE, toCloseTarget.targetSide());
+        assertEquals("REGEX", toCloseTarget.tag());
+        assertEquals("[REGEX]\"\"\"", toCloseTarget.getText());
+        assertEquals("[REGEX]\"\"\"".length(), toCloseTarget.getTextLength());
+        assertEquals(code.indexOf("[REGEX]\"\"\""), toCloseTarget.targetAnchorOffset());
+        assertEquals(8, toCloseTarget.targetOneBasedLineNumber());
+        assertEquals(
+            "Closing fence delimiter [REGEX]\"\"\" (line 8)",
+            docProvider.getQuickNavigateInfo(toCloseTarget, openLeaf)
+        );
+        assertEquals(
+            "Closing fence delimiter [REGEX]\"\"\" (line 8)",
+            docProvider.getQuickNavigateInfo(toCloseTarget, null)
+        );
+        assertEquals(
+            "Closing fence delimiter [REGEX]\"\"\" (line 8)",
+            SingleTargetElementInfo.generateInfo(toCloseTarget, openLeaf, true)
+        );
+        CtrlMouseData openMouseData = ReadAction.nonBlocking(
+            () -> GotoDeclarationOrUsageHandler2.getCtrlMouseData(editor, psiFile, openHoverOffset)
+        ).submit(AppExecutorUtil.getAppExecutorService()).get();
+        assertNotNull(openMouseData);
+        assertEquals("Closing fence delimiter [REGEX]\"\"\" (line 8)", openMouseData.getHintText());
+
+        String closeDocHtml = docProvider.generateDoc(toCloseTarget, openLeaf);
+        assertNotNull(closeDocHtml);
+        assertTrue(closeDocHtml.contains("<b>Closing Fence Delimiter:</b> <code>[REGEX]\"\"\"</code>"));
+        assertTrue(closeDocHtml.contains("<b>Discriminator Tag:</b> <code>REGEX</code>"));
+        assertTrue(closeDocHtml.contains("<b>Target Line:</b> <code>8</code>"));
+
+        // 2. Closing fence Ctrl+Hover -> targets opening delimiter on line 6
+        PsiElement[] closeTargets = gotoHandler.getGotoDeclarationTargets(closeLeaf, closeHoverOffset, editor);
+        assertNotNull(closeTargets);
+        assertEquals(1, closeTargets.length);
+        var toOpenTarget = (StvnFenceDelimiterNavigationTarget) closeTargets[0];
+        assertEquals(DelimiterSide.OPEN, toOpenTarget.targetSide());
+        assertEquals("REGEX", toOpenTarget.tag());
+        assertEquals("\"\"\"[REGEX]", toOpenTarget.getText());
+        assertEquals("\"\"\"[REGEX]".length(), toOpenTarget.getTextLength());
+        assertEquals(code.indexOf("\"\"\"[REGEX]") + 3, toOpenTarget.targetAnchorOffset());
+        assertEquals(6, toOpenTarget.targetOneBasedLineNumber());
+        assertEquals(
+            "Opening fence delimiter \"\"\"[REGEX] (line 6)",
+            docProvider.getQuickNavigateInfo(toOpenTarget, closeLeaf)
+        );
+        assertEquals(
+            "Opening fence delimiter \"\"\"[REGEX] (line 6)",
+            docProvider.getQuickNavigateInfo(toOpenTarget, null)
+        );
+        assertEquals(
+            "Opening fence delimiter \"\"\"[REGEX] (line 6)",
+            SingleTargetElementInfo.generateInfo(toOpenTarget, closeLeaf, true)
+        );
+        CtrlMouseData closeMouseData = ReadAction.nonBlocking(
+            () -> GotoDeclarationOrUsageHandler2.getCtrlMouseData(editor, psiFile, closeHoverOffset)
+        ).submit(AppExecutorUtil.getAppExecutorService()).get();
+        assertNotNull(closeMouseData);
+        assertEquals("Opening fence delimiter \"\"\"[REGEX] (line 6)", closeMouseData.getHintText());
+
+        String openDocHtml = docProvider.generateDoc(toOpenTarget, closeLeaf);
+        assertNotNull(openDocHtml);
+        assertTrue(openDocHtml.contains("<b>Opening Fence Delimiter:</b> <code>\"\"\"[REGEX]</code>"));
+        assertTrue(openDocHtml.contains("<b>Discriminator Tag:</b> <code>REGEX</code>"));
+        assertTrue(openDocHtml.contains("<b>Target Line:</b> <code>6</code>"));
+
+        // 3. Interior body Ctrl+Hover produces null CtrlMouseData (no body underline)
+        CtrlMouseData interiorMouseData = ReadAction.nonBlocking(
+            () -> GotoDeclarationOrUsageHandler2.getCtrlMouseData(editor, psiFile, interiorOffset)
+        ).submit(AppExecutorUtil.getAppExecutorService()).get();
+        assertNull(interiorMouseData);
+
+        // 4. Null-getText() synthetic FakePsiElement resilience across StvnDocumentationProvider
+        FakePsiElement nullTextFake = new FakePsiElement() {
+            @Override
+            public PsiElement getParent() {
+                return psiFile;
+            }
+
+            @Override
+            public PsiFile getContainingFile() {
+                return psiFile;
+            }
+
+            @Override
+            public @Nullable String getText() {
+                return null;
+            }
+        };
+        assertEquals("Value Type: :String", docProvider.getQuickNavigateInfo(nullTextFake, openLeaf));
+        assertNull(docProvider.getQuickNavigateInfo(nullTextFake, null));
+        assertNotNull(docProvider.generateDoc(nullTextFake, openLeaf));
+        assertNull(docProvider.generateDoc(nullTextFake, null));
+    }
+
+    public void testUnifiedBracketAnchorsInFourSlotMapEntriesClimbOutPingPongAndBackForwardHistory() {
+        // Layout A: inline-closed 4-slot :Map entry (1-line distance < TextEditorState.MIN_CHANGE_DISTANCE = 4)
+        String inlineClosedMapCode = """
+            {
+              :type :Map(:String :String)
+              :body {
+                [
+                  "escape_room"
+                  \"\"\"[REGEX]
+                    ^[a-z0-9_]+$[REGEX]\"\"\"
+                ]
+              }
+            }
+            """;
+        verifyFourSlotMapEntryNavigationAndHistory("post_1_escape_room_inline.stvn", inlineClosedMapCode, false);
+
+        // Layout B: post_1_escape_room_fenced.stvn multi-line standalone closing-line 4-slot :Map entry (>= 4 lines apart)
+        String standaloneClosedMapCode = """
+            {
+              :type :Map(:String :String)
+              :body {
+                [
+                  "escape_room"
+                  \"\"\"[REGEX]
+                    ^[a-z0-9_]+$
+                    alpha_segment
+                    beta_segment
+                    gamma_segment
+                  [REGEX]\"\"\"
+                ]
+              }
+            }
+            """;
+        verifyFourSlotMapEntryNavigationAndHistory("post_1_escape_room_standalone.stvn", standaloneClosedMapCode, true);
+
+        // Layout C: compact adjacent container brace boundary yield (["""[RAW]\n  x\n[RAW]"""])
+        String compactContainerCode = """
+            {
+              :type :Seq(:String)
+              :body [\"\"\"[RAW]
+                x
+              [RAW]\"\"\"]
+            }
+            """;
+        var compactVf = myFixture.addFileToProject("compact_brace_yield.stvn", compactContainerCode).getVirtualFile();
+        myFixture.openFileInEditor(compactVf);
+        myFixture.doHighlighting();
+        Editor compactEditor = FileEditorManager.getInstance(getProject()).getSelectedTextEditor();
+        assertNotNull(compactEditor);
+
+        int seqLBrack = compactContainerCode.indexOf("[", compactContainerCode.indexOf(":body"));
+        int seqRBrack = compactContainerCode.lastIndexOf("]");
+        int rawStart = compactContainerCode.indexOf("\"\"\"[RAW]");
+        int rawEnd = compactContainerCode.indexOf("[RAW]\"\"\"") + "[RAW]\"\"\"".length();
+        assertEquals(seqLBrack + 1, rawStart);
+        assertEquals(seqRBrack, rawEnd);
+
+        // At [<caret>"""[RAW], adjacent LBRACK yields to originalHandler -> jumps to matching ']'
+        compactEditor.getCaretModel().moveToOffset(rawStart);
+        myFixture.performEditorAction("EditorCodeBlockEnd");
+        assertEquals(seqRBrack, compactEditor.getCaretModel().getOffset());
+
+        // At [RAW]"""<caret>], adjacent RBRACK yields to originalHandler -> jumps back to '[<caret>'
+        compactEditor.getCaretModel().moveToOffset(rawEnd);
+        myFixture.performEditorAction("EditorCodeBlockStart");
+        assertEquals(seqLBrack + 1, compactEditor.getCaretModel().getOffset());
+    }
+
+    private void verifyFourSlotMapEntryNavigationAndHistory(String fileName, String code, boolean distinctHistoryLines) {
+        var vFile = myFixture.addFileToProject(fileName, code).getVirtualFile();
+        myFixture.openFileInEditor(vFile);
+        // Trigger daemon passes (including IndentsPass) so editor.getIndentsModel() mirrors live runIde state
+        myFixture.doHighlighting();
+
+        Editor editor = FileEditorManager.getInstance(getProject()).getSelectedTextEditor();
+        assertNotNull(editor);
+        IdeDocumentHistory history = IdeDocumentHistory.getInstance(getProject());
+
+        int bodyLBrace = code.indexOf("{", code.indexOf(":body"));
+        int bodyRBrace = code.lastIndexOf("}", code.length() - 3);
+        int entryLBrack = code.indexOf("[", bodyLBrace);
+        int fenceStart = code.indexOf("\"\"\"[REGEX]");
+        int openAnchor = fenceStart + 3;
+        int closeStart = code.indexOf("[REGEX]\"\"\"");
+        int closeAnchor = closeStart;
+        int fenceEnd = closeStart + "[REGEX]\"\"\"".length();
+        int entryRBrack = code.indexOf("]", fenceEnd);
+        int interiorBodyOffset = code.indexOf("^[a-z0-9_]+$") + 4;
+
+        // 1. Ctrl+] from outer-start, mid-quote, openAnchor, openTag, and interior body -> closeAnchor, then 2nd -> entry ']', 3rd -> body '}'
+        int[] toCloseOrigins = { fenceStart, fenceStart + 1, openAnchor, fenceStart + 6, interiorBodyOffset };
+        for (int origin : toCloseOrigins) {
+            editor.getCaretModel().moveToOffset(origin);
+            myFixture.performEditorAction("EditorCodeBlockEnd");
+            assertEquals(
+                fileName + ": 1st Ctrl+] from offset " + origin + " must land at closeAnchorOffset",
+                closeAnchor,
+                editor.getCaretModel().getOffset()
+            );
+            myFixture.performEditorAction("EditorCodeBlockEnd");
+            assertEquals(
+                fileName + ": 2nd Ctrl+] from closeAnchorOffset must climb to enclosing map entry ']'",
+                entryRBrack,
+                editor.getCaretModel().getOffset()
+            );
+            myFixture.performEditorAction("EditorCodeBlockEnd");
+            assertEquals(
+                fileName + ": 3rd Ctrl+] must climb to enclosing :body '}'",
+                bodyRBrace,
+                editor.getCaretModel().getOffset()
+            );
+        }
+
+        // 2. Ctrl+[ from outer-end, closeTag, closeAnchor, openTagEnd, and interior body -> openAnchor, then 2nd -> entry '[', 3rd -> body '{'
+        int[] toOpenOrigins = { fenceEnd, closeStart + 4, closeAnchor, fenceStart + 10, interiorBodyOffset };
+        for (int origin : toOpenOrigins) {
+            editor.getCaretModel().moveToOffset(origin);
+            myFixture.performEditorAction("EditorCodeBlockStart");
+            assertEquals(
+                fileName + ": 1st Ctrl+[ from offset " + origin + " must land at openAnchorOffset",
+                openAnchor,
+                editor.getCaretModel().getOffset()
+            );
+            myFixture.performEditorAction("EditorCodeBlockStart");
+            assertEquals(
+                fileName + ": 2nd Ctrl+[ from openAnchorOffset must climb to enclosing map entry '['",
+                entryLBrack + 1,
+                editor.getCaretModel().getOffset()
+            );
+            myFixture.performEditorAction("EditorCodeBlockStart");
+            assertEquals(
+                fileName + ": 3rd Ctrl+[ must climb to enclosing :body '{'",
+                bodyLBrace + 1,
+                editor.getCaretModel().getOffset()
+            );
+        }
+
+        // 3. Repeated Ctrl+] <-> Ctrl+[ ping-pong starting from outer-start (<caret>"""[REGEX]): zero premature map-entry escape
+        editor.getCaretModel().moveToOffset(fenceStart);
+        for (int i = 0; i < 4; i++) {
+            myFixture.performEditorAction("EditorCodeBlockEnd");
+            assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+            myFixture.performEditorAction("EditorCodeBlockStart");
+            assertEquals(openAnchor, editor.getCaretModel().getOffset());
+        }
+
+        // 4. Ctrl+Shift+[ and Ctrl+Shift+] selection to canonical anchors + 2nd-press outward selection climb
+        editor.getCaretModel().moveToOffset(interiorBodyOffset);
+        myFixture.performEditorAction("EditorCodeBlockEndWithSelection");
+        assertEquals(interiorBodyOffset, editor.getSelectionModel().getSelectionStart());
+        assertEquals(closeAnchor, editor.getSelectionModel().getSelectionEnd());
+        myFixture.performEditorAction("EditorCodeBlockEndWithSelection");
+        assertEquals(interiorBodyOffset, editor.getSelectionModel().getSelectionStart());
+        assertEquals(entryRBrack, editor.getSelectionModel().getSelectionEnd());
+        editor.getSelectionModel().removeSelection();
+
+        editor.getCaretModel().moveToOffset(interiorBodyOffset);
+        myFixture.performEditorAction("EditorCodeBlockStartWithSelection");
+        assertEquals(openAnchor, editor.getSelectionModel().getSelectionStart());
+        assertEquals(interiorBodyOffset, editor.getSelectionModel().getSelectionEnd());
+        myFixture.performEditorAction("EditorCodeBlockStartWithSelection");
+        assertEquals(entryLBrack + 1, editor.getSelectionModel().getSelectionStart());
+        assertEquals(interiorBodyOffset, editor.getSelectionModel().getSelectionEnd());
+        editor.getSelectionModel().removeSelection();
+
+        // 5. Ctrl+Shift+M ping-pong from outer edges and canonical anchors
+        editor.getCaretModel().moveToOffset(fenceStart);
+        myFixture.performEditorAction("EditorMatchBrace");
+        assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+        myFixture.performEditorAction("EditorMatchBrace");
+        assertEquals(openAnchor, editor.getCaretModel().getOffset());
+        editor.getCaretModel().moveToOffset(fenceEnd);
+        myFixture.performEditorAction("EditorMatchBrace");
+        assertEquals(openAnchor, editor.getCaretModel().getOffset());
+
+        // 6. Ctrl+B (GotoDeclaration) + Ctrl+Alt+Left (back) / Ctrl+Alt+Right (forward) canonical anchor history
+        CommandProcessor.getInstance().executeCommand(
+            getProject(),
+            () -> {
+                history.clearHistory();
+                editor.getCaretModel().moveToOffset(openAnchor);
+            },
+            "SeedOpenAnchor",
+            null
+        );
+        myFixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION);
+        assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+        myFixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION);
+        assertEquals(openAnchor, editor.getCaretModel().getOffset());
+
+        if (distinctHistoryLines) {
+            // When opening and closing fences are >= TextEditorState.MIN_CHANGE_DISTANCE (4) lines apart,
+            // both anchors are stored as distinct PlaceInfo entries on the back/forward stack.
+            history.back();
+            assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+            history.back();
+            assertEquals(openAnchor, editor.getCaretModel().getOffset());
+
+            history.forward();
+            assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+            history.forward();
+            assertEquals(openAnchor, editor.getCaretModel().getOffset());
+
+            // Also verify Ctrl+] -> Ctrl+[ back/forward stepping across canonical anchors
+            CommandProcessor.getInstance().executeCommand(
+                getProject(),
+                () -> {
+                    history.clearHistory();
+                    editor.getCaretModel().moveToOffset(openAnchor);
+                },
+                "SeedCodeBlockAnchors",
+                null
+            );
+            myFixture.performEditorAction("EditorCodeBlockEnd");
+            assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+            myFixture.performEditorAction("EditorCodeBlockStart");
+            assertEquals(openAnchor, editor.getCaretModel().getOffset());
+            history.back();
+            assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+            history.back();
+            assertEquals(openAnchor, editor.getCaretModel().getOffset());
+            history.forward();
+            assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+            history.forward();
+            assertEquals(openAnchor, editor.getCaretModel().getOffset());
+        } else {
+            // Within 3 lines (< MIN_CHANGE_DISTANCE = 4), TextEditorState.canBeMergedWith coalesces adjacent PlaceInfos,
+            // stepping cleanly between closeAnchor and openAnchor without outer-edge drift.
+            history.back();
+            assertEquals(closeAnchor, editor.getCaretModel().getOffset());
+            history.forward();
+            assertEquals(openAnchor, editor.getCaretModel().getOffset());
+        }
     }
 
     private static JCheckBox findCheckBoxByText(Container root, String text) {
