@@ -344,19 +344,21 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
             }
         }
 
-        // 2. Assert error pins strictly to the :include statement
-        int includeOffset = eventsContent.indexOf(":include");
+        // 2. Assert error pins strictly to the offending :include string literal
+        String targetLit = "\"undef_primitives.stvn_di\"";
+        int litStart = eventsContent.indexOf(targetLit);
+        int litEnd = litStart + targetLit.length();
         boolean foundPinnedError = false;
         for (var highlight : highlights) {
             if (highlight.getSeverity() == HighlightSeverity.ERROR) {
-                if (highlight.getStartOffset() <= includeOffset && highlight.getEndOffset() >= includeOffset) {
+                if (highlight.getStartOffset() == litStart && highlight.getEndOffset() == litEnd) {
                     foundPinnedError = true;
                     assertTrue("Pinned annotation must identify child error: " + highlight.getDescription(),
                         highlight.getDescription().contains("Undefined type: :Uint49"));
                 }
             }
         }
-        assertTrue("Parent :include statement must receive pinned child error annotation", foundPinnedError);
+        assertTrue("Offending :include string literal must receive pinned child error annotation", foundPinnedError);
     }
 
     /**
@@ -1074,19 +1076,21 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
             }
         }
 
-        // 2. Assert error pins strictly to the :include statement
-        int includeOffset = eventsContent.indexOf(":include");
+        // 2. Assert error pins strictly to the offending :include string literal
+        String targetLit = "\"prim_meta_err.stvn_d\"";
+        int litStart = eventsContent.indexOf(targetLit);
+        int litEnd = litStart + targetLit.length();
         boolean foundPinnedError = false;
         for (var highlight : highlights) {
             if (highlight.getSeverity() == HighlightSeverity.ERROR) {
-                if (highlight.getStartOffset() <= includeOffset && highlight.getEndOffset() >= includeOffset) {
+                if (highlight.getStartOffset() == litStart && highlight.getEndOffset() == litEnd) {
                     foundPinnedError = true;
                     assertTrue("Pinned annotation must identify child include: " + highlight.getDescription(),
                         highlight.getDescription().contains("prim_meta_err.stvn_d"));
                 }
             }
         }
-        assertTrue("Parent :include statement must receive pinned child error annotation", foundPinnedError);
+        assertTrue("Offending :include string literal must receive pinned child error annotation", foundPinnedError);
     }
 
     /**
@@ -1116,16 +1120,18 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
         myFixture.configureByText("html_tooltip_events.stvn_di", eventsContent);
         var highlights = myFixture.doHighlighting();
 
-        int includeOffset = eventsContent.indexOf(":include");
+        String tooltipLit = "\"html_tooltip_prim.stvn_d\"";
+        int litStart = eventsContent.indexOf(tooltipLit);
+        int litEnd = litStart + tooltipLit.length();
         com.intellij.codeInsight.daemon.impl.HighlightInfo pinnedHighlight = null;
         for (var highlight : highlights) {
             if (highlight.getSeverity() == HighlightSeverity.ERROR &&
-                highlight.getStartOffset() <= includeOffset && highlight.getEndOffset() >= includeOffset) {
+                highlight.getStartOffset() == litStart && highlight.getEndOffset() == litEnd) {
                 pinnedHighlight = highlight;
                 break;
             }
         }
-        assertNotNull("Include statement must receive error highlight", pinnedHighlight);
+        assertNotNull("Include string literal must receive error highlight", pinnedHighlight);
         var tooltip = pinnedHighlight.getToolTip();
         assertNotNull("Highlight must provide rich HTML tooltip", tooltip);
         assertTrue("Tooltip must start with <html> tag: " + tooltip, tooltip.startsWith("<html>"));
@@ -1174,16 +1180,18 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
         myFixture.configureByText("prio_root.stvn_i", rootContent);
         var highlights = myFixture.doHighlighting();
 
-        int includeOffset = rootContent.indexOf(":include");
+        String prioLit = "\"prio_intermediate.stvn_di\"";
+        int prioLitStart = rootContent.indexOf(prioLit);
+        int prioLitEnd = prioLitStart + prioLit.length();
         com.intellij.codeInsight.daemon.impl.HighlightInfo pinnedHighlight = null;
         for (var highlight : highlights) {
             if (highlight.getSeverity() == HighlightSeverity.ERROR &&
-                highlight.getStartOffset() <= includeOffset && highlight.getEndOffset() >= includeOffset) {
+                highlight.getStartOffset() == prioLitStart && highlight.getEndOffset() == prioLitEnd) {
                 pinnedHighlight = highlight;
                 break;
             }
         }
-        assertNotNull("Root include statement must receive error highlight", pinnedHighlight);
+        assertNotNull("Root include string literal must receive error highlight", pinnedHighlight);
         var tooltip = pinnedHighlight.getToolTip();
         assertNotNull("Highlight must provide HTML tooltip", tooltip);
 
@@ -1252,17 +1260,19 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
             }
         }
 
-        // 2. Positive Assertion: Assert error pins strictly to the :include statement
-        int includeOffset = eventsContent.indexOf(":include");
+        // 2. Positive Assertion: Assert error pins strictly to the offending :include string literal
+        String bleedLit = "\"bleed_primitives.stvn_d\"";
+        int bleedLitStart = eventsContent.indexOf(bleedLit);
+        int bleedLitEnd = bleedLitStart + bleedLit.length();
         boolean foundPinnedError = false;
         for (var h : highlights) {
-            if (h.getSeverity() == HighlightSeverity.ERROR && h.getStartOffset() <= includeOffset && h.getEndOffset() >= includeOffset) {
+            if (h.getSeverity() == HighlightSeverity.ERROR && h.getStartOffset() == bleedLitStart && h.getEndOffset() == bleedLitEnd) {
                 foundPinnedError = true;
                 assertTrue("Pinned annotation must identify child include: " + h.getDescription(),
                     h.getDescription().contains("bleed_primitives.stvn_d"));
             }
         }
-        assertTrue("Parent :include statement must receive pinned child syntax error annotation", foundPinnedError);
+        assertTrue("Offending :include string literal must receive pinned child syntax error annotation", foundPinnedError);
     }
 
     /**
@@ -1313,15 +1323,17 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
         myFixture.configureByText("undef_order_batch.stvn_i", rootContent);
         var highlights = myFixture.doHighlighting();
 
-        int includeOffset = rootContent.indexOf(":include");
+        String undefEventsLit = "\"undef_events.stvn_di\"";
+        int undefLitStart = rootContent.indexOf(undefEventsLit);
+        int undefLitEnd = undefLitStart + undefEventsLit.length();
         com.intellij.codeInsight.daemon.impl.HighlightInfo pinnedHighlight = null;
         for (var h : highlights) {
-            if (h.getSeverity() == HighlightSeverity.ERROR && h.getStartOffset() <= includeOffset && h.getEndOffset() >= includeOffset) {
+            if (h.getSeverity() == HighlightSeverity.ERROR && h.getStartOffset() == undefLitStart && h.getEndOffset() == undefLitEnd) {
                 pinnedHighlight = h;
                 break;
             }
         }
-        assertNotNull("Root include statement must receive error highlight", pinnedHighlight);
+        assertNotNull("Root include string literal must receive error highlight", pinnedHighlight);
         var tooltip = pinnedHighlight.getToolTip();
         assertNotNull("Highlight must provide HTML tooltip", tooltip);
 
@@ -1469,13 +1481,15 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
             .toList();
         assertTrue("Line 1 '{' must receive zero errors", lineOneErrors.isEmpty());
 
-        // 2. Verify :include statement receives the pinned error for child_missing_meta.stvn_d
-        int includeOffset = eventsContent.indexOf(":include");
+        // 2. Verify offending :include string literal receives the pinned error for child_missing_meta.stvn_d
+        String childMissingLit = "\"child_missing_meta.stvn_d\"";
+        int childMissingStart = eventsContent.indexOf(childMissingLit);
+        int childMissingEnd = childMissingStart + childMissingLit.length();
         var includeErrors = highlights.stream()
             .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
-            .filter(h -> h.getStartOffset() <= includeOffset && h.getEndOffset() >= includeOffset)
+            .filter(h -> h.getStartOffset() == childMissingStart && h.getEndOffset() == childMissingEnd)
             .toList();
-        assertEquals("Expected error pinned to :include statement", 1, includeErrors.size());
+        assertEquals("Expected error pinned to offending :include string literal", 1, includeErrors.size());
         var incDesc = includeErrors.get(0).getDescription();
         assertTrue("Error must cite child_missing_meta.stvn_d", incDesc.contains("child_missing_meta.stvn_d"));
         assertTrue("Error must cite missing :meta", incDesc.contains("Mandatory :meta block missing"));
@@ -1517,14 +1531,16 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
         myFixture.configureByText("parent_events_v3.stvn_di", eventsContent);
         var highlights = myFixture.doHighlighting();
 
-        int includeOffset = eventsContent.indexOf(":include");
+        String multiErrLit = "\"child_multi_err.stvn_d\"";
+        int multiErrStart = eventsContent.indexOf(multiErrLit);
+        int multiErrEnd = multiErrStart + multiErrLit.length();
         var pinnedHighlight = highlights.stream()
             .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
-            .filter(h -> h.getStartOffset() <= includeOffset && h.getEndOffset() >= includeOffset)
+            .filter(h -> h.getStartOffset() == multiErrStart && h.getEndOffset() == multiErrEnd)
             .findFirst()
             .orElse(null);
 
-        assertNotNull("Include statement must receive error highlight", pinnedHighlight);
+        assertNotNull("Include string literal must receive error highlight", pinnedHighlight);
         var tooltip = pinnedHighlight.getToolTip();
         assertNotNull("Highlight must provide rich HTML tooltip", tooltip);
         assertTrue("Tooltip must have direct file header",
@@ -2175,12 +2191,13 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
             .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
             .toList();
 
-        assertEquals("Expected exactly 1 error pinned to the :include statement, got: " + errors, 1, errors.size());
-        int includeStart = parentContent.indexOf(":include");
-        int includeEnd = parentContent.indexOf("]", includeStart) + 1;
+        assertEquals("Expected exactly 1 error pinned to the offending :include string literal, got: " + errors, 1, errors.size());
+        String ledgerLit = "\"ledger_types.billing.stvn_d\"";
+        int litStart = parentContent.indexOf(ledgerLit);
+        int litEnd = litStart + ledgerLit.length();
         var err = errors.get(0);
-        assertEquals("Cross-file error must start on :include statement", includeStart, err.getStartOffset());
-        assertEquals("Cross-file error must end at closing bracket of :include statement", includeEnd, err.getEndOffset());
+        assertEquals("Cross-file error must start on offending :include string literal", litStart, err.getStartOffset());
+        assertEquals("Cross-file error must end at closing quote of offending :include string literal", litEnd, err.getEndOffset());
         assertTrue("Cross-file error description must attribute child file: " + err.getDescription(),
             err.getDescription() != null && err.getDescription().contains("ledger_types.billing.stvn_d"));
 

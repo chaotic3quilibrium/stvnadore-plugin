@@ -126,6 +126,17 @@ intellijPlatform {
             "  <li><b>Canonical Formatting &amp; VOP Projections:</b> Column-aligned STVN 2.0.0 source formatting, Pretty/Compact IR canonicalization, hermetic <code>.stvn_d</code> / <code>.stvn</code> extraction, and zero-trust CAS repository publishing.</li>\n" +
             "</ul>")
         changeNotes.set("""
+            <h3>2.0.0 - 2026.11.29</h3>
+            <ul>
+              <li><b>Gauntlet v11 Batch 4 — Core 2.0.0-SNAPSHOT Sync &amp; IDE Remediation:</b>
+                <ul>
+                  <li>Synchronized empty <code>:use []</code> and <code>:include []</code> grammar rules, <code>[]</code>-pinned <code>E004</code> diagnostics across <code>Pass A</code> and <code>Pass B</code>, PSI formatter <code>0</code>-space empty-bracket parity, and <code>Priority.TOP</code> <b>Remove empty ':use' statement</b> / <b>Remove empty ':include' statement</b> quick-fixes.</li>
+                  <li>Pinned multi-element <code>:include</code> <code>E005-MODULE_IMPORT_FAILED</code> diagnostics strictly to the offending module path string literal for clean per-element hover documentation.</li>
+                  <li>Extended <code>STVN Namespace Dependencies</code> (<code>Ctrl+Alt+N</code>) with <code>#DEFS_INCLUDE</code> package-scoped <code>:defs</code> symbol collection and cross-module 1-to-many VOP nominal rebranding closures across <code>:type</code> and <code>:body</code>.</li>
+                  <li>Isolated container layout upward PSI climbs at declaration and structural section boundaries within inclusive <code>[startOffset, endOffset]</code> bounds, aligned forward string fencing intentions on universal collision-safe <code>[RAW]</code> tags, and synchronized the 4-Rule Simple-String Escape Bijection and all <code>25</code> golden formatting quartets.</li>
+                </ul>
+              </li>
+            </ul>
             <h3>2.0.0 - 2026.11.28</h3>
             <ul>
               <li><b>Complementary Duplicate <code>:use</code> Consolidation Quick-Fix:</b>
@@ -705,6 +716,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnCapacitySplitAndMapEntryIntentionsTest*.class")
     exclude("**/StvnFencedStringRenameAndNavigationTest*.class")
     exclude("**/StvnConsolidateDuplicateUseQuickFixTest*.class")
+    exclude("**/StvnGauntletV11Batch4PluginRemediationTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

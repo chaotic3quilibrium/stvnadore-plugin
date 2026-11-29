@@ -16,18 +16,19 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.psi.BodyEntry;
 import org.stvnadore.psi.CollectionType;
 import org.stvnadore.psi.ConstantDefinition;
-import org.stvnadore.psi.DefsElement;
 import org.stvnadore.psi.DefsEntry;
 import org.stvnadore.psi.EnumDef;
-import org.stvnadore.psi.IncludeElement;
 import org.stvnadore.psi.IncludeStmt;
 import org.stvnadore.psi.ListLiteral;
 import org.stvnadore.psi.MapLiteral;
+import org.stvnadore.psi.MetaBlock;
+import org.stvnadore.psi.MetaEntry;
 import org.stvnadore.psi.MetadataEntry;
 import org.stvnadore.psi.MetadataMap;
-import org.stvnadore.psi.PackageElement;
+import org.stvnadore.psi.NestedPackageIllegal;
 import org.stvnadore.psi.PackageEnclosure;
 import org.stvnadore.psi.ProductType;
 import org.stvnadore.psi.SchemaConstructor;
@@ -36,10 +37,9 @@ import org.stvnadore.psi.StvnTypes;
 import org.stvnadore.psi.SumType;
 import org.stvnadore.psi.TupleLiteral;
 import org.stvnadore.psi.TypeDefinition;
+import org.stvnadore.psi.TypeEntry;
 import org.stvnadore.psi.UseAliasBlock;
-import org.stvnadore.psi.UseElement;
 import org.stvnadore.psi.UseMapAlias;
-import org.stvnadore.psi.UseOptionsBlock;
 import org.stvnadore.psi.UseStmt;
 import org.stvnadore.psi.Value;
 import org.stvnadore.psi.ValueKeyword;
@@ -135,16 +135,10 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
-        for (PsiElement cur = leaf; cur != null && !(cur instanceof PsiFile); cur = cur.getParent()) {
+        for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
             PsiElement candidate = normalizeEnumCandidate(cur);
-            if (!isExpandableContainerKind(candidate)) {
+            if (!isExpandableContainerKind(candidate) || !isCaretWithinContainerBounds(candidate, caretOffset)) {
                 continue;
-            }
-            if (candidate instanceof UseAliasBlock aliasBlock) {
-                UseStmt parentUse = PsiTreeUtil.getParentOfType(aliasBlock, UseStmt.class);
-                if (parentUse != null && isSingleLineSpan(chars, findOpenDelim(parentUse), findCloseDelim(parentUse))) {
-                    continue;
-                }
             }
             if (PsiTreeUtil.hasErrorElements(candidate)) {
                 return null;
@@ -189,9 +183,9 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
-        for (PsiElement cur = leaf; cur != null && !(cur instanceof PsiFile); cur = cur.getParent()) {
+        for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
             PsiElement candidate = normalizeEnumCandidate(cur);
-            if (!isExpandableContainerKind(candidate)) {
+            if (!isExpandableContainerKind(candidate) || !isCaretWithinContainerBounds(candidate, caretOffset)) {
                 continue;
             }
             ASTNode open = findOpenDelim(candidate);
@@ -237,7 +231,7 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
-        MapLiteral mapLit = PsiTreeUtil.getParentOfType(leaf, MapLiteral.class, false);
+        MapLiteral mapLit = findInnermostBoundedMapLiteral(leaf, caretOffset);
         if (mapLit == null) {
             return null;
         }
@@ -316,7 +310,7 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
-        MapLiteral mapLit = PsiTreeUtil.getParentOfType(leaf, MapLiteral.class, false);
+        MapLiteral mapLit = findInnermostBoundedMapLiteral(leaf, caretOffset);
         if (mapLit == null) {
             return null;
         }
@@ -350,8 +344,8 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
-        for (PsiElement cur = leaf; cur != null && !(cur instanceof PsiFile); cur = cur.getParent()) {
-            if (!(cur instanceof MapLiteral mapLit)) {
+        for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
+            if (!(cur instanceof MapLiteral mapLit) || !isCaretWithinContainerBounds(mapLit, caretOffset)) {
                 continue;
             }
             if (PsiTreeUtil.hasErrorElements(mapLit)) {
@@ -429,8 +423,8 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
-        for (PsiElement cur = leaf; cur != null && !(cur instanceof PsiFile); cur = cur.getParent()) {
-            if (!(cur instanceof MapLiteral mapLit)) {
+        for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
+            if (!(cur instanceof MapLiteral mapLit) || !isCaretWithinContainerBounds(mapLit, caretOffset)) {
                 continue;
             }
             if (PsiTreeUtil.hasErrorElements(mapLit)) {
@@ -495,8 +489,8 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
-        for (PsiElement cur = leaf; cur != null && !(cur instanceof PsiFile); cur = cur.getParent()) {
-            if (!isParentEligibleForChildCollapse(cur)) {
+        for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
+            if (!isParentEligibleForChildCollapse(cur) || !isCaretWithinContainerBounds(cur, caretOffset)) {
                 continue;
             }
             ASTNode open = findOpenDelim(cur);
@@ -699,20 +693,6 @@ public final class StvnContainerLayoutUtil {
             for (SchemaType childSchema : coll.getSchemaTypeList()) {
                 addSchemaTypeChildCollapseOp(childSchema, chars, ops);
             }
-        } else if (parent instanceof DefsEntry defs) {
-            for (DefsElement el : defs.getDefsElementList()) {
-                if (el.getPackageEnclosure() != null) {
-                    continue;
-                }
-                addDeclarationChildCollapseOp(el, chars, ops);
-            }
-        } else if (parent instanceof PackageEnclosure pkg) {
-            for (PackageElement el : pkg.getPackageElementList()) {
-                if (el.getNestedPackageIllegal() != null) {
-                    continue;
-                }
-                addDeclarationChildCollapseOp(el, chars, ops);
-            }
         }
         return ops;
     }
@@ -737,36 +717,6 @@ public final class StvnContainerLayoutUtil {
             return;
         }
         ops.add(new LayoutOperation(r, renderCollapsedSchemaType(schema)));
-    }
-
-    private static void addDeclarationChildCollapseOp(PsiElement declWrapper, CharSequence chars, List<LayoutOperation> ops) {
-        PsiElement inner = firstNonWsPsiChild(declWrapper);
-        if (inner == null) {
-            return;
-        }
-        TextRange r = inner.getTextRange();
-        if (lineOf(chars, r.getStartOffset()) >= lineOf(chars, Math.max(0, r.getEndOffset() - 1))) {
-            return;
-        }
-        if (PsiTreeUtil.hasErrorElements(inner) || !isSubtreeSafeToCollapse(inner.getNode())) {
-            return;
-        }
-        String collapsed = null;
-        if (inner instanceof TypeDefinition td && td.getTypeDefTarget() != null && td.getSchemaType() != null) {
-            collapsed = td.getTypeDefTarget().getText().trim() + " " + renderCollapsedSchemaType(td.getSchemaType());
-        } else if (inner instanceof ConstantDefinition cd
-                && cd.getValueKeyword() != null && cd.getSchemaType() != null && cd.getValue() != null) {
-            collapsed = cd.getValueKeyword().getText().trim()
-                + " " + renderCollapsedSchemaType(cd.getSchemaType())
-                + " " + renderCollapsedValue(cd.getValue());
-        } else if (inner instanceof UseStmt useStmt) {
-            collapsed = renderCollapsedContainer(useStmt);
-        } else if (inner instanceof IncludeStmt incStmt) {
-            collapsed = renderCollapsedContainer(incStmt);
-        }
-        if (collapsed != null) {
-            ops.add(new LayoutOperation(r, collapsed));
-        }
     }
 
     private static @Nullable String renderExpandedContainer(PsiElement container, CharSequence chars, String baseIndent) {
@@ -817,34 +767,6 @@ public final class StvnContainerLayoutUtil {
                 sb.append('\n').append(childIndent).append(renderCollapsedUseMapAlias(alias));
             }
             sb.append('\n').append(baseIndent).append(StvnVocabulary.DELIM_CLOSE_BRACE);
-            return sb.toString();
-        }
-        if (container instanceof UseStmt useStmt) {
-            List<UseElement> elems = useStmt.getUseElementList();
-            if (elems.isEmpty()) {
-                return null;
-            }
-            StringBuilder sb = new StringBuilder(StvnVocabulary.KEYWORD_USE)
-                .append(' ')
-                .append(StvnVocabulary.DELIM_OPEN_BRACKET);
-            for (UseElement elem : elems) {
-                sb.append('\n').append(childIndent).append(renderExpandedUseElement(elem, childIndent));
-            }
-            sb.append('\n').append(baseIndent).append(StvnVocabulary.DELIM_CLOSE_BRACKET);
-            return sb.toString();
-        }
-        if (container instanceof IncludeStmt incStmt) {
-            List<IncludeElement> elems = incStmt.getIncludeElementList();
-            if (elems.isEmpty()) {
-                return null;
-            }
-            StringBuilder sb = new StringBuilder(StvnVocabulary.KEYWORD_INCLUDE)
-                .append(' ')
-                .append(StvnVocabulary.DELIM_OPEN_BRACKET);
-            for (IncludeElement elem : elems) {
-                sb.append('\n').append(childIndent).append(elem.getText().trim());
-            }
-            sb.append('\n').append(baseIndent).append(StvnVocabulary.DELIM_CLOSE_BRACKET);
             return sb.toString();
         }
         if (container instanceof TupleLiteral tup) {
@@ -905,32 +827,6 @@ public final class StvnContainerLayoutUtil {
         return sb.toString();
     }
 
-    private static String renderExpandedUseElement(UseElement elem, String elemIndent) {
-        StringBuilder sb = new StringBuilder();
-        if (elem.getUseTarget() != null) {
-            sb.append(elem.getUseTarget().getText().trim());
-        }
-        UseOptionsBlock opt = elem.getUseOptionsBlock();
-        if (opt != null) {
-            sb.append(' ').append(renderCollapsedUseOptionsBlock(opt));
-        }
-        UseAliasBlock aliasBlock = elem.getUseAliasBlock();
-        if (aliasBlock != null) {
-            List<UseMapAlias> aliases = aliasBlock.getUseMapAliasList();
-            if (aliases.isEmpty()) {
-                sb.append(' ').append(StvnVocabulary.DELIM_OPEN_BRACE).append(StvnVocabulary.DELIM_CLOSE_BRACE);
-            } else {
-                String aliasIndent = elemIndent + INDENT_STEP;
-                sb.append(' ').append(StvnVocabulary.DELIM_OPEN_BRACE);
-                for (UseMapAlias alias : aliases) {
-                    sb.append('\n').append(aliasIndent).append(renderCollapsedUseMapAlias(alias));
-                }
-                sb.append('\n').append(elemIndent).append(StvnVocabulary.DELIM_CLOSE_BRACE);
-            }
-        }
-        return sb.toString();
-    }
-
     private static @Nullable String renderExpandedValueList(
             String openDelim,
             String closeDelim,
@@ -979,28 +875,6 @@ public final class StvnContainerLayoutUtil {
         }
         if (container instanceof UseAliasBlock aliasBlock) {
             return renderCollapsedUseAliasBlock(aliasBlock);
-        }
-        if (container instanceof UseStmt useStmt) {
-            List<UseElement> elems = useStmt.getUseElementList();
-            StringBuilder sb = new StringBuilder(StvnVocabulary.KEYWORD_USE)
-                .append(' ')
-                .append(StvnVocabulary.DELIM_OPEN_BRACKET);
-            for (UseElement elem : elems) {
-                sb.append(' ').append(renderCollapsedUseElement(elem));
-            }
-            sb.append(' ').append(StvnVocabulary.DELIM_CLOSE_BRACKET);
-            return sb.toString();
-        }
-        if (container instanceof IncludeStmt incStmt) {
-            List<IncludeElement> elems = incStmt.getIncludeElementList();
-            StringBuilder sb = new StringBuilder(StvnVocabulary.KEYWORD_INCLUDE)
-                .append(' ')
-                .append(StvnVocabulary.DELIM_OPEN_BRACKET);
-            for (IncludeElement elem : elems) {
-                sb.append(' ').append(elem.getText().trim());
-            }
-            sb.append(' ').append(StvnVocabulary.DELIM_CLOSE_BRACKET);
-            return sb.toString();
         }
         if (container instanceof TupleLiteral tup) {
             return renderCollapsedValueList(
@@ -1136,33 +1010,6 @@ public final class StvnContainerLayoutUtil {
             return key.getText().trim() + " " + renderCollapsedSchemaType(stPsi);
         }
         return key.getText().trim() + " " + arg.getText().trim();
-    }
-
-    private static String renderCollapsedUseElement(UseElement elem) {
-        StringBuilder sb = new StringBuilder();
-        if (elem.getUseTarget() != null) {
-            sb.append(elem.getUseTarget().getText().trim());
-        }
-        if (elem.getUseOptionsBlock() != null) {
-            sb.append(' ').append(renderCollapsedUseOptionsBlock(elem.getUseOptionsBlock()));
-        }
-        if (elem.getUseAliasBlock() != null) {
-            sb.append(' ').append(renderCollapsedUseAliasBlock(elem.getUseAliasBlock()));
-        }
-        return sb.toString();
-    }
-
-    private static String renderCollapsedUseOptionsBlock(UseOptionsBlock optBlock) {
-        var opts = optBlock.getUseOptionList();
-        if (opts.isEmpty()) {
-            return StvnVocabulary.DELIM_OPEN_BRACE + StvnVocabulary.DELIM_CLOSE_BRACE;
-        }
-        StringBuilder sb = new StringBuilder(StvnVocabulary.DELIM_OPEN_BRACE);
-        for (var opt : opts) {
-            sb.append(' ').append(opt.getText().trim().replaceAll("\\s+", " "));
-        }
-        sb.append(' ').append(StvnVocabulary.DELIM_CLOSE_BRACE);
-        return sb.toString();
     }
 
     private static String renderCollapsedUseAliasBlock(UseAliasBlock aliasBlock) {
@@ -1316,14 +1163,41 @@ public final class StvnContainerLayoutUtil {
         return element;
     }
 
+    private static @Nullable MapLiteral findInnermostBoundedMapLiteral(PsiElement leaf, int caretOffset) {
+        for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
+            if (cur instanceof MapLiteral mapLit && isCaretWithinContainerBounds(mapLit, caretOffset)) {
+                return mapLit;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isDeclarationOrStructuralBoundary(PsiElement el) {
+        return el instanceof TypeDefinition
+            || el instanceof ConstantDefinition
+            || el instanceof BodyEntry
+            || el instanceof TypeEntry
+            || el instanceof MetaEntry
+            || el instanceof MetaBlock
+            || el instanceof UseStmt
+            || el instanceof IncludeStmt
+            || el instanceof PackageEnclosure
+            || el instanceof NestedPackageIllegal
+            || el instanceof DefsEntry
+            || el instanceof PsiFile;
+    }
+
+    private static boolean isCaretWithinContainerBounds(PsiElement container, int caretOffset) {
+        TextRange range = replacementRangeForContainer(container);
+        return caretOffset >= range.getStartOffset() && caretOffset <= range.getEndOffset();
+    }
+
     private static boolean isExpandableContainerKind(PsiElement el) {
         if (el instanceof ProductType
                 || el instanceof CollectionType
                 || el instanceof EnumDef
                 || el instanceof MetadataMap
                 || el instanceof UseAliasBlock
-                || el instanceof UseStmt
-                || el instanceof IncludeStmt
                 || el instanceof TupleLiteral
                 || el instanceof ListLiteral
                 || el instanceof MapLiteral) {
@@ -1337,9 +1211,7 @@ public final class StvnContainerLayoutUtil {
                 || el instanceof ListLiteral
                 || el instanceof MapLiteral
                 || el instanceof ProductType
-                || el instanceof CollectionType
-                || el instanceof DefsEntry
-                || el instanceof PackageEnclosure) {
+                || el instanceof CollectionType) {
             return true;
         }
         return el instanceof SumType sum && sum.getEnumDef() == null;
@@ -1364,12 +1236,6 @@ public final class StvnContainerLayoutUtil {
         if (container instanceof UseAliasBlock aliasBlock) {
             return aliasBlock.getUseMapAliasList().isEmpty();
         }
-        if (container instanceof UseStmt useStmt) {
-            return useStmt.getUseElementList().isEmpty();
-        }
-        if (container instanceof IncludeStmt incStmt) {
-            return incStmt.getIncludeElementList().isEmpty();
-        }
         if (container instanceof TupleLiteral tup) {
             return tup.getValueList().isEmpty();
         }
@@ -1389,12 +1255,10 @@ public final class StvnContainerLayoutUtil {
                 || t == StvnTypes.TUPLE_LITERAL) {
             return node.findChildByType(StvnTypes.LPAREN);
         }
-        if (t == StvnTypes.ENUM_DEF || t == StvnTypes.USE_STMT || t == StvnTypes.INCLUDE_STMT
-                || t == StvnTypes.LIST_LITERAL) {
+        if (t == StvnTypes.ENUM_DEF || t == StvnTypes.LIST_LITERAL) {
             return node.findChildByType(StvnTypes.LBRACK);
         }
-        if (t == StvnTypes.METADATA_MAP || t == StvnTypes.USE_ALIAS_BLOCK || t == StvnTypes.MAP_LITERAL
-                || t == StvnTypes.DEFS_ENTRY || t == StvnTypes.PACKAGE_ENCLOSURE) {
+        if (t == StvnTypes.METADATA_MAP || t == StvnTypes.USE_ALIAS_BLOCK || t == StvnTypes.MAP_LITERAL) {
             return node.findChildByType(StvnTypes.LBRACE);
         }
         return null;
@@ -1407,12 +1271,10 @@ public final class StvnContainerLayoutUtil {
                 || t == StvnTypes.TUPLE_LITERAL) {
             return findLastDirectAstChild(node, StvnTypes.RPAREN);
         }
-        if (t == StvnTypes.ENUM_DEF || t == StvnTypes.USE_STMT || t == StvnTypes.INCLUDE_STMT
-                || t == StvnTypes.LIST_LITERAL) {
+        if (t == StvnTypes.ENUM_DEF || t == StvnTypes.LIST_LITERAL) {
             return findLastDirectAstChild(node, StvnTypes.RBRACK);
         }
-        if (t == StvnTypes.METADATA_MAP || t == StvnTypes.USE_ALIAS_BLOCK || t == StvnTypes.MAP_LITERAL
-                || t == StvnTypes.DEFS_ENTRY || t == StvnTypes.PACKAGE_ENCLOSURE) {
+        if (t == StvnTypes.METADATA_MAP || t == StvnTypes.USE_ALIAS_BLOCK || t == StvnTypes.MAP_LITERAL) {
             return findLastDirectAstChild(node, StvnTypes.RBRACE);
         }
         return null;
@@ -1639,10 +1501,5 @@ public final class StvnContainerLayoutUtil {
             }
         }
         return null;
-    }
-
-    private static @Nullable PsiElement firstNonWsPsiChild(PsiElement parent) {
-        ASTNode first = firstNonWsAstChild(parent.getNode());
-        return first != null ? first.getPsi() : null;
     }
 }

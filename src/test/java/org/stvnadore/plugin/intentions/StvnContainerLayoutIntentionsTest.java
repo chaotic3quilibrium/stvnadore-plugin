@@ -235,29 +235,32 @@ public final class StvnContainerLayoutIntentionsTest extends BasePlatformTestCas
         myFixture.launchAction(collapseChildMatches.get(0));
         myFixture.checkResult(expectedChildrenCollapsed);
 
-        // 2. Standalone comments between rows and comment-bearing sibling children stay untouched; :package in :defs is skipped
-        myFixture.configureByText("defs_children.stvn_d", """
+        // 2. Standalone comments between rows and comment-bearing sibling children stay untouched inside :Tuple;
+        //    structural :defs and :package enclosures never advertise Collapse child elements
+        myFixture.configureByText("tuple_children_and_enclosures.stvn_d", """
             {
-              :defs <caret>{
+              :defs {
                 :package :telemetry/core {
                   :Gain {
                     #size 32
                   } :Float
                 }
-                // Standalone header comment
-                :CleanPair :Tuple(
-                  :Int
-                  :Boolean
-                )
-                :CommentedPair :Tuple(
-                  :Int // keep multi-line
-                  :Boolean
+                :CompositeEnvelope :Tuple<caret>(
+                  // Standalone header comment
+                  :Tuple(
+                    :Int
+                    :Boolean
+                  )
+                  :Tuple(
+                    :Int // keep multi-line
+                    :Boolean
+                  )
                 )
               }
             }
             """);
-        IntentionAction defsCollapseChildren = myFixture.findSingleIntention(StvnCollapseChildElementsIntention.TEXT);
-        myFixture.launchAction(defsCollapseChildren);
+        IntentionAction tupleCollapseChildren = myFixture.findSingleIntention(StvnCollapseChildElementsIntention.TEXT);
+        myFixture.launchAction(tupleCollapseChildren);
         myFixture.checkResult("""
             {
               :defs {
@@ -266,14 +269,30 @@ public final class StvnContainerLayoutIntentionsTest extends BasePlatformTestCas
                     #size 32
                   } :Float
                 }
-                // Standalone header comment
-                :CleanPair :Tuple(:Int :Boolean)
-                :CommentedPair :Tuple(
-                  :Int // keep multi-line
-                  :Boolean
+                :CompositeEnvelope :Tuple(
+                  // Standalone header comment
+                  :Tuple(:Int :Boolean)
+                  :Tuple(
+                    :Int // keep multi-line
+                    :Boolean
+                  )
                 )
               }
             }
             """);
+
+        int defsBraceOffset = myFixture.getFile().getText().indexOf(":defs {") + ":defs ".length();
+        myFixture.getEditor().getCaretModel().moveToOffset(defsBraceOffset);
+        assertTrue(
+            "Structural :defs enclosure must not offer Collapse child elements",
+            myFixture.filterAvailableIntentions(StvnCollapseChildElementsIntention.TEXT).isEmpty()
+        );
+        int pkgBraceOffset = myFixture.getFile().getText().indexOf(":package :telemetry/core {")
+            + ":package :telemetry/core ".length();
+        myFixture.getEditor().getCaretModel().moveToOffset(pkgBraceOffset);
+        assertTrue(
+            "Structural :package enclosure must not offer Collapse child elements",
+            myFixture.filterAvailableIntentions(StvnCollapseChildElementsIntention.TEXT).isEmpty()
+        );
     }
 }

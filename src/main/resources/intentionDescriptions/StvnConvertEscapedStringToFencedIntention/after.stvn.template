@@ -3,8 +3,8 @@
     :SlugId {
       #minSize 3
       #maxSize 64
-      #regex """[REGEX]
-        ^[a-z0-9]+(?:\.[a-z0-9]+)+$[REGEX]"""
+      #regex """[RAW]
+        ^[a-z0-9]+(?:\.[a-z0-9]+)+$[RAW]"""
     } :String
   }
 }

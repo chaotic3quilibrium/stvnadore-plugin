@@ -6,6 +6,7 @@ import com.intellij.codeInspection.LocalQuickFix;
 import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
+import com.intellij.lang.ASTNode;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.TextRange;
@@ -14,6 +15,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiElementVisitor;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiWhiteSpace;
+import com.intellij.psi.TokenType;
 import com.intellij.psi.tree.TokenSet;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.jetbrains.annotations.Nls;
@@ -23,8 +25,10 @@ import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.psi.StvnElementFactory;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
+import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.plugin.validation.quickfix.StvnFloatFacetQuickFixProvider;
+import org.stvnadore.plugin.validation.quickfix.StvnRemoveEmptyDirectiveStmtQuickFix;
 import org.stvnadore.psi.*;
 
 import java.math.BigInteger;
@@ -565,7 +569,94 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                     );
                 }
             }
+
+            @Override
+            public void visitUseStmt(@NotNull UseStmt stmt) {
+                super.visitUseStmt(stmt);
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(stmt)) {
+                    return;
+                }
+                var file = stmt.getContainingFile();
+                if (file != null && StvnPreludeBridge.isPreludeFile(file)) {
+                    return;
+                }
+                if (PsiTreeUtil.getParentOfType(stmt, NestedPackageIllegal.class) != null) {
+                    return;
+                }
+                if (!stmt.getUseElementList().isEmpty()) {
+                    return;
+                }
+                TextRange bracketRange = findCleanEmptyBracketRange(stmt);
+                if (bracketRange == null) {
+                    return;
+                }
+                String emptyBrackets = StvnVocabulary.DELIM_OPEN_BRACKET + StvnVocabulary.DELIM_CLOSE_BRACKET;
+                String emptyUseToken = StvnVocabulary.KEYWORD_USE + " " + emptyBrackets;
+                String msg = "Empty directive '" + emptyUseToken
+                    + "' is prohibited; specify at least one package target or remove '" + emptyUseToken + "'";
+                holder.registerProblem(
+                    stmt,
+                    bracketRange,
+                    StvnDiagnosticFormatter.formatCore(msg, StvnDiagnosticCodes.ERR_EMPTY_DIRECTIVE_BLOCK),
+                    new StvnRemoveEmptyDirectiveStmtQuickFix(stmt, true)
+                );
+            }
+
+            @Override
+            public void visitIncludeStmt(@NotNull IncludeStmt stmt) {
+                super.visitIncludeStmt(stmt);
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(stmt)) {
+                    return;
+                }
+                var file = stmt.getContainingFile();
+                if (file != null && StvnPreludeBridge.isPreludeFile(file)) {
+                    return;
+                }
+                if (!stmt.getIncludeElementList().isEmpty()) {
+                    return;
+                }
+                TextRange bracketRange = findCleanEmptyBracketRange(stmt);
+                if (bracketRange == null) {
+                    return;
+                }
+                String emptyBrackets = StvnVocabulary.DELIM_OPEN_BRACKET + StvnVocabulary.DELIM_CLOSE_BRACKET;
+                String emptyIncToken = StvnVocabulary.KEYWORD_INCLUDE + " " + emptyBrackets;
+                String msg = "Empty directive '" + emptyIncToken
+                    + "' is prohibited; specify at least one module path string literal or remove '" + emptyIncToken + "'";
+                holder.registerProblem(
+                    stmt,
+                    bracketRange,
+                    StvnDiagnosticFormatter.formatCore(msg, StvnDiagnosticCodes.ERR_EMPTY_DIRECTIVE_BLOCK),
+                    new StvnRemoveEmptyDirectiveStmtQuickFix(stmt, false)
+                );
+            }
         };
+    }
+
+    private static @Nullable TextRange findCleanEmptyBracketRange(PsiElement stmt) {
+        if (PsiTreeUtil.hasErrorElements(stmt)) {
+            return null;
+        }
+        ASTNode stmtNode = stmt.getNode();
+        if (stmtNode == null) {
+            return null;
+        }
+        ASTNode lbrack = stmtNode.findChildByType(StvnTypes.LBRACK);
+        ASTNode rbrack = stmtNode.findChildByType(StvnTypes.RBRACK);
+        if (lbrack == null || rbrack == null || lbrack.getStartOffset() >= rbrack.getStartOffset()) {
+            return null;
+        }
+        for (ASTNode cur = lbrack.getTreeNext(); cur != null && cur != rbrack; cur = cur.getTreeNext()) {
+            var type = cur.getElementType();
+            if (type != TokenType.WHITE_SPACE && type != StvnTypes.COMMENT) {
+                return null;
+            }
+        }
+        int stmtStart = stmt.getTextRange().getStartOffset();
+        return new TextRange(
+            lbrack.getStartOffset() - stmtStart,
+            rbrack.getTextRange().getEndOffset() - stmtStart
+        );
     }
 
     private void validateMetadataEntries(

@@ -166,7 +166,15 @@ final class StvnStringLiteralCodec {
     }
 
     static String formatCanonicalQuotedString(String decoded) {
-        return "\"" + StvnStringCharacterPolicy.escapeSimpleStringBody(decoded) + "\"";
+        return formatCanonicalQuotedString(decoded, false);
+    }
+
+    static String formatCanonicalQuotedString(String decoded, boolean escapeNonAsciiAsUnicode) {
+        String quoted = "\"" + StvnStringCharacterPolicy.escapeSimpleStringBody(decoded) + "\"";
+        if (!escapeNonAsciiAsUnicode) {
+            return quoted;
+        }
+        return StvnUnicodeEscapeCodec.escapeNonAsciiInSimpleStringLiteral(quoted).orElse(quoted);
     }
 
     private static boolean containsSimpleEscapeTrigger(String text) {

@@ -154,6 +154,8 @@ public final class StvnFencedStringDedentAndUtcUnitTest extends TestCase {
 
         assertEquals("RAW", StvnPsiLiteralEvaluator.chooseSafeFenceTag("clean body", "RAW"));
         assertEquals("RAW_1", StvnPsiLiteralEvaluator.chooseSafeFenceTag("has [RAW]\"\"\" marker", "RAW"));
+        assertEquals("RAW_1", StvnPsiLiteralEvaluator.chooseSafeFenceTag("header\n\"\"\"[RAW]\nbody", "RAW"));
+        assertEquals("RAW_2", StvnPsiLiteralEvaluator.chooseSafeFenceTag("open \"\"\"[RAW] and close [RAW_1]\"\"\"", "RAW"));
         assertEquals("RAW_2", StvnPsiLiteralEvaluator.chooseSafeFenceTag("has [RAW]\"\"\" and [RAW_1]\"\"\"", "RAW"));
         assertEquals("REGEX_1", StvnPsiLiteralEvaluator.chooseSafeFenceTag("^[REGEX]\"\"\"$", "REGEX"));
 

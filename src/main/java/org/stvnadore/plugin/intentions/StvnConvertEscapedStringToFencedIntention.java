@@ -299,10 +299,7 @@ public final class StvnConvertEscapedStringToFencedIntention
                     || StvnPsiLiteralEvaluator.isDateTimeGovernedStringLiteral(strLit)) {
                 return null;
             }
-            String baseTag = StvnVocabulary.FACET_KW_REGEX.equals(facetName)
-                ? StvnVocabulary.FENCE_TAG_REGEX
-                : StvnVocabulary.FENCE_TAG_RAW;
-            String safeTag = StvnPsiLiteralEvaluator.chooseSafeFenceTag(decoded, baseTag);
+            String safeTag = StvnPsiLiteralEvaluator.chooseSafeFenceTag(decoded, StvnVocabulary.FENCE_TAG_RAW);
             if (!isRoundTripLosslessFencedString(decoded, safeTag, false)) {
                 return null;
             }
@@ -327,12 +324,7 @@ public final class StvnConvertEscapedStringToFencedIntention
         }
 
         boolean preserveIndent = StvnPsiLiteralEvaluator.resolvePreserveIndentForStringLiteral(strLit);
-        String baseTag = (constDef != null
-                && constDef.getValueKeyword() != null
-                && StvnPsiLiteralEvaluator.isRegexConstantIdentifier(constDef.getValueKeyword().getText().trim()))
-            ? StvnVocabulary.FENCE_TAG_REGEX
-            : StvnVocabulary.FENCE_TAG_RAW;
-        String safeTag = StvnPsiLiteralEvaluator.chooseSafeFenceTag(decoded, baseTag);
+        String safeTag = StvnPsiLiteralEvaluator.chooseSafeFenceTag(decoded, StvnVocabulary.FENCE_TAG_RAW);
         if (!isRoundTripLosslessFencedString(decoded, safeTag, preserveIndent)) {
             return null;
         }

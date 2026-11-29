@@ -778,6 +778,10 @@ public final class StvnDiagnosticAnnotatorMapping {
                 || message.contains("Empty '" + StvnVocabulary.KEYWORD_DEFS + " {}' section is prohibited")
                 || message.contains("Empty definition block ':defs {}' is redundant")
                 || message.contains("Definition schema ':defs {}' must declare at least one definition")
+                || message.contains("Empty directive '" + StvnVocabulary.KEYWORD_USE + " "
+                    + StvnVocabulary.DELIM_OPEN_BRACKET + StvnVocabulary.DELIM_CLOSE_BRACKET + "'")
+                || message.contains("Empty directive '" + StvnVocabulary.KEYWORD_INCLUDE + " "
+                    + StvnVocabulary.DELIM_OPEN_BRACKET + StvnVocabulary.DELIM_CLOSE_BRACKET + "'")
                 || message.contains("continuous " + StvnVocabulary.TYPE_FLOAT + " " + StvnVocabulary.FACET_KW_SIZE + " must be 32 or 64")) {
             return "StvnMetadataFacet";
         }

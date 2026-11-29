@@ -47,20 +47,20 @@ public final class StvnConvertEscapedStringToFencedIntentionTest extends BasePla
         // Verify IntentionPreviewInfo diff preview renders without mutating live buffer
         String previewText = myFixture.getIntentionPreviewText(actions.get(0));
         assertNotNull("Intention preview must produce non-null diff target text", previewText);
-        assertTrue("Preview must contain [REGEX] fence:\n" + previewText, previewText.contains("\"\"\"[REGEX]"));
+        assertTrue("Preview must contain [RAW] fence:\n" + previewText, previewText.contains("\"\"\"[RAW]"));
         assertTrue("Live buffer must remain untouched during preview",
             myFixture.getEditor().getDocument().getText().contains("#regex \"^[a-z0-9]+"));
 
         myFixture.launchAction(actions.get(0));
         String after = myFixture.getFile().getText();
 
-        assertTrue("Converted #regex must use [REGEX] fence:\n" + after,
+        assertTrue("Converted #regex must use universal [RAW] fence:\n" + after,
             after.contains("""
                     :DomainHost {
                       #minSize 3
                       #maxSize 128
-                      #regex \"\"\"[REGEX]
-                        ^[a-z0-9]+(?:\\.[a-z0-9]+)+$[REGEX]\"\"\"
+                      #regex \"\"\"[RAW]
+                        ^[a-z0-9]+(?:\\.[a-z0-9]+)+$[RAW]\"\"\"
                     } :String
                 """.stripTrailing()));
         assertTrue("Unrelated sibling :ScrambledCommentedStr must remain byte-for-byte untouched:\n" + after,
@@ -84,8 +84,8 @@ public final class StvnConvertEscapedStringToFencedIntentionTest extends BasePla
                 :DomainHost {
                   #minSize 3
                   #maxSize 128
-                  #regex \"\"\"[REGEX]
-                    ^[a-z0-9]+(?:\\.[a-z0-9]+)+$[REGEX]\"\"\"
+                  #regex \"\"\"[RAW]
+                    ^[a-z0-9]+(?:\\.[a-z0-9]+)+$[RAW]\"\"\"
                 } :String
               }
             }
@@ -117,12 +117,12 @@ public final class StvnConvertEscapedStringToFencedIntentionTest extends BasePla
 
         var psiFile = myFixture.configureByText("tag_and_tuple_test.stvn", code);
 
-        // 1. #SLUG_REGEX -> [REGEX]
+        // 1. #SLUG_REGEX -> universal [RAW]
         myFixture.getEditor().getCaretModel().moveToOffset(psiFile.getText().indexOf("(?:\\\\.") + 2);
         var slugActions = myFixture.filterAvailableIntentions(INTENTION_NAME);
         assertEquals(1, slugActions.size());
         myFixture.launchAction(slugActions.get(0));
-        assertTrue(myFixture.getFile().getText().contains("#SLUG_REGEX :TextBlock \"\"\"[REGEX]\n      ^[a-z0-9]+(?:\\.[a-z0-9]+)*$[REGEX]\"\"\""));
+        assertTrue(myFixture.getFile().getText().contains("#SLUG_REGEX :TextBlock \"\"\"[RAW]\n      ^[a-z0-9]+(?:\\.[a-z0-9]+)*$[RAW]\"\"\""));
 
         // 2. #COLLIDING_NOTE containing [RAW]""" -> escalates to [RAW_1]
         myFixture.getEditor().getCaretModel().moveToOffset(myFixture.getFile().getText().indexOf("contains [RAW]") + 3);

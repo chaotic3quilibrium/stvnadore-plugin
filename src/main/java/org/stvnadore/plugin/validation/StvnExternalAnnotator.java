@@ -1151,6 +1151,32 @@ public final class StvnExternalAnnotator
                     }
                 }
 
+                // Empty ':use []' or ':include []' removal quick-fixes (E004-ERR_EMPTY_DIRECTIVE_BLOCK)
+                if (DiagnosticBag.ERR_EMPTY_DIRECTIVE_BLOCK.equals(diagnosticId)
+                        || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_EMPTY_DIRECTIVE_BLOCK)
+                        || rawMessage.startsWith("Empty directive '")) {
+                    var emptyLeaf = file.findElementAt(range.getStartOffset());
+                    if (emptyLeaf != null) {
+                        var emptyUse = emptyLeaf instanceof org.stvnadore.psi.UseStmt directUse
+                            ? directUse
+                            : PsiTreeUtil.getParentOfType(emptyLeaf, org.stvnadore.psi.UseStmt.class, false);
+                        if (emptyUse != null && emptyUse.getUseElementList().isEmpty()) {
+                            annotationBuilder = annotationBuilder.withFix(
+                                new org.stvnadore.plugin.validation.quickfix.StvnRemoveEmptyDirectiveStmtQuickFix(emptyUse, true)
+                            );
+                        } else {
+                            var emptyInc = emptyLeaf instanceof org.stvnadore.psi.IncludeStmt directIncStmt
+                                ? directIncStmt
+                                : PsiTreeUtil.getParentOfType(emptyLeaf, org.stvnadore.psi.IncludeStmt.class, false);
+                            if (emptyInc != null && emptyInc.getIncludeElementList().isEmpty()) {
+                                annotationBuilder = annotationBuilder.withFix(
+                                    new org.stvnadore.plugin.validation.quickfix.StvnRemoveEmptyDirectiveStmtQuickFix(emptyInc, false)
+                                );
+                            }
+                        }
+                    }
+                }
+
                 // Target 2: Duplicate ':use' package target or duplicate (LHS, RHS) alias pair quick-fixes (E005-DUPLICATE_MODULE_IMPORT)
                 if (DiagnosticBag.ERR_DUPLICATE_MODULE_IMPORT.equals(diagnosticId)
                         || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_DUPLICATE_MODULE_IMPORT)
@@ -1805,7 +1831,7 @@ public final class StvnExternalAnnotator
                     var baseName = extractFileName(decoded);
                     if (rotatedRaw.contains(decoded) || rotatedRaw.contains(baseName)) {
                         holder.newAnnotation(severity, formatted)
-                            .range(elem.getTextRange())
+                            .range(stringLit.getTextRange())
                             .create();
                         matched = true;
                     }
@@ -2079,8 +2105,8 @@ public final class StvnExternalAnnotator
             boolean isRootCause = !msg.contains("Undefined type:")
                 && !msg.contains("Unresolved type alias:")
                 && !msg.contains("Unknown or undefined type:");
-            var parentStmt = PsiTreeUtil.getParentOfType(matchedNode.directInclude(), IncludeStmt.class, false);
-            var targetRangeElement = parentStmt != null ? parentStmt : matchedNode.directInclude();
+            var strLit = matchedNode.directInclude().getStringLiteral();
+            var targetRangeElement = strLit != null ? strLit : matchedNode.directInclude();
             var dedupKey = "%d:%s".formatted(targetRangeElement.getTextOffset(), attributedMsg);
             if (seenMessageKeys.add(dedupKey)) {
                 var directVf = resolveIncludeVirtualFile(file, matchedNode.directFile(), matchedNode.directPath());

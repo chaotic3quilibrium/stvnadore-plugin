@@ -34,6 +34,7 @@ import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.MetaEntry;
 import org.stvnadore.psi.MetaKindFacet;
 import org.stvnadore.psi.MetadataMap;
+import org.stvnadore.psi.NestedPackageIllegal;
 import org.stvnadore.psi.PackageEnclosure;
 import org.stvnadore.psi.ProductType;
 import org.stvnadore.psi.SchemaConstructor;
@@ -447,7 +448,9 @@ public final class StvnNamespaceSymbolCollector {
                     || StvnMetaTemplateUtil.isInSecondaryRootSection(use)) {
                 continue;
             }
-            hasRootDeclsOrDirectives = true;
+            if (!use.getUseElementList().isEmpty()) {
+                hasRootDeclsOrDirectives = true;
+            }
             for (var useElem : use.getUseElementList()) {
                 var target = useElem.getUseTarget();
                 if (target == null || target.getUseTargetIllegal() != null) {
@@ -552,9 +555,6 @@ public final class StvnNamespaceSymbolCollector {
 
         // 4. Transitive unpackaged root declarations from :include modules
         var includedFiles = collectTransitiveIncludedFiles(file);
-        if (!includedFiles.isEmpty()) {
-            hasRootDeclsOrDirectives = true;
-        }
         for (var targetFile : includedFiles) {
             var includeSource = targetFile.getName();
             for (var rDef : PsiTreeUtil.findChildrenOfType(targetFile, TypeDefinition.class)) {
@@ -562,6 +562,7 @@ public final class StvnNamespaceSymbolCollector {
                         || StvnMetaTemplateUtil.isInSecondaryRootSection(rDef)) {
                     continue;
                 }
+                hasRootDeclsOrDirectives = true;
                 var kw = rDef.getTypeKeyword();
                 if (kw != null && processedNames.add(kw.getText().trim())) {
                     results.add(new StvnNamespaceSymbolEntry(
@@ -582,6 +583,7 @@ public final class StvnNamespaceSymbolCollector {
                         || StvnMetaTemplateUtil.isInSecondaryRootSection(rConst)) {
                     continue;
                 }
+                hasRootDeclsOrDirectives = true;
                 var kw = rConst.getValueKeyword();
                 if (kw != null && processedNames.add(kw.getText().trim())) {
                     results.add(new StvnNamespaceSymbolEntry(
@@ -599,23 +601,27 @@ public final class StvnNamespaceSymbolCollector {
             }
         }
 
-        // 5. Pure #DEFS / #DEFS_INCLUDE library schemas declaring only exported :package blocks
-        boolean isPureDefsCatalog = isDefsModule(file)
+        // 5. #DEFS / #DEFS_INCLUDE schemas (and pure package-only catalogs) — exported :package declarations + package-scoped :use projections
+        boolean defsSchemaModule = isDefsModule(file);
+        boolean isPureDefsCatalog = defsSchemaModule
             || (findPrimaryTypeEntry(file) == null && findPrimaryBodyEntry(file) == null);
-        if (isPureDefsCatalog && !hasRootDeclsOrDirectives) {
+        if (defsSchemaModule || (isPureDefsCatalog && !hasRootDeclsOrDirectives)) {
+            var seenPackageScopedIdentities = new HashSet<String>();
             for (var pkg : PsiTreeUtil.findChildrenOfType(file, PackageEnclosure.class)) {
                 if (StvnPsiUtils.hasIllegalTrailingSlash(pkg)
-                        || StvnMetaTemplateUtil.isInSecondaryRootSection(pkg)) {
+                        || StvnMetaTemplateUtil.isInSecondaryRootSection(pkg)
+                        || PsiTreeUtil.getParentOfType(pkg, NestedPackageIllegal.class) != null) {
                     continue;
                 }
                 var path = pkg.getPackagePath();
                 String pathText = path != null ? path.getText().trim() : StvnVocabulary.KEYWORD_PACKAGE;
+                var pkgLocalBareNames = collectSamePackageLocalBareNames(file, includedFiles, pathText);
                 for (var elem : pkg.getPackageElementList()) {
                     var pkgTypeDef = elem.getTypeDefinition();
                     if (pkgTypeDef != null && pkgTypeDef.getTypeKeyword() != null) {
                         var kw = pkgTypeDef.getTypeKeyword();
                         String fqni = pathText + "/" + stripColon(kw.getText().trim());
-                        if (processedNames.add(fqni)) {
+                        if (seenPackageScopedIdentities.add(pathText + "::DECL::" + fqni)) {
                             results.add(new StvnNamespaceSymbolEntry(
                                 fqni,
                                 pathText,
@@ -633,7 +639,7 @@ public final class StvnNamespaceSymbolCollector {
                     if (pkgConstDef != null && pkgConstDef.getValueKeyword() != null) {
                         var kw = pkgConstDef.getValueKeyword();
                         String fqni = buildConstantFqni(pathText, kw.getText().trim());
-                        if (processedNames.add(fqni)) {
+                        if (seenPackageScopedIdentities.add(pathText + "::DECL::" + fqni)) {
                             results.add(new StvnNamespaceSymbolEntry(
                                 fqni,
                                 pathText,
@@ -648,10 +654,177 @@ public final class StvnNamespaceSymbolCollector {
                         }
                     }
                 }
+                collectPackageScopedUseDefsEntries(
+                    file,
+                    pkg,
+                    pathText,
+                    pkgLocalBareNames,
+                    seenPackageScopedIdentities,
+                    groundingMemo,
+                    results
+                );
             }
         }
 
         return results;
+    }
+
+    private static Set<String> collectSamePackageLocalBareNames(
+        PsiFile file,
+        List<PsiFile> includedFiles,
+        String packagePath
+    ) {
+        Set<String> bareNames = new HashSet<>();
+        List<PsiFile> searchUnits = new ArrayList<>(1 + includedFiles.size());
+        searchUnits.add(file);
+        searchUnits.addAll(includedFiles);
+        for (PsiFile unit : searchUnits) {
+            for (var candPkg : PsiTreeUtil.findChildrenOfType(unit, PackageEnclosure.class)) {
+                if (StvnPsiUtils.hasIllegalTrailingSlash(candPkg)
+                        || StvnMetaTemplateUtil.isInSecondaryRootSection(candPkg)
+                        || PsiTreeUtil.getParentOfType(candPkg, NestedPackageIllegal.class) != null
+                        || candPkg.getPackagePath() == null
+                        || !packagePath.equals(candPkg.getPackagePath().getText().trim())) {
+                    continue;
+                }
+                for (var elem : candPkg.getPackageElementList()) {
+                    var td = elem.getTypeDefinition();
+                    if (td != null && td.getTypeKeyword() != null) {
+                        bareNames.add(td.getTypeKeyword().getText().trim());
+                    }
+                    var cd = elem.getConstantDefinition();
+                    if (cd != null && cd.getValueKeyword() != null) {
+                        bareNames.add(cd.getValueKeyword().getText().trim());
+                    }
+                }
+            }
+        }
+        return bareNames;
+    }
+
+    private static void collectPackageScopedUseDefsEntries(
+        PsiFile file,
+        PackageEnclosure pkg,
+        String enclosingPkgPath,
+        Set<String> pkgLocalBareNames,
+        Set<String> seenPackageScopedIdentities,
+        Map<PsiElement, Integer> groundingMemo,
+        List<StvnNamespaceSymbolEntry> results
+    ) {
+        var seenPkgUseTargets = new HashSet<String>();
+        var pkgScopedNames = new HashSet<String>(pkgLocalBareNames);
+        for (var elem : pkg.getPackageElementList()) {
+            var use = elem.getUseStmt();
+            if (use == null || use.getUseElementList().isEmpty()) {
+                continue;
+            }
+            for (var useElem : use.getUseElementList()) {
+                var target = useElem.getUseTarget();
+                if (target == null || target.getUseTargetIllegal() != null) {
+                    continue;
+                }
+                String targetPkg = target.getText().trim();
+                if (StvnTypeReference.isStructurallyValidUseElementForDedup(useElem)
+                        && !seenPkgUseTargets.add(targetPkg)) {
+                    continue;
+                }
+                var evictedRawNames = new HashSet<String>();
+                var seenPairs = new HashSet<String>();
+                var aliasBlock = useElem.getUseAliasBlock();
+                if (aliasBlock != null) {
+                    for (var alias : aliasBlock.getUseMapAliasList()) {
+                        var typeList = alias.getTypeKeywordList();
+                        if (typeList.size() >= 2) {
+                            var remoteKw = typeList.get(0);
+                            var localKw = typeList.get(1);
+                            if (localKw != null && remoteKw != null) {
+                                String rawRemote = remoteKw.getText().trim();
+                                String localName = localKw.getText().trim();
+                                String upstreamFqni = qualifyTypeWithPackage(targetPkg, rawRemote);
+                                if (!seenPairs.add(upstreamFqni + "=>" + localName)) {
+                                    continue;
+                                }
+                                int slash = rawRemote.lastIndexOf('/');
+                                evictedRawNames.add(slash >= 0
+                                    ? (StvnVocabulary.SIGIL_TYPIC + rawRemote.substring(slash + 1))
+                                    : rawRemote);
+                                if (pkgScopedNames.add(localName)
+                                        && seenPackageScopedIdentities.add(enclosingPkgPath + "::USE::" + localName)) {
+                                    String resolvedType = resolveImportedTypeStructure(file, upstreamFqni);
+                                    TypeDefinition upstreamTd = resolveUpstreamTypeForUseAlias(file, remoteKw, upstreamFqni);
+                                    int aliasDepth = upstreamTd != null
+                                        ? computeVopGroundingDepthForDeclaration(upstreamTd, groundingMemo)
+                                        : 0;
+                                    results.add(new StvnNamespaceSymbolEntry(
+                                        localName,
+                                        targetPkg,
+                                        upstreamFqni,
+                                        resolvedType,
+                                        aliasDepth,
+                                        localKw,
+                                        false,
+                                        localKw.getTextOffset(),
+                                        StvnNamespaceScope.DEFS
+                                    ));
+                                }
+                            }
+                        }
+                        var valList = alias.getValueKeywordList();
+                        if (valList.size() >= 2) {
+                            var remoteKw = valList.get(0);
+                            var localKw = valList.get(1);
+                            if (localKw != null && remoteKw != null) {
+                                String rawRemote = remoteKw.getText().trim();
+                                String localName = localKw.getText().trim();
+                                String upstreamConstFqni = buildConstantFqni(targetPkg, rawRemote);
+                                if (!seenPairs.add(upstreamConstFqni + "=>" + localName)) {
+                                    continue;
+                                }
+                                int slash = rawRemote.lastIndexOf('/');
+                                evictedRawNames.add(slash >= 0
+                                    ? (StvnVocabulary.SIGIL_VALUE + rawRemote.substring(slash + 1))
+                                    : rawRemote);
+                                if (pkgScopedNames.add(localName)
+                                        && seenPackageScopedIdentities.add(enclosingPkgPath + "::USE::" + localName)) {
+                                    String resolvedType = resolveImportedConstantType(file, targetPkg, rawRemote);
+                                    ConstantDefinition upstreamCd = resolveUpstreamConstForUseAlias(
+                                        file,
+                                        remoteKw,
+                                        upstreamConstFqni
+                                    );
+                                    int constDepth = upstreamCd != null
+                                        ? computeVopGroundingDepthForDeclaration(upstreamCd, groundingMemo)
+                                        : 0;
+                                    results.add(new StvnNamespaceSymbolEntry(
+                                        localName,
+                                        targetPkg,
+                                        upstreamConstFqni,
+                                        resolvedType,
+                                        constDepth,
+                                        localKw,
+                                        false,
+                                        localKw.getTextOffset(),
+                                        StvnNamespaceScope.DEFS
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                if (StvnPsiUtils.hasValidStripOption(useElem.getUseOptionsBlock())) {
+                    var stripScoped = new HashSet<>(pkgScopedNames);
+                    stripScoped.addAll(evictedRawNames);
+                    var pkgStrippedRows = new ArrayList<StvnNamespaceSymbolEntry>();
+                    collectStrippedPackageSymbols(file, targetPkg, stripScoped, pkgStrippedRows, useElem, groundingMemo);
+                    for (var strippedRow : pkgStrippedRows) {
+                        if (pkgScopedNames.add(strippedRow.name())
+                                && seenPackageScopedIdentities.add(enclosingPkgPath + "::USE::" + strippedRow.name())) {
+                            results.add(strippedRow);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private sealed interface ClosureTask {
@@ -1445,16 +1618,28 @@ public final class StvnNamespaceSymbolCollector {
         String baseIdentityPrefix = (defFile != null ? defFile.getName() : "") + "::" + canonicalFqni;
 
         if (directUseAlias != null
-                && directUseAlias.getTypeKeywordList().size() >= 2
-                && PsiTreeUtil.getParentOfType(directUseAlias, PackageEnclosure.class) == null
-                && directUseAlias.getContainingFile() == rootFile) {
+                && directUseAlias.getTypeKeywordList().size() >= 2) {
             TypeKeyword localKw = directUseAlias.getTypeKeywordList().get(1);
             UseElement parentUseElem = PsiTreeUtil.getParentOfType(directUseAlias, UseElement.class);
             if (localKw != null && parentUseElem != null && parentUseElem.getUseTarget() != null) {
                 String localName = localKw.getText().trim();
                 String sourcePkg = parentUseElem.getUseTarget().getText().trim();
+                PsiFile aliasFile = directUseAlias.getContainingFile();
+                String aliasFileName = aliasFile != null ? aliasFile.getName() : "";
+                PackageEnclosure aliasPkg = PsiTreeUtil.getParentOfType(directUseAlias, PackageEnclosure.class);
+                String aliasPkgScope = (aliasPkg != null && aliasPkg.getPackagePath() != null)
+                    ? aliasPkg.getPackagePath().getText().trim()
+                    : "";
+                boolean isRootScopeAlias = (aliasFile == null || aliasFile.isEquivalentTo(rootFile))
+                    && aliasPkg == null;
+                String aliasIdentityKey = isRootScopeAlias
+                    ? baseIdentityPrefix + "::local=" + localName
+                    : baseIdentityPrefix
+                        + "::aliasFile=" + aliasFileName
+                        + "::aliasPkg=" + aliasPkgScope
+                        + "::local=" + localName;
                 return new ResolvedTypeSymbol(
-                    baseIdentityPrefix + "::local=" + localName,
+                    aliasIdentityKey,
                     localName,
                     sourcePkg,
                     canonicalFqni,
@@ -1539,16 +1724,29 @@ public final class StvnNamespaceSymbolCollector {
         String baseIdentityPrefix = (defFile != null ? defFile.getName() : "") + "::" + canonicalConstFqni;
 
         if (directReferenceTarget instanceof ValueKeyword directLocalKw
-                && directLocalKw.getParent() instanceof UseMapAlias directUseAlias
-                && PsiTreeUtil.getParentOfType(directUseAlias, PackageEnclosure.class) == null
-                && directUseAlias.getContainingFile() == rootFile) {
+                && directLocalKw.getParent() instanceof UseMapAlias directUseAlias) {
             UseElement parentUseElem = PsiTreeUtil.getParentOfType(directUseAlias, UseElement.class);
             if (parentUseElem != null && parentUseElem.getUseTarget() != null) {
                 String localName = directLocalKw.getText().trim();
                 String sourcePkg = parentUseElem.getUseTarget().getText().trim();
-                String resolvedConstType = formatConstantResolvedType(constDef, rootFile, true);
+                PsiFile aliasFile = directUseAlias.getContainingFile();
+                PsiFile typeCtxFile = aliasFile != null ? aliasFile : rootFile;
+                String aliasFileName = aliasFile != null ? aliasFile.getName() : "";
+                PackageEnclosure aliasPkg = PsiTreeUtil.getParentOfType(directUseAlias, PackageEnclosure.class);
+                String aliasPkgScope = (aliasPkg != null && aliasPkg.getPackagePath() != null)
+                    ? aliasPkg.getPackagePath().getText().trim()
+                    : "";
+                String resolvedConstType = formatConstantResolvedType(constDef, typeCtxFile, true);
+                boolean isRootScopeAlias = (aliasFile == null || aliasFile.isEquivalentTo(rootFile))
+                    && aliasPkg == null;
+                String aliasIdentityKey = isRootScopeAlias
+                    ? baseIdentityPrefix + "::local=" + localName
+                    : baseIdentityPrefix
+                        + "::aliasFile=" + aliasFileName
+                        + "::aliasPkg=" + aliasPkgScope
+                        + "::local=" + localName;
                 return new ResolvedConstantSymbol(
-                    baseIdentityPrefix + "::local=" + localName,
+                    aliasIdentityKey,
                     localName,
                     sourcePkg,
                     canonicalConstFqni,

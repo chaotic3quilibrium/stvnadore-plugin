@@ -322,11 +322,11 @@ public final class StvnFencedStringRenameAndNavigationTest extends BasePlatformT
         IntentionAction regexIntention = myFixture.findSingleIntention(convertEscapedName);
         String previewText = myFixture.getIntentionPreviewText(regexIntention);
         assertNotNull(previewText);
-        assertTrue(previewText.contains("\"\"\"[REGEX]"));
+        assertTrue(previewText.contains("\"\"\"[RAW]"));
         assertNull("Intention preview must never start a live template on the physical editor",
             TemplateManagerImpl.getTemplateState(myFixture.getEditor()));
 
-        // Now invoke physically: live template starts on [REGEX], typing PATTERN\n lands $END$ at """<caret>[PATTERN]
+        // Now invoke physically: live template starts on [RAW], typing PATTERN\n lands $END$ at """<caret>[PATTERN]
         myFixture.launchAction(regexIntention);
         TemplateState regexState = TemplateManagerImpl.getTemplateState(myFixture.getEditor());
         assertNotNull("Physical conversion must launch inline fence-tag rename", regexState);

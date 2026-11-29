@@ -265,7 +265,7 @@ public final class StvnTemplateAndSampleConformanceTest extends BasePlatformTest
             )
         );
 
-        // 4. Escape-free *REGEX constant selects [REGEX] via Convert string literal to fenced string block
+        // 4. Escape-free *REGEX constant selects universal [RAW] via Convert string literal to fenced string block
         int regexOffset = myFixture.getFile().getText().indexOf("/api/v[0-9]+") + 2;
         myFixture.getEditor().getCaretModel().moveToOffset(regexOffset);
         assertTrue(
@@ -276,7 +276,7 @@ public final class StvnTemplateAndSampleConformanceTest extends BasePlatformTest
         myFixture.launchAction(regexAction);
         assertTrue(
             myFixture.getFile().getText().contains(
-                "#ROUTE_REGEX   :QueryText \"\"\"[REGEX]\n      ^/api/v[0-9]+/status$[REGEX]\"\"\""
+                "#ROUTE_REGEX   :QueryText \"\"\"[RAW]\n      ^/api/v[0-9]+/status$[RAW]\"\"\""
             )
         );
 

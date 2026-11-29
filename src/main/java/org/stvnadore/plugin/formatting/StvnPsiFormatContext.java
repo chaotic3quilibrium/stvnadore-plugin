@@ -250,10 +250,16 @@ public final class StvnPsiFormatContext {
         if (type == StvnTypes.USE_STMT || type == StvnTypes.INCLUDE_STMT) {
             ASTNode open = node.findChildByType(StvnTypes.LBRACK);
             ASTNode close = findLastDirectChildOfType(node, StvnTypes.RBRACK);
-            if (open != null && close != null
-                    && (lineIndex.lineOf(open.getStartOffset()) < lineIndex.lineOf(close.getStartOffset())
-                        || containsComment(node))) {
-                out.add(node);
+            IElementType elemType = (type == StvnTypes.USE_STMT) ? StvnTypes.USE_ELEMENT : StvnTypes.INCLUDE_ELEMENT;
+            boolean emptyList = collectDirectChildrenOfType(node, elemType).isEmpty();
+            if (open != null && close != null) {
+                boolean isMulti = emptyList
+                    ? containsComment(node)
+                    : (lineIndex.lineOf(open.getStartOffset()) < lineIndex.lineOf(close.getStartOffset())
+                        || containsComment(node));
+                if (isMulti) {
+                    out.add(node);
+                }
             }
         }
     }
@@ -743,7 +749,7 @@ public final class StvnPsiFormatContext {
             ASTNode lbrack = useStmt.findChildByType(StvnTypes.LBRACK);
             ASTNode rbrack = findLastDirectChildOfType(useStmt, StvnTypes.RBRACK);
             List<ASTNode> elements = collectDirectChildrenOfType(useStmt, StvnTypes.USE_ELEMENT);
-            if (kwUse == null || lbrack == null || rbrack == null || elements.isEmpty()) {
+            if (kwUse == null || lbrack == null || rbrack == null) {
                 return false;
             }
             boolean hasInteriorComments = hasUnconsumedCommentBefore(rbrack.getStartOffset());
@@ -754,6 +760,24 @@ public final class StvnPsiFormatContext {
             emitHorizontalSpaces(1, lbrack);
             advanceOverAtomic(lbrack);
             lastEmittedInputLine = lbrackLine;
+
+            if (elements.isEmpty()) {
+                if (!hasInteriorComments) {
+                    emitHorizontalSpaces(0, rbrack);
+                    advanceOverAtomic(rbrack);
+                    lastEmittedInputLine = rbrackLine;
+                    appendTrailingCommentIfOnLine(lastEmittedInputLine, nextLimitOffset, null);
+                    return true;
+                }
+                appendTrailingCommentIfOnLine(lbrackLine, rbrack.getStartOffset(), null);
+                flushStandaloneCommentsBefore(rbrack.getStartOffset(), baseIndent + 1, false);
+                emitNewLine(baseIndent, false, rbrack);
+                markLineAnchor(rbrack);
+                advanceOverAtomic(rbrack);
+                lastEmittedInputLine = rbrackLine;
+                appendTrailingCommentIfOnLine(lastEmittedInputLine, nextLimitOffset, null);
+                return true;
+            }
 
             if (lbrackLine == rbrackLine && !hasInteriorComments) {
                 for (ASTNode elem : elements) {
@@ -1041,7 +1065,7 @@ public final class StvnPsiFormatContext {
             ASTNode lbrack = incStmt.findChildByType(StvnTypes.LBRACK);
             ASTNode rbrack = findLastDirectChildOfType(incStmt, StvnTypes.RBRACK);
             List<ASTNode> elements = collectDirectChildrenOfType(incStmt, StvnTypes.INCLUDE_ELEMENT);
-            if (kwInc == null || lbrack == null || rbrack == null || elements.isEmpty()) {
+            if (kwInc == null || lbrack == null || rbrack == null) {
                 return false;
             }
             boolean hasInteriorComments = hasUnconsumedCommentBefore(rbrack.getStartOffset());
@@ -1052,6 +1076,24 @@ public final class StvnPsiFormatContext {
             emitHorizontalSpaces(1, lbrack);
             advanceOverAtomic(lbrack);
             lastEmittedInputLine = lbrackLine;
+
+            if (elements.isEmpty()) {
+                if (!hasInteriorComments) {
+                    emitHorizontalSpaces(0, rbrack);
+                    advanceOverAtomic(rbrack);
+                    lastEmittedInputLine = rbrackLine;
+                    appendTrailingCommentIfOnLine(lastEmittedInputLine, nextLimitOffset, null);
+                    return true;
+                }
+                appendTrailingCommentIfOnLine(lbrackLine, rbrack.getStartOffset(), null);
+                flushStandaloneCommentsBefore(rbrack.getStartOffset(), baseIndent + 1, false);
+                emitNewLine(baseIndent, false, rbrack);
+                markLineAnchor(rbrack);
+                advanceOverAtomic(rbrack);
+                lastEmittedInputLine = rbrackLine;
+                appendTrailingCommentIfOnLine(lastEmittedInputLine, nextLimitOffset, null);
+                return true;
+            }
 
             if (lbrackLine == rbrackLine && !hasInteriorComments) {
                 for (ASTNode elem : elements) {

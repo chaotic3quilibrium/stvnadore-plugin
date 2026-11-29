@@ -40,6 +40,24 @@ public final class StvnUnicodeEscapeCodec {
                 if (escLen < 0) {
                     return Optional.empty();
                 }
+                if (escLen == 2) {
+                    char esc = rawQuotedLiteral.charAt(i + 1);
+                    if (esc == 'r') {
+                        appendUppercaseUnicodeEscape(sb, '\r');
+                        i += 2;
+                        continue;
+                    }
+                    if (esc == 'b') {
+                        appendUppercaseUnicodeEscape(sb, '\b');
+                        i += 2;
+                        continue;
+                    }
+                    if (esc == 'f') {
+                        appendUppercaseUnicodeEscape(sb, '\f');
+                        i += 2;
+                        continue;
+                    }
+                }
                 sb.append(rawQuotedLiteral, i, i + escLen);
                 i += escLen;
                 continue;
@@ -76,8 +94,38 @@ public final class StvnUnicodeEscapeCodec {
      * @return {@code true} when at least one raw {@code > 0x7F} character can be escaped
      */
     public static boolean hasEscapableRawNonAscii(String rawQuotedLiteral) {
-        Optional<String> escaped = escapeNonAsciiInSimpleStringLiteral(rawQuotedLiteral);
-        return escaped.isPresent() && !escaped.get().equals(rawQuotedLiteral);
+        if (!isWellFormedSimpleStringToken(rawQuotedLiteral)) {
+            return false;
+        }
+        int contentEnd = rawQuotedLiteral.length() - 1;
+        boolean sawRawNonAscii = false;
+        for (int i = 1; i < contentEnd; ) {
+            char c = rawQuotedLiteral.charAt(i);
+            if (c == '\\') {
+                int escLen = measureValidEscapeLength(rawQuotedLiteral, i, contentEnd);
+                if (escLen < 0) {
+                    return false;
+                }
+                i += escLen;
+                continue;
+            }
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= contentEnd || !Character.isLowSurrogate(rawQuotedLiteral.charAt(i + 1))) {
+                    return false;
+                }
+                sawRawNonAscii = true;
+                i += 2;
+                continue;
+            }
+            if (Character.isLowSurrogate(c)) {
+                return false;
+            }
+            if (c > 0x7F) {
+                sawRawNonAscii = true;
+            }
+            i++;
+        }
+        return sawRawNonAscii;
     }
 
     /**

@@ -165,7 +165,7 @@ package_element           ::= nested_package_illegal
                             | constant_definition
 nested_package_illegal    ::= KW_PACKAGE package_path LBRACE package_element* RBRACE {pin=1}
 
-use_stmt                  ::= KW_USE LBRACK use_element+ RBRACK {pin=1}
+use_stmt                  ::= KW_USE LBRACK use_element* RBRACK {pin=1}
 use_element               ::= !directive_or_section_boundary use_target use_options_block? use_alias_block? {pin=2}
 use_target                ::= use_target_illegal | type_keyword
 use_target_illegal        ::= type_keyword FSLASH+
@@ -227,7 +227,7 @@ private value_keyword_start ::= VALUE_KEYWORD_BASE
 // --- INCLUDES & DEFINITIONS ---
 private include_section_guard ::= (KW_META | KW_DEFS | KW_TYPE | KW_BODY) !FSLASH
 include_stmt              ::= KW_INCLUDE LBRACK include_list_items RBRACK {pin=1}
-private include_list_items ::= (!(RBRACK | include_section_guard) include_list_entry)+ {recoverWhile=include_list_recover}
+private include_list_items ::= (!(RBRACK | include_section_guard) include_list_entry)* {recoverWhile=include_list_recover}
 private include_list_entry ::= include_element {recoverWhile=include_item_recover}
 include_element           ::= string_literal {pin=1}
 private include_item_recover ::= !(RBRACK | LITERAL_STRING_SIMPLE | LITERAL_STRING_FENCED | MALFORMED_FENCE | include_section_guard)

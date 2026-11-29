@@ -172,8 +172,8 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
         assertTrue("Clipboard schema must omit :include:\n" + clipboard, !clipboard.contains(":include"));
         assertTrue("Clipboard schema must reflect unsaved buffer edit:\n" + clipboard,
             clipboard.contains(":UnsavedWrapper"));
-        assertTrue("Clipboard schema must be formatted via AstPrettyPrinter with [REGEX] fence bias:\n" + clipboard,
-            clipboard.contains("\"\"\"[REGEX]"));
+        assertTrue("Clipboard schema must be formatted with canonical [RAW] fence bias:\n" + clipboard,
+            clipboard.contains("\"\"\"[RAW]"));
 
         var compileRes = StvnCompiler.compileToResult(
             clipboard,

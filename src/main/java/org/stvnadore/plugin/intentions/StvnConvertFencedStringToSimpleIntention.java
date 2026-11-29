@@ -90,10 +90,10 @@ public final class StvnConvertFencedStringToSimpleIntention
         if (decodedOpt.isEmpty()) {
             return;
         }
-        String quoted = StvnPsiLiteralEvaluator.formatCanonicalQuotedString(decodedOpt.get());
-        if (StvnSettings.getInstance(project).isEscapeNonAsciiInSimpleStrings()) {
-            quoted = StvnUnicodeEscapeCodec.escapeNonAsciiInSimpleStringLiteral(quoted).orElse(quoted);
-        }
+        String quoted = StvnPsiLiteralEvaluator.formatCanonicalQuotedString(
+            decodedOpt.get(),
+            StvnSettings.getInstance(project).isEscapeNonAsciiInSimpleStrings()
+        );
         PsiFile file = target.getContainingFile();
         Document document = file != null ? file.getViewProvider().getDocument() : null;
         if (document == null && editor != null) {

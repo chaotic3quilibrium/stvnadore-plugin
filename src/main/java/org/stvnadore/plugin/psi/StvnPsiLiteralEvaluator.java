@@ -769,16 +769,18 @@ public final class StvnPsiLiteralEvaluator {
 
     /**
      * Selects a collision-free Rule {@code STR-04} fence tag ({@code baseTag}, {@code baseTag_1}, ...)
-     * whose closing delimiter {@code [TAG]"""} does not appear in {@code decoded}.
+     * whose opening delimiter {@code """[TAG]} and closing delimiter {@code [TAG]"""} do not appear
+     * in {@code decoded}.
      *
      * @param decoded decoded string body
-     * @param baseTag preferred base tag ({@code RAW} or {@code REGEX})
+     * @param baseTag preferred base tag (for example, {@code RAW} or {@code FENCE})
      * @return collision-free fence tag
      */
     public static String chooseSafeFenceTag(String decoded, String baseTag) {
         String candidate = baseTag;
         int suffix = 0;
-        while (decoded.contains("[" + candidate + "]\"\"\"")) {
+        while (decoded.contains(StvnVocabulary.DELIM_OPEN_BRACKET + candidate + StvnVocabulary.DELIM_CLOSE_BRACKET + "\"\"\"")
+                || decoded.contains("\"\"\"" + StvnVocabulary.DELIM_OPEN_BRACKET + candidate + StvnVocabulary.DELIM_CLOSE_BRACKET)) {
             suffix++;
             candidate = baseTag + "_" + suffix;
         }
@@ -810,5 +812,17 @@ public final class StvnPsiLiteralEvaluator {
      */
     public static String formatCanonicalQuotedString(String decoded) {
         return StvnStringLiteralCodec.formatCanonicalQuotedString(decoded);
+    }
+
+    /**
+     * Formats a decoded UTF-8 string as a canonical single-line STVN simple string literal {@code "..."},
+     * optionally encoding code points above {@code U+007F} as uppercase {@code \u005CuXXXX} sequences.
+     *
+     * @param decoded                 decoded string content
+     * @param escapeNonAsciiAsUnicode {@code true} to encode code points {@code > U+007F} as uppercase {@code \u005CuXXXX}
+     * @return canonically escaped STVN quoted string literal
+     */
+    public static String formatCanonicalQuotedString(String decoded, boolean escapeNonAsciiAsUnicode) {
+        return StvnStringLiteralCodec.formatCanonicalQuotedString(decoded, escapeNonAsciiAsUnicode);
     }
 }

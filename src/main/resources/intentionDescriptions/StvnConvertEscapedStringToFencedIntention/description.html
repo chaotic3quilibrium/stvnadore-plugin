@@ -1,8 +1,8 @@
 <html>
 <body>
-Converts an escaped simple string literal into a canonical STVN 2.0.0 fenced string literal (<code>"""[REGEX]...[REGEX]"""</code> or <code>"""[RAW]...[RAW]"""</code>).
+Converts an escaped simple string literal into a canonical STVN 2.0.0 fenced string literal (<code>"""[RAW]...[RAW]"""</code>).
 <p>
-This intention activates only when converting to a fenced string preserves the decoded UTF-8 string value losslessly under Rule <code>STR-04</code>, selecting collision-safe <code>[REGEX]</code> or <code>[RAW]</code> delimiter tags and expanding single-line metadata maps when required.
+This intention activates only when converting to a fenced string preserves the decoded UTF-8 string value losslessly under Rule <code>STR-04</code>, selecting a collision-safe <code>[RAW]</code> delimiter tag (<code>RAW</code>, <code>RAW_1</code>, ...) and expanding single-line metadata maps or containers when required.
 </p>
 <p>
 Enable <b>Start in-place fence tag rename after converting to fenced strings</b> under <b>Settings | Languages &amp; Frameworks | STVN</b> to edit the generated <code>[TAG]</code> immediately after conversion.

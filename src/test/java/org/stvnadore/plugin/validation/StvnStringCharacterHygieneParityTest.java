@@ -118,7 +118,7 @@ public final class StvnStringCharacterHygieneParityTest extends BasePlatformTest
         assertFalse("Escape-free emoji literal must not offer escaped-to-fenced intention",
             convertIntention.isAvailable(getProject(), myFixture.getEditor(), plainElem));
         assertEquals(
-            "\"a\\r\\n\\u202e\\ufeff\"",
+            "\"a\\u000D\\n\\u202E\\uFEFF\"",
             StvnPsiLiteralEvaluator.formatCanonicalQuotedString("a\r\n\u202E\uFEFF")
         );
     }

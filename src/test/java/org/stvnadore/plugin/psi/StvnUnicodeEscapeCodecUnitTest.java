@@ -34,7 +34,12 @@ class StvnUnicodeEscapeCodecUnitTest {
             )
         );
         assertFalse(StvnUnicodeEscapeCodec.hasEscapableRawNonAscii("\"pure_ascii\\n\\u00E9\""));
+        assertFalse(StvnUnicodeEscapeCodec.hasEscapableRawNonAscii("\"pure_ascii\\r\\b\\f\""));
         assertTrue(StvnUnicodeEscapeCodec.hasEscapableRawNonAscii("\"Café\""));
+        assertEquals(
+            Optional.of("\"Caf\\u00E9\\u000D\\u0008\\u000C\\/ok\""),
+            StvnUnicodeEscapeCodec.escapeNonAsciiInSimpleStringLiteral("\"Café\\r\\b\\f\\/ok\"")
+        );
     }
 
     @Test

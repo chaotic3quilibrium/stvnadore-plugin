@@ -193,7 +193,11 @@ public final class StvnFormattingModelBuilder implements FormattingModelBuilder 
                 .afterInside(StvnTypes.LBRACE, StvnTypes.PACKAGE_ENCLOSURE).lineBreakInCode()
                 .beforeInside(StvnTypes.RBRACE, StvnTypes.PACKAGE_ENCLOSURE).lineBreakInCode()
 
-                // Use options block and directive list spacing
+                // Use options block and directive list spacing (empty pairs collapse to 0 spaces)
+                .betweenInside(StvnTypes.LBRACK, StvnTypes.RBRACK, StvnTypes.USE_STMT).spacing(0, 0, 0, false, 0)
+                .betweenInside(StvnTypes.LBRACK, StvnTypes.RBRACK, StvnTypes.INCLUDE_STMT).spacing(0, 0, 0, false, 0)
+                .betweenInside(StvnTypes.LBRACE, StvnTypes.RBRACE, StvnTypes.USE_OPTIONS_BLOCK).spacing(0, 0, 0, false, 0)
+                .betweenInside(StvnTypes.LBRACE, StvnTypes.RBRACE, StvnTypes.USE_ALIAS_BLOCK).spacing(0, 0, 0, false, 0)
                 .afterInside(StvnTypes.LBRACE, StvnTypes.USE_OPTIONS_BLOCK).spacing(1, 1, 0, true, 1)
                 .beforeInside(StvnTypes.RBRACE, StvnTypes.USE_OPTIONS_BLOCK).spacing(1, 1, 0, true, 1)
                 .afterInside(StvnTypes.LBRACK, StvnTypes.USE_STMT).spacing(1, 1, 0, true, 1)

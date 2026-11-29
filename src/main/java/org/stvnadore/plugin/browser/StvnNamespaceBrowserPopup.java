@@ -1691,21 +1691,35 @@ public final class StvnNamespaceBrowserPopup {
             return;
         }
 
-        var rawSegment = entry.name().contains("/")
-            ? entry.name().substring(entry.name().lastIndexOf('/') + 1)
-            : entry.name();
-        var cleanSegment = rawSegment.startsWith(StvnVocabulary.SIGIL_VALUE) || rawSegment.startsWith(StvnVocabulary.SIGIL_TYPIC)
-            ? rawSegment.substring(1)
-            : rawSegment;
-        var bareName = (entry.name().startsWith(StvnVocabulary.SIGIL_VALUE) || rawSegment.startsWith(StvnVocabulary.SIGIL_VALUE)
-            ? StvnVocabulary.SIGIL_VALUE
-            : StvnVocabulary.SIGIL_TYPIC) + cleanSegment;
+        String sigil = isConstantSymbol(entry) ? StvnVocabulary.SIGIL_VALUE : StvnVocabulary.SIGIL_TYPIC;
+        String upstreamRef = StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH.equals(entry.upstreamTarget())
+            ? entry.name()
+            : entry.upstreamTarget();
+        String remoteRawSegment = upstreamRef.contains("/")
+            ? upstreamRef.substring(upstreamRef.lastIndexOf('/') + 1)
+            : upstreamRef;
+        String remoteClean = (remoteRawSegment.startsWith(StvnVocabulary.SIGIL_VALUE)
+                || remoteRawSegment.startsWith(StvnVocabulary.SIGIL_TYPIC))
+            ? remoteRawSegment.substring(1)
+            : remoteRawSegment;
+        String remoteSimpleName = sigil + remoteClean;
+
+        String localSimpleName;
+        if (!entry.name().contains("/")) {
+            String localClean = (entry.name().startsWith(StvnVocabulary.SIGIL_VALUE)
+                    || entry.name().startsWith(StvnVocabulary.SIGIL_TYPIC))
+                ? entry.name().substring(1)
+                : entry.name();
+            localSimpleName = sigil + localClean;
+        } else {
+            localSimpleName = remoteSimpleName;
+        }
 
         var enclosingPkg = PsiTreeUtil.findChildOfType(sourceFile, PackageEnclosure.class);
         if (enclosingPkg != null) {
             var existingUse = findExistingUse(enclosingPkg, entry.source());
             if (existingUse != null) {
-                appendSymbolToExistingUse(doc, existingUse, bareName);
+                appendSymbolToExistingUse(doc, existingUse, remoteSimpleName, localSimpleName);
                 PsiDocumentManager.getInstance(project).commitDocument(doc);
                 return;
             }
@@ -1714,7 +1728,7 @@ public final class StvnNamespaceBrowserPopup {
             if (defsEntry != null) {
                 var existingUse = findExistingUse(defsEntry, entry.source());
                 if (existingUse != null) {
-                    appendSymbolToExistingUse(doc, existingUse, bareName);
+                    appendSymbolToExistingUse(doc, existingUse, remoteSimpleName, localSimpleName);
                     PsiDocumentManager.getInstance(project).commitDocument(doc);
                     return;
                 }
@@ -1740,7 +1754,7 @@ public final class StvnNamespaceBrowserPopup {
         var childIndent = baseIndent + "  ";
         var importStatement = "\n" + childIndent + StvnVocabulary.KEYWORD_USE + " "
             + StvnVocabulary.DELIM_OPEN_BRACKET + " " + entry.source() + " "
-            + StvnVocabulary.DELIM_OPEN_BRACE + " " + bareName + " " + bareName + " "
+            + StvnVocabulary.DELIM_OPEN_BRACE + " " + remoteSimpleName + " " + localSimpleName + " "
             + StvnVocabulary.DELIM_CLOSE_BRACE + " " + StvnVocabulary.DELIM_CLOSE_BRACKET;
         doc.insertString(insertOffset, importStatement);
         PsiDocumentManager.getInstance(project).commitDocument(doc);
@@ -1771,38 +1785,39 @@ public final class StvnNamespaceBrowserPopup {
     private static void appendSymbolToExistingUse(
         com.intellij.openapi.editor.Document doc,
         UseElement existingUse,
-        String bareName
+        String remoteSimpleName,
+        String localSimpleName
     ) {
-        if (StvnPsiUtils.hasValidStripOption(existingUse.getUseOptionsBlock())) {
+        if (StvnPsiUtils.hasValidStripOption(existingUse.getUseOptionsBlock())
+                && remoteSimpleName.equals(localSimpleName)) {
             return;
         }
         var aliasBlock = existingUse.getUseAliasBlock();
         var chars = doc.getCharsSequence();
         if (aliasBlock != null) {
             for (var alias : aliasBlock.getUseMapAliasList()) {
-                for (var tk : alias.getTypeKeywordList()) {
-                    if (bareName.equals(tk.getText())) {
-                        return;
-                    }
+                var tks = alias.getTypeKeywordList();
+                if (tks.size() >= 2 && localSimpleName.equals(tks.get(1).getText())) {
+                    return;
                 }
-                for (var vk : alias.getValueKeywordList()) {
-                    if (bareName.equals(vk.getText())) {
-                        return;
-                    }
+                var vks = alias.getValueKeywordList();
+                if (vks.size() >= 2 && localSimpleName.equals(vks.get(1).getText())) {
+                    return;
                 }
             }
             var rbrace = aliasBlock.getNode().findChildByType(StvnTypes.RBRACE);
             int rbraceOffset = rbrace != null ? rbrace.getStartOffset() : aliasBlock.getTextRange().getEndOffset() - 1;
             if (rbraceOffset > 0 && chars.charAt(rbraceOffset - 1) == ' ') {
-                doc.insertString(rbraceOffset - 1, " " + bareName + " " + bareName);
+                doc.insertString(rbraceOffset - 1, " " + remoteSimpleName + " " + localSimpleName);
             } else {
-                doc.insertString(rbraceOffset, " " + bareName + " " + bareName + " ");
+                doc.insertString(rbraceOffset, " " + remoteSimpleName + " " + localSimpleName + " ");
             }
         } else {
             int elemEndOffset = existingUse.getTextRange().getEndOffset();
             doc.insertString(
                 elemEndOffset,
-                " " + StvnVocabulary.DELIM_OPEN_BRACE + " " + bareName + " " + bareName + " " + StvnVocabulary.DELIM_CLOSE_BRACE
+                " " + StvnVocabulary.DELIM_OPEN_BRACE + " "
+                    + remoteSimpleName + " " + localSimpleName + " " + StvnVocabulary.DELIM_CLOSE_BRACE
             );
         }
     }

@@ -54,8 +54,12 @@ public final class StvnPsiLiteralEvaluatorHygieneUnitTest {
     @Test
     public void testFormatCanonicalQuotedStringAndShouldEmitFencedPretty() {
         assertEquals(
-            "\"line\\r\\n\\u202e\\u007f\\ufeff\uD83D\uDE80\"",
+            "\"line\\u000D\\n\\u202E\\u007F\\uFEFF\uD83D\uDE80\"",
             StvnStringLiteralCodec.formatCanonicalQuotedString("line\r\n\u202E\u007F\uFEFF\uD83D\uDE80")
+        );
+        assertEquals(
+            "\"Caf\\u00E9\\u000D\\u0008\\u000C/ok\\uD83D\\uDE80\"",
+            StvnStringLiteralCodec.formatCanonicalQuotedString("Café\r\b\f/ok\uD83D\uDE80", true)
         );
 
         assertTrue(StvnStringLiteralCodec.shouldEmitFencedPretty("hello\n\uD83D\uDE80", false));
