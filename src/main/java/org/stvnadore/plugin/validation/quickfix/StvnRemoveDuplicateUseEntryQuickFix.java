@@ -1,5 +1,6 @@
 package org.stvnadore.plugin.validation.quickfix;
 
+import com.intellij.codeInsight.intention.FileModifier.SafeFieldForPreview;
 import com.intellij.codeInsight.intention.PriorityAction;
 import com.intellij.codeInsight.intention.preview.IntentionPreviewUtils;
 import com.intellij.codeInspection.LocalQuickFixAndIntentionActionOnPsiElement;
@@ -36,13 +37,27 @@ public final class StvnRemoveDuplicateUseEntryQuickFix
     public static final String QUICK_FIX_NAME =
         "Remove duplicate '" + StvnVocabulary.KEYWORD_USE + "' entry";
 
+    @SafeFieldForPreview
+    private final Priority priority;
+
     /**
-     * Constructs a new {@code StvnRemoveDuplicateUseEntryQuickFix}.
+     * Constructs a new {@code StvnRemoveDuplicateUseEntryQuickFix} with {@link Priority#TOP}.
      *
      * @param duplicateElement duplicate later {@link UseElement}
      */
     public StvnRemoveDuplicateUseEntryQuickFix(UseElement duplicateElement) {
+        this(duplicateElement, Priority.TOP);
+    }
+
+    /**
+     * Constructs a new {@code StvnRemoveDuplicateUseEntryQuickFix} with an explicit menu priority.
+     *
+     * @param duplicateElement duplicate later {@link UseElement}
+     * @param priority         intention menu priority ({@link Priority#TOP} standalone, {@link Priority#NORMAL} when paired)
+     */
+    public StvnRemoveDuplicateUseEntryQuickFix(UseElement duplicateElement, Priority priority) {
         super(duplicateElement);
+        this.priority = priority;
     }
 
     @Override
@@ -57,7 +72,7 @@ public final class StvnRemoveDuplicateUseEntryQuickFix
 
     @Override
     public @NotNull Priority getPriority() {
-        return Priority.TOP;
+        return priority;
     }
 
     @Override

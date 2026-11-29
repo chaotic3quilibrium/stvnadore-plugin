@@ -6,7 +6,7 @@
 <ul>
   <li>Prohibits <code>:include</code> statements inside hermetic documents (<code>E005</code>) and external-package <code>:use</code> targets outside Prelude and locally declared non-reserved packages (<code>E035</code>).</li>
   <li>Flags illegal modifier blocks inside <code>:include [...]</code> (<code>E002</code>), offering <b>Remove illegal modifier from ':include'</b>.</li>
-  <li>Flags duplicate same-scope <code>:use</code> package targets and duplicate <code>(LHS, RHS)</code> alias mappings (<code>E005</code>), offering <b>Remove duplicate ':use' entry</b> and <b>Remove duplicate ':use' alias mapping</b>.</li>
+  <li>Flags duplicate same-scope <code>:use</code> package targets and duplicate <code>(LHS, RHS)</code> alias mappings (<code>E005</code>), offering <b>Consolidate into earlier ':use' entry</b> on complementary duplicates alongside <b>Remove duplicate ':use' entry</b> and <b>Remove duplicate ':use' alias mapping</b>.</li>
   <li>Flags coordinate-pinned <code>:use</code> and unpackaged <code>:include</code> namespace collisions (<code>E006</code>), offering <b>Replace '#strip' with explicit symbol aliases</b> on colliding <code>{ #strip }</code> directives.</li>
 </ul>
 
@@ -15,7 +15,7 @@
   // E005: Duplicate ':use' target ':subsea/pump/primary' in the same scope
   :use [
     :subsea/pump/primary { #strip }
-    :subsea/pump/primary { #strip }
+    :subsea/pump/primary { #DEFAULT_MA #PRIMARY_MA } // Consolidate into earlier ':use' entry
     :subsea/pump/raman { #strip } // E006: Replace '#strip' with explicit symbol aliases
   ]
 }

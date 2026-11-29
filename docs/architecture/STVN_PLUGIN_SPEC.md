@@ -626,8 +626,8 @@ flowchart LR
 - **Coordinate-Pinned `E006` Parity & `{ #strip }` Disambiguation (`Target 1`):**
   - `StvnFlatDocumentIncludeInspection` and `StvnDiagnosticAnnotatorMapping` govern `E006-NAMESPACE_COLLISION` across colliding `{ #strip }` `UseElement` directives, colliding `UseMapAlias` RHS tokens, and unpackaged `IncludeElement` string literals (`count == 1`, `0` `[0, EOF)` spans across `Pass A` and `Pass B`) while keeping `ERR_DUPLICATE_DEF` ungoverned in `StvnExternalAnnotator`.
   - `StvnReplaceStripWithExplicitAliasesQuickFix` (`Replace '#strip' with explicit symbol aliases`, `Priority.TOP`, `IntentionPreviewInfo.DIFF`) maps non-colliding exported symbols via identity pairs (`:Foo :Foo`, `#BAR #BAR`) and disambiguates colliding names deterministically using PascalCase / `SCREAMING_SNAKE_CASE` terminal package prefixes (`:RamanLaserDriveMa`, `#RAMAN_BOOST_MA`).
-- **Same-Scope Duplicate `:use` (`E005`), Removal Quick-Fixes & 1-to-Many VOP Rebranding (`Target 2`):**
-  - Flags duplicate same-scope structurally valid `UseElement` package targets (`StvnRemoveDuplicateUseEntryQuickFix`) and duplicate `(canonicalLhs, rhs)` `UseMapAlias` entries (`StvnRemoveDuplicateUseAliasQuickFix`) under `E005-DUPLICATE_MODULE_IMPORT` across `Pass A` and `Pass B` without secondary cascades on `{}` (`E004`) or `#strip <arg>` (`E008`).
+- **Same-Scope Duplicate `:use` (`E005`), Consolidation & Removal Quick-Fixes & 1-to-Many VOP Rebranding (`Target 2`):**
+  - Flags duplicate same-scope structurally valid `UseElement` package targets (`StvnConsolidateDuplicateUseEntryQuickFix` at `Priority.TOP` + `StvnRemoveDuplicateUseEntryQuickFix` at `Priority.NORMAL` when complementary, or standalone `StvnRemoveDuplicateUseEntryQuickFix` at `Priority.TOP` when purely redundant) and duplicate `(canonicalLhs, rhs)` `UseMapAlias` entries (`StvnRemoveDuplicateUseAliasQuickFix`) under `E005-DUPLICATE_MODULE_IMPORT` across `Pass A` and `Pass B` without secondary cascades on `{}` (`E004`) or `#strip <arg>` (`E008`).
   - `StvnTypeReference`, `StvnConstantReference`, and `StvnNamespaceSymbolCollector` deduplicate duplicate `:use` entries (`0` cascading `E030`), normalize `#strip` LHS eviction to bare `:Simple` / `#SIMPLE` identifiers, preserve `directUseAlias` bindings, and key `:type` / `:body` symbol closures by `fileKey + "::" + canonicalFqni + "::local=" + localName` so 1-to-many VOP nominal rebrandings (`:PrimaryMa` and `:BackupMa`) appear independently across all `3` `Ctrl+Alt+N` scopes.
 - **Symmetric 4-Slot Multi-Line `MapEntry` Formatting (`Target 3`) & `:include` Modifier Quick-Fix (`Target 4`):**
   - `StvnPsiFormatContext`, `StvnBlock`, `StvnContainerLayoutUtil`, and `StvnConvertEscapedStringToFencedIntention` enforce 4-slot bracket symmetry (`[` at `+0`, `key` at `+2`, `value` at `+2`, `]` at `+0`) across all `24` golden formatting quartets (`0` exemptions).
@@ -679,6 +679,24 @@ flowchart LR
     SpanUtil["Pure-Java StvnFencedStringDelimiterUtil (Zero IntelliJ Imports)"] --> RenameUX["Full-Span Shift+F6 Nearest-Delimiter Snapping + Caret and Scroll Restore"]
     SpanUtil --> ConvHand["Configurable Post-Conversion Fence-Tag Live Template Handoff"]
     SpanUtil --> NavThree["3-Way Delimiter Jumps: Ctrl+[ and Ctrl+], Ctrl+Shift+M, Ctrl+Click and Ctrl+B"]
+```
+
+### 4.44 Surgical Complementary `:use` Consolidation Quick-Fix, Priority Coordination & Attached Comment Relocation
+- **Scope-Isolated Primary Anchor & Non-Redundancy Predicate (`StvnConsolidateDuplicateUseEntryQuickFix`):**
+  - Resolves `primaryElem` strictly as the first structurally valid `UseElement` (`StvnTypeReference.isStructurallyValidUseElementForDedup`) targeting the same canonical package path inside the enclosing `PackageEnclosure` or root `DefsEntry` (`primaryElem.endOffset <= duplicateElem.startOffset`, rejecting secondary duplicate root sections and `NestedPackageIllegal` nodes so consolidation never crosses lexical `:package` boundaries).
+  - Computes `addsStrip` (`hasValidStripOption(duplicateElem) && !hasValidStripOption(primaryElem)`) and encounter-ordered `newAliases` normalized via `StvnFlatDocumentIncludeInspection.canonicalizeUseAliasLhs(pkg, rawLhs) + "=>" + rawRhs` (preserving 1-to-many VOP nominal rebrandings with distinct RHS identifiers while deduplicating relative `:Foo`/`#BAR` vs. qualified `:pkg/Foo`/`#pkg/BAR` overlaps).
+- **`Pass A` & `Pass B` Priority Coordination (`Priority.TOP` vs. `Priority.NORMAL`):**
+  - `StvnConsolidateDuplicateUseEntryQuickFix.createDuplicateEntryFixes` attaches `Consolidate into earlier ':use' entry` (`Priority.TOP` `#1`) ahead of `Remove duplicate ':use' entry` (`Priority.NORMAL` `#2` via `@SafeFieldForPreview` priority overload on `StvnRemoveDuplicateUseEntryQuickFix`) across both `StvnExternalAnnotator` (`Pass A`) and `StvnFlatDocumentIncludeInspection` (`Pass B`) whenever `addsStrip || !newAliases.isEmpty()`.
+  - On purely redundant copy-paste duplicates (`!addsStrip && newAliases.isEmpty()`), `Consolidate` is suppressed and standalone `Remove duplicate ':use' entry` retains `Priority.TOP`.
+- **Reverse-Offset `IntentionPreviewInfo.DIFF` Mutation, Attached `//` Comment Relocation & `100%` `Ctrl+Alt+L` Fixed Point:**
+  - Relocates contiguous standalone `//` comment lines immediately attached (`0` blank lines) to an excised `UseStmt` or `UseElement` directly above `newAliases` inside the multi-line `{ ... }` `UseAliasBlock` (or above `primaryStmt` / `primaryElem` when `addsStrip` is the sole contribution), collapses consecutive blank lines at the excision site to `<= 1` (`0` trailing blank lines before closing `}` or `]`), and renders compact single-line `{ <lhs> <rhs> }` (`mergedAliases.size() == 1` without comments or multi-line source blocks) vs. Layout 2 column-aligned multi-line `{ ... }` (`stmtSpaces + 4` entries, `stmtSpaces + 2` closing `}`), matching both `StvnSourceFormatter` and `StvnPsiFormatContext` byte-for-byte.
+
+```mermaid
+flowchart LR
+    DupUse["E005 Duplicate UseElement (Pass A and Pass B)"] --> CompGate{"addsStrip or !newAliases.isEmpty()?"}
+    CompGate -->|"Yes"| TopConsolidate["#1 Consolidate (TOP) + #2 Remove (NORMAL)"]
+    CompGate -->|"No"| TopRemove["#1 Remove (TOP Only)"]
+    TopConsolidate --> FixedOut["Reverse-Offset Edit + Relocated '//' Comments + 100% Ctrl+Alt+L Fixed Point"]
 ```
 
 ---

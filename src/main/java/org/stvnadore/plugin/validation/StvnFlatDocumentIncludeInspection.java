@@ -33,9 +33,9 @@ import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.plugin.reference.StvnTypeReference;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
+import org.stvnadore.plugin.validation.quickfix.StvnConsolidateDuplicateUseEntryQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnConvertToModularQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRemoveDuplicateUseAliasQuickFix;
-import org.stvnadore.plugin.validation.quickfix.StvnRemoveDuplicateUseEntryQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRemoveIllegalIncludeModifierQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRemoveUnresolvedUsePackageQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnReplaceStripWithExplicitAliasesQuickFix;
@@ -522,6 +522,9 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                         + "' in the same scope; consolidate bindings into a single '"
                         + StvnVocabulary.KEYWORD_USE
                         + "' entry";
+                    LocalQuickFix[] dupFixes = StvnConsolidateDuplicateUseEntryQuickFix
+                        .createDuplicateEntryFixes(ue)
+                        .toArray(LocalQuickFix.EMPTY_ARRAY);
                     holder.registerProblem(
                         ue,
                         StvnDiagnosticFormatter.formatCore(
@@ -529,7 +532,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                             StvnDiagnosticCodes.ERR_DUPLICATE_MODULE_IMPORT
                         ),
                         ProblemHighlightType.GENERIC_ERROR,
-                        new StvnRemoveDuplicateUseEntryQuickFix(ue)
+                        dupFixes
                     );
                     continue;
                 }
@@ -669,7 +672,15 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
             + "' aliases";
     }
 
-    private static String canonicalizeUseAliasLhs(String pkg, String rawLhs) {
+    /**
+     * Normalizes a relative ({@code :Type}, {@code #CONST}) or package-qualified
+     * ({@code :pkg/Type}, {@code #pkg/CONST}) {@code UseMapAlias} LHS token to its canonical FQNI.
+     *
+     * @param pkg    canonical target package path (for example, {@code :com/nyse/primitives})
+     * @param rawLhs raw authored LHS token
+     * @return canonical package-qualified LHS identifier
+     */
+    public static String canonicalizeUseAliasLhs(String pkg, String rawLhs) {
         if (rawLhs.indexOf('/') >= 0) {
             return rawLhs;
         }

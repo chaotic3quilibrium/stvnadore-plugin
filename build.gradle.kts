@@ -128,6 +128,11 @@ intellijPlatform {
         changeNotes.set("""
             <h3>2.0.0 - 2026.11.28</h3>
             <ul>
+              <li><b>Complementary Duplicate <code>:use</code> Consolidation Quick-Fix:</b>
+                <ul>
+                  <li>Added <b>Consolidate into earlier ':use' entry</b> (<code>Priority.TOP</code>, <code>IntentionPreviewInfo.DIFF</code>) ahead of <b>Remove duplicate ':use' entry</b> (<code>Priority.NORMAL</code>) across <code>Pass A</code> and <code>Pass B</code> when a duplicate same-scope <code>:use</code> entry (<code>E005</code>) contributes <code>{ #strip }</code> or non-redundant symbol aliases, preserving attached <code>//</code> comments and <code>100%</code> <code>Ctrl+Alt+L</code> fixed-point parity.</li>
+                </ul>
+              </li>
               <li><b>Fenced String Rename UX &amp; 3-Way Delimiter Navigation:</b>
                 <ul>
                   <li>Expanded <code>Shift+F6</code> fence-tag renaming across the full <code>[startOffset, endOffset]</code> span with nearest-delimiter snapping and configurable interior caret/scroll restoration.</li>
@@ -699,6 +704,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnFencedStringRoundTripAndIntentionPriorityTest*.class")
     exclude("**/StvnCapacitySplitAndMapEntryIntentionsTest*.class")
     exclude("**/StvnFencedStringRenameAndNavigationTest*.class")
+    exclude("**/StvnConsolidateDuplicateUseQuickFixTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

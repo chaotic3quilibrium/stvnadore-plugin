@@ -3,6 +3,7 @@ package org.stvnadore.plugin.validation;
 import com.intellij.codeInsight.intention.IntentionAction;
 import junit.framework.TestCase;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.plugin.validation.quickfix.StvnConsolidateDuplicateUseEntryQuickFix;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -73,6 +74,7 @@ public final class StvnInspectionDescriptionHygieneTest extends TestCase {
 
     private static final Set<String> APPROVED_STE_ACTION_VERBS = Set.of(
         "Convert",
+        "Consolidate",
         "Generate",
         "Add",
         "Initialize",
@@ -274,6 +276,15 @@ public final class StvnInspectionDescriptionHygieneTest extends TestCase {
             assertTrue("README.md must list inspection shortName '" + shortName + "'",
                 readmeContent.contains("`" + shortName + "`"));
         }
+
+        // 3. Verify StvnConsolidateDuplicateUseEntryQuickFix STE verb compliance
+        String consolidateLabel = StvnConsolidateDuplicateUseEntryQuickFix.QUICK_FIX_NAME;
+        String consolidateFirstWord = consolidateLabel.trim().split("\\s+")[0];
+        assertTrue(
+            "StvnConsolidateDuplicateUseEntryQuickFix QUICK_FIX_NAME '" + consolidateLabel
+                + "' must start with an approved STE imperative verb " + APPROVED_STE_ACTION_VERBS,
+            APPROVED_STE_ACTION_VERBS.contains(consolidateFirstWord)
+        );
     }
 
     public void testJavaInspectionStringsHygiene() throws IOException {

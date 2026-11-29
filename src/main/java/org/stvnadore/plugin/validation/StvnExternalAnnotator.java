@@ -1170,9 +1170,9 @@ public final class StvnExternalAnnotator
                             ? directElem
                             : PsiTreeUtil.getParentOfType(dupLeaf, org.stvnadore.psi.UseElement.class, false);
                         if (dupElem != null) {
-                            annotationBuilder = annotationBuilder.withFix(
-                                new org.stvnadore.plugin.validation.quickfix.StvnRemoveDuplicateUseEntryQuickFix(dupElem)
-                            );
+                            for (var dupEntryFix : org.stvnadore.plugin.validation.quickfix.StvnConsolidateDuplicateUseEntryQuickFix.createDuplicateEntryFixes(dupElem)) {
+                                annotationBuilder = annotationBuilder.withFix(dupEntryFix);
+                            }
                         }
                     }
                 }
