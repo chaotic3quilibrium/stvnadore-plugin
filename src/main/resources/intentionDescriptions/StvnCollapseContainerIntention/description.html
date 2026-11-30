@@ -1,6 +1,6 @@
 <html>
 <body>
 <p>Collapses the innermost multi-line STVN schema or payload container at the caret onto a single canonical line.</p>
-<p>Use the dedicated map-entry intentions to collapse an individual multi-line <code>[key value]</code> entry or all map entries onto single lines while keeping the outer map multi-line. This intention is unavailable when the container includes line comments, fenced strings, or syntax errors.</p>
+<p>Removes interior <code>//</code> comments inside the container and converts enclosed <code>"""[TAG]...[TAG]"""</code> fenced strings into canonically escaped <code>"..."</code> strings using schema-aware <code>#preserveIndent</code> rules. Confirmation prompts are configurable under <b>Settings | Languages &amp; Frameworks | STVN</b>. Trailing <code>//</code> comments after the closing delimiter remain intact. Unavailable when the container contains syntax errors or malformed fenced strings.</p>
 </body>
 </html>

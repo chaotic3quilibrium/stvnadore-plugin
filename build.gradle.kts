@@ -136,6 +136,12 @@ intellijPlatform {
                   <li>Isolated container layout upward PSI climbs at declaration and structural section boundaries within inclusive <code>[startOffset, endOffset]</code> bounds, aligned forward string fencing intentions on universal collision-safe <code>[RAW]</code> tags, and synchronized the 4-Rule Simple-String Escape Bijection and all <code>25</code> golden formatting quartets.</li>
                 </ul>
               </li>
+              <li><b>Confirmation-Guarded Single-Line Container &amp; Map-Entry Collapse:</b>
+                <ul>
+                  <li>Enabled single-line collapse across all four container and map-entry collapse intentions when multi-line targets contain interior <code>//</code> comments or valid <code>[TAG]</code> fenced strings, preserving exterior standalone and trailing <code>//</code> comments, converting enclosed fenced strings via schema-aware <code>#preserveIndent</code> decoding and the 4-Rule Simple-String Escape Bijection, and providing zero-dialog <code>IntentionPreviewInfo.DIFF</code> previews and single-step <code>Ctrl+Z</code> undo.</li>
+                  <li>Added two independent confirmation toggles under <b>Settings | Languages &amp; Frameworks | STVN</b> with per-toggle <i>Do not ask again</i> persistence.</li>
+                </ul>
+              </li>
             </ul>
             <h3>2.0.0 - 2026.11.28</h3>
             <ul>
@@ -717,6 +723,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnFencedStringRenameAndNavigationTest*.class")
     exclude("**/StvnConsolidateDuplicateUseQuickFixTest*.class")
     exclude("**/StvnGauntletV11Batch4PluginRemediationTest*.class")
+    exclude("**/StvnConfirmationGuardedCollapseTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

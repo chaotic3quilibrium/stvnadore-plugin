@@ -4,6 +4,7 @@ import com.intellij.codeInsight.intention.FileModifier.SafeFieldForPreview;
 import com.intellij.codeInsight.intention.PriorityAction;
 import com.intellij.codeInsight.intention.PsiElementBaseIntentionAction;
 import com.intellij.codeInsight.intention.preview.IntentionPreviewInfo;
+import com.intellij.codeInsight.intention.preview.IntentionPreviewUtils;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiElement;
@@ -17,7 +18,9 @@ import org.stvnadore.plugin.StvnLanguage;
 
 /**
  * Intention action that collapses every multi-line {@code [key value]} entry inside the
- * innermost eligible multi-line {@code :Map} literal at the caret onto single lines.
+ * innermost eligible multi-line {@code :Map} literal at the caret onto single lines,
+ * guarded by configurable confirmation prompts when interior {@code //} comments are
+ * removed or enclosed fenced strings are converted.
  *
  * @since 2.0.0
  */
@@ -71,6 +74,11 @@ public final class StvnCollapseAllMapEntriesIntention
     }
 
     @Override
+    public boolean startInWriteAction() {
+        return false;
+    }
+
+    @Override
     public void invoke(@NotNull Project project, @Nullable Editor editor, @NotNull PsiElement element)
             throws IncorrectOperationException {
         PsiFile file = element.getContainingFile();
@@ -78,9 +86,14 @@ public final class StvnCollapseAllMapEntriesIntention
             return;
         }
         var op = StvnContainerLayoutUtil.findCollapseAllMapEntriesOperation(file, editor.getCaretModel().getOffset());
-        if (op != null) {
-            StvnContainerLayoutUtil.applyOperation(project, file, op);
+        if (op == null) {
+            return;
         }
+        if (!file.isPhysical() || IntentionPreviewUtils.isPreviewElement(file)) {
+            StvnContainerLayoutUtil.applyOperation(project, file, op);
+            return;
+        }
+        StvnCollapseConfirmationHelper.confirmAndApplyCollapse(project, file, getText(), op);
     }
 
     @Override

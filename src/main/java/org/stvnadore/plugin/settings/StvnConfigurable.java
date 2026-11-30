@@ -47,6 +47,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
     private @Nullable JCheckBox escapeNonAsciiInSimpleStringsCheckBox;
     private @Nullable JCheckBox autoRenameFenceTagOnConversionCheckBox;
     private @Nullable JCheckBox restoreCaretAfterFenceTagRenameCheckBox;
+    private @Nullable JCheckBox confirmRemoveCommentsOnSingleLineCollapseCheckBox;
+    private @Nullable JCheckBox confirmConvertFencedStringsOnSingleLineCollapseCheckBox;
     private @Nullable JComboBox<StvnSettings.BlockStringEnterStyle> blockStringEnterStyleComboBox;
     private @Nullable JComboBox<AliasExpansionMode> aliasExpansionModeComboBox;
     private @Nullable JComboBox<StvnSettings.TimeEpochHourFormat> timeEpochHourFormatComboBox;
@@ -97,6 +99,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var cb8 = new JCheckBox(StvnBundle.message("stvn.settings.escape.non.ascii.simple.strings"));
         var cb9 = new JCheckBox(StvnBundle.message("stvn.settings.auto.rename.fence.tag.on.conversion"));
         var cb10 = new JCheckBox(StvnBundle.message("stvn.settings.restore.caret.after.fence.tag.rename"));
+        var cb11 = new JCheckBox(StvnBundle.message("stvn.settings.confirm.remove.comments.on.collapse"));
+        var cb12 = new JCheckBox(StvnBundle.message("stvn.settings.confirm.convert.fenced.strings.on.collapse"));
 
         cb1.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         cb2.setAlignmentX(JComponent.LEFT_ALIGNMENT);
@@ -108,6 +112,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         cb8.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         cb9.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         cb10.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        cb11.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        cb12.setAlignmentX(JComponent.LEFT_ALIGNMENT);
 
         panel.add(cb1);
         panel.add(cb2);
@@ -119,9 +125,13 @@ public final class StvnConfigurable implements SearchableConfigurable {
         panel.add(cb8);
         panel.add(cb9);
         panel.add(cb10);
+        panel.add(cb11);
+        panel.add(cb12);
         escapeNonAsciiInSimpleStringsCheckBox = cb8;
         autoRenameFenceTagOnConversionCheckBox = cb9;
         restoreCaretAfterFenceTagRenameCheckBox = cb10;
+        confirmRemoveCommentsOnSingleLineCollapseCheckBox = cb11;
+        confirmConvertFencedStringsOnSingleLineCollapseCheckBox = cb12;
 
         panel.add(javax.swing.Box.createVerticalStrut(10));
         var aliasModeLabel = new JLabel("Nominal type alias expansion display mode:");
@@ -353,6 +363,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var cb8 = escapeNonAsciiInSimpleStringsCheckBox;
         var cb9 = autoRenameFenceTagOnConversionCheckBox;
         var cb10 = restoreCaretAfterFenceTagRenameCheckBox;
+        var cb11 = confirmRemoveCommentsOnSingleLineCollapseCheckBox;
+        var cb12 = confirmConvertFencedStringsOnSingleLineCollapseCheckBox;
         var combo = blockStringEnterStyleComboBox;
         var aliasCombo = aliasExpansionModeComboBox;
         var epCombo = timeEpochHourFormatComboBox;
@@ -364,7 +376,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var suffixSpinner = browserSuffixLengthSpinner;
 
         if (cb1 == null || cb2 == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
-                || cb8 == null || cb9 == null || cb10 == null
+                || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
                 || ellipsisCombo == null || suffixSpinner == null) {
@@ -402,6 +414,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
                cb8.isSelected() != settings.isEscapeNonAsciiInSimpleStrings() ||
                cb9.isSelected() != settings.isAutoRenameFenceTagOnConversion() ||
                cb10.isSelected() != settings.isRestoreCaretAfterFenceTagRename() ||
+               cb11.isSelected() != settings.isConfirmRemoveCommentsOnSingleLineCollapse() ||
+               cb12.isSelected() != settings.isConfirmConvertFencedStringsOnSingleLineCollapse() ||
                combo.getSelectedItem() != settings.getState().blockStringEnterStyle ||
                epCombo.getSelectedItem() != settings.getState().timeEpochHourFormat ||
                epWarn.isSelected() != settings.getState().showEpochMagnitudeWarnings ||
@@ -425,6 +439,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var cb8 = escapeNonAsciiInSimpleStringsCheckBox;
         var cb9 = autoRenameFenceTagOnConversionCheckBox;
         var cb10 = restoreCaretAfterFenceTagRenameCheckBox;
+        var cb11 = confirmRemoveCommentsOnSingleLineCollapseCheckBox;
+        var cb12 = confirmConvertFencedStringsOnSingleLineCollapseCheckBox;
         var combo = blockStringEnterStyleComboBox;
         var aliasCombo = aliasExpansionModeComboBox;
         var epCombo = timeEpochHourFormatComboBox;
@@ -436,7 +452,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var suffixSpinner = browserSuffixLengthSpinner;
 
         if (cb1 == null || cb2 == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
-                || cb8 == null || cb9 == null || cb10 == null
+                || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
                 || ellipsisCombo == null || suffixSpinner == null) {
@@ -456,6 +472,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         settings.getState().escapeNonAsciiInSimpleStrings = cb8.isSelected();
         settings.getState().autoRenameFenceTagOnConversion = cb9.isSelected();
         settings.getState().restoreCaretAfterFenceTagRename = cb10.isSelected();
+        settings.setConfirmRemoveCommentsOnSingleLineCollapse(cb11.isSelected());
+        settings.setConfirmConvertFencedStringsOnSingleLineCollapse(cb12.isSelected());
         settings.getState().blockStringEnterStyle = (StvnSettings.BlockStringEnterStyle) combo.getSelectedItem();
         var selectedMode = (AliasExpansionMode) aliasCombo.getSelectedItem();
         if (selectedMode != null) {
@@ -514,6 +532,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var cb8 = escapeNonAsciiInSimpleStringsCheckBox;
         var cb9 = autoRenameFenceTagOnConversionCheckBox;
         var cb10 = restoreCaretAfterFenceTagRenameCheckBox;
+        var cb11 = confirmRemoveCommentsOnSingleLineCollapseCheckBox;
+        var cb12 = confirmConvertFencedStringsOnSingleLineCollapseCheckBox;
         var combo = blockStringEnterStyleComboBox;
         var aliasCombo = aliasExpansionModeComboBox;
         var epCombo = timeEpochHourFormatComboBox;
@@ -526,7 +546,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var suffixLabel = browserSuffixLengthLabel;
 
         if (cb1 == null || cb2 == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
-                || cb8 == null || cb9 == null || cb10 == null
+                || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
                 || ellipsisCombo == null || suffixSpinner == null) {
@@ -546,6 +566,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         cb8.setSelected(settings.isEscapeNonAsciiInSimpleStrings());
         cb9.setSelected(settings.isAutoRenameFenceTagOnConversion());
         cb10.setSelected(settings.isRestoreCaretAfterFenceTagRename());
+        cb11.setSelected(settings.isConfirmRemoveCommentsOnSingleLineCollapse());
+        cb12.setSelected(settings.isConfirmConvertFencedStringsOnSingleLineCollapse());
         combo.setSelectedItem(settings.getState().blockStringEnterStyle);
         aliasCombo.setSelectedItem(projSettings.getState().aliasExpansionMode);
         epCombo.setSelectedItem(settings.getState().timeEpochHourFormat);
@@ -587,6 +609,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         escapeNonAsciiInSimpleStringsCheckBox = null;
         autoRenameFenceTagOnConversionCheckBox = null;
         restoreCaretAfterFenceTagRenameCheckBox = null;
+        confirmRemoveCommentsOnSingleLineCollapseCheckBox = null;
+        confirmConvertFencedStringsOnSingleLineCollapseCheckBox = null;
         blockStringEnterStyleComboBox = null;
         aliasExpansionModeComboBox = null;
         timeEpochHourFormatComboBox = null;

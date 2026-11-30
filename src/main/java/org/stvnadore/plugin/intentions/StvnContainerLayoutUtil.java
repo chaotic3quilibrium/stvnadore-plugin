@@ -16,6 +16,8 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
+import org.stvnadore.plugin.settings.StvnSettings;
 import org.stvnadore.psi.BodyEntry;
 import org.stvnadore.psi.CollectionType;
 import org.stvnadore.psi.ConstantDefinition;
@@ -28,17 +30,20 @@ import org.stvnadore.psi.MetaBlock;
 import org.stvnadore.psi.MetaEntry;
 import org.stvnadore.psi.MetadataEntry;
 import org.stvnadore.psi.MetadataMap;
+import org.stvnadore.psi.MetadataValue;
 import org.stvnadore.psi.NestedPackageIllegal;
 import org.stvnadore.psi.PackageEnclosure;
 import org.stvnadore.psi.ProductType;
 import org.stvnadore.psi.SchemaConstructor;
 import org.stvnadore.psi.SchemaType;
+import org.stvnadore.psi.StringLiteral;
 import org.stvnadore.psi.StvnTypes;
 import org.stvnadore.psi.SumType;
 import org.stvnadore.psi.TupleLiteral;
 import org.stvnadore.psi.TypeDefinition;
 import org.stvnadore.psi.TypeEntry;
 import org.stvnadore.psi.UseAliasBlock;
+import org.stvnadore.psi.UseElement;
 import org.stvnadore.psi.UseMapAlias;
 import org.stvnadore.psi.UseStmt;
 import org.stvnadore.psi.Value;
@@ -50,7 +55,9 @@ import java.util.List;
 
 /**
  * Stateless PSI layout synthesis utility backing {@link StvnExpandContainerIntention},
- * {@link StvnCollapseContainerIntention}, and {@link StvnCollapseChildElementsIntention}.
+ * {@link StvnCollapseContainerIntention}, {@link StvnCollapseChildElementsIntention},
+ * {@link StvnExpandMapEntryIntention}, {@link StvnCollapseMapEntryIntention},
+ * {@link StvnExpandAllMapEntriesIntention}, and {@link StvnCollapseAllMapEntriesIntention}.
  *
  * @since 2.0.0
  */
@@ -65,26 +72,47 @@ public final class StvnContainerLayoutUtil {
     /**
      * Pure text-replacement operation computed over an STVN {@link PsiFile}.
      *
-     * @param range       half-open document character range to replace
-     * @param replacement canonical single-line or multi-line STVN replacement text
-     * @param priority    caret-proximity intention priority ({@link PriorityAction.Priority#NORMAL} on container
-     *                    delimiters/whitespace, {@link PriorityAction.Priority#LOW} inside inner leaf tokens)
+     * @param range                      half-open document character range to replace
+     * @param replacement                canonical single-line or multi-line STVN replacement text
+     * @param priority                   caret-proximity intention priority ({@link PriorityAction.Priority#NORMAL} on container
+     *                                   delimiters/whitespace, {@link PriorityAction.Priority#LOW} inside inner leaf tokens)
+     * @param removedCommentCount        exact count of interior {@code //} comments removed by this operation
+     * @param convertedFencedStringCount exact count of {@code LITERAL_STRING_FENCED} literals converted to escaped strings
      */
     public record LayoutOperation(
         TextRange range,
         String replacement,
-        PriorityAction.Priority priority
+        PriorityAction.Priority priority,
+        int removedCommentCount,
+        int convertedFencedStringCount
     ) {
         /**
-         * Constructs a {@link LayoutOperation} with default {@link PriorityAction.Priority#NORMAL} priority.
+         * Constructs a {@link LayoutOperation} with zero comment removals and zero fenced-string conversions.
+         *
+         * @param range       half-open document character range to replace
+         * @param replacement canonical single-line or multi-line STVN replacement text
+         * @param priority    caret-proximity intention priority
+         */
+        public LayoutOperation(TextRange range, String replacement, PriorityAction.Priority priority) {
+            this(range, replacement, priority, 0, 0);
+        }
+
+        /**
+         * Constructs a {@link LayoutOperation} with default {@link PriorityAction.Priority#NORMAL} priority
+         * and zero comment/fenced-string transformation counts.
          *
          * @param range       half-open document character range to replace
          * @param replacement canonical single-line or multi-line STVN replacement text
          */
         public LayoutOperation(TextRange range, String replacement) {
-            this(range, replacement, PriorityAction.Priority.NORMAL);
+            this(range, replacement, PriorityAction.Priority.NORMAL, 0, 0);
         }
     }
+
+    private record CollapseMetrics(
+        int removedComments,
+        int convertedFencedStrings
+    ) {}
 
     private record MapEntrySlice(
         ASTNode lbrack,
@@ -170,8 +198,9 @@ public final class StvnContainerLayoutUtil {
     }
 
     /**
-     * Resolves a collapse-to-single-line operation for the innermost eligible comment-free,
-     * fenced-string-free multi-line container enclosing {@code caretOffset}.
+     * Resolves a collapse-to-single-line operation for the innermost eligible multi-line container
+     * enclosing {@code caretOffset}, removing interior {@code //} comments and converting enclosed
+     * Rule {@code STR-04} fenced strings into canonically escaped simple strings.
      *
      * @param file        target STVN file
      * @param caretOffset 0-based editor caret offset
@@ -183,6 +212,7 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
+        boolean escapeNonAscii = resolveEscapeNonAscii(file);
         for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
             PsiElement candidate = normalizeEnumCandidate(cur);
             if (!isExpandableContainerKind(candidate) || !isCaretWithinContainerBounds(candidate, caretOffset)) {
@@ -196,20 +226,116 @@ public final class StvnContainerLayoutUtil {
             if (isSingleLineSpan(chars, open, close)) {
                 continue;
             }
-            if (PsiTreeUtil.hasErrorElements(candidate) || !isRangeSafeToCollapse(candidate.getNode(), open, close)) {
+            PsiElement ownerElement = (candidate instanceof EnumDef enumDef && enumDef.getParent() instanceof SumType sumType)
+                ? sumType
+                : candidate;
+            if (PsiTreeUtil.hasErrorElements(ownerElement)) {
                 return null;
             }
-            String collapsed = renderCollapsedContainer(candidate);
+            TextRange targetRange = replacementRangeForContainer(candidate);
+            CollapseMetrics metrics = analyzeCollapseWindow(
+                ownerElement.getNode(),
+                targetRange.getStartOffset(),
+                targetRange.getEndOffset()
+            );
+            if (metrics == null) {
+                return null;
+            }
+            String collapsed = renderCollapsedContainer(candidate, escapeNonAscii);
             if (collapsed == null) {
                 return null;
             }
+            PriorityAction.Priority priority = computeCaretProximityPriority(file, caretOffset, candidate, open, close);
+            if (candidate instanceof UseAliasBlock aliasBlock) {
+                LayoutOperation normalizedAliasOp = normalizeLayout1UseAliasCollapse(
+                    aliasBlock,
+                    open,
+                    close,
+                    chars,
+                    collapsed,
+                    priority,
+                    metrics
+                );
+                if (normalizedAliasOp != null) {
+                    return normalizedAliasOp;
+                }
+            }
             return new LayoutOperation(
-                replacementRangeForContainer(candidate),
-                collapsed,
-                computeCaretProximityPriority(file, caretOffset, candidate, open, close)
+                targetRange,
+                withAdjacentCommentSpace(collapsed, chars, targetRange.getEndOffset()),
+                priority,
+                metrics.removedComments(),
+                metrics.convertedFencedStrings()
             );
         }
         return null;
+    }
+
+    private static @Nullable LayoutOperation normalizeLayout1UseAliasCollapse(
+            UseAliasBlock aliasBlock,
+            ASTNode aliasOpen,
+            ASTNode aliasClose,
+            CharSequence chars,
+            String collapsedAliasBlock,
+            PriorityAction.Priority priority,
+            CollapseMetrics metrics
+    ) {
+        if (!(aliasBlock.getParent() instanceof UseElement useElem)
+                || !(useElem.getParent() instanceof UseStmt useStmt)
+                || PsiTreeUtil.hasErrorElements(useStmt)
+                || useStmt.getUseElementList().size() != 1) {
+            return null;
+        }
+        ASTNode stmtLbrack = useStmt.getNode().findChildByType(StvnTypes.LBRACK);
+        ASTNode stmtRbrack = findLastDirectAstChild(useStmt.getNode(), StvnTypes.RBRACK);
+        if (stmtLbrack == null || stmtRbrack == null) {
+            return null;
+        }
+        if (lineOf(chars, stmtLbrack.getStartOffset()) != lineOf(chars, useElem.getTextRange().getStartOffset())
+                || lineOf(chars, aliasClose.getStartOffset()) >= lineOf(chars, stmtRbrack.getStartOffset())) {
+            return null;
+        }
+        boolean cleanBeforeAlias = lineOf(chars, stmtLbrack.getStartOffset()) == lineOf(chars, aliasOpen.getStartOffset())
+            && !hasCommentsInWindow(
+                useStmt.getNode(),
+                stmtLbrack.getTextRange().getEndOffset(),
+                aliasOpen.getStartOffset()
+            );
+        if (!cleanBeforeAlias) {
+            return null;
+        }
+        int closeEnd = aliasClose.getTextRange().getEndOffset();
+        if (isWhitespaceOnly(chars, closeEnd, stmtRbrack.getStartOffset())) {
+            TextRange mergedRange = new TextRange(
+                aliasBlock.getTextRange().getStartOffset(),
+                stmtRbrack.getTextRange().getEndOffset()
+            );
+            String inlineStmtTail = collapsedAliasBlock + " " + StvnVocabulary.DELIM_CLOSE_BRACKET;
+            return new LayoutOperation(
+                mergedRange,
+                withAdjacentCommentSpace(inlineStmtTail, chars, mergedRange.getEndOffset()),
+                priority,
+                metrics.removedComments(),
+                metrics.convertedFencedStrings()
+            );
+        }
+        String elemIndent = lineIndentOfOffset(chars, useStmt.getTextRange().getStartOffset()) + INDENT_STEP;
+        String prefixBeforeAlias = chars.subSequence(
+            useElem.getTextRange().getStartOffset(),
+            aliasBlock.getTextRange().getStartOffset()
+        ).toString();
+        TextRange layout2Range = new TextRange(
+            stmtLbrack.getTextRange().getEndOffset(),
+            aliasBlock.getTextRange().getEndOffset()
+        );
+        String layout2Replacement = "\n" + elemIndent + prefixBeforeAlias + collapsedAliasBlock;
+        return new LayoutOperation(
+            layout2Range,
+            withAdjacentCommentSpace(layout2Replacement, chars, layout2Range.getEndOffset()),
+            priority,
+            metrics.removedComments(),
+            metrics.convertedFencedStrings()
+        );
     }
 
     /**
@@ -245,12 +371,12 @@ public final class StvnContainerLayoutUtil {
                 || !isSingleLineSpan(chars, targetSlice.lbrack(), targetSlice.rbrack())
                 || PsiTreeUtil.hasErrorElements(targetSlice.keyValue())
                 || PsiTreeUtil.hasErrorElements(targetSlice.entryValue())
-                || !isRangeSafeToCollapse(mapLit.getNode(), targetSlice.lbrack(), targetSlice.rbrack())) {
+                || !isRangeCommentAndFenceFree(mapLit.getNode(), targetSlice.lbrack(), targetSlice.rbrack())) {
             return null;
         }
         PriorityAction.Priority priority = computeSingleMapEntryPriority(file, caretOffset, targetSlice);
         if (isSingleLineSpan(chars, mapOpen, mapClose)) {
-            if (PsiTreeUtil.hasErrorElements(mapLit) || !isRangeSafeToCollapse(mapLit.getNode(), mapOpen, mapClose)) {
+            if (PsiTreeUtil.hasErrorElements(mapLit) || !isRangeCommentAndFenceFree(mapLit.getNode(), mapOpen, mapClose)) {
                 return null;
             }
             List<MapEntrySlice> slices = listMapEntrySlices(mapLit);
@@ -262,7 +388,7 @@ public final class StvnContainerLayoutUtil {
                 if (slice.lbrack() == targetSlice.lbrack()) {
                     sb.append(renderExpandedMapEntrySlice(slice, childIndent));
                 } else {
-                    sb.append(renderCollapsedMapEntry(slice));
+                    sb.append(renderCollapsedMapEntry(slice, false));
                 }
             }
             sb.append('\n').append(baseIndent).append(StvnVocabulary.DELIM_CLOSE_BRACE);
@@ -297,8 +423,9 @@ public final class StvnContainerLayoutUtil {
     }
 
     /**
-     * Collapses the comment-free, fenced-string-free multi-line {@code [key value]} map entry
-     * enclosing {@code caretOffset} onto a single canonical line ({@code [key value]}).
+     * Collapses the multi-line {@code [key value]} map entry enclosing {@code caretOffset}
+     * onto a single canonical line ({@code [key value]}), removing interior {@code //} comments
+     * inside the entry brackets and converting enclosed fenced strings.
      *
      * @param file        target STVN file
      * @param caretOffset 0-based editor caret offset
@@ -318,14 +445,30 @@ public final class StvnContainerLayoutUtil {
         if (slice == null
                 || isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())
                 || PsiTreeUtil.hasErrorElements(slice.keyValue())
-                || PsiTreeUtil.hasErrorElements(slice.entryValue())
-                || !isRangeSafeToCollapse(mapLit.getNode(), slice.lbrack(), slice.rbrack())) {
+                || PsiTreeUtil.hasErrorElements(slice.entryValue())) {
             return null;
         }
+        CollapseMetrics metrics = analyzeCollapseWindow(
+            mapLit.getNode(),
+            slice.lbrack().getTextRange().getEndOffset(),
+            slice.rbrack().getStartOffset()
+        );
+        if (metrics == null) {
+            return null;
+        }
+        boolean escapeNonAscii = resolveEscapeNonAscii(file);
+        TextRange sliceRange = slice.textRange();
+        String collapsed = withAdjacentCommentSpace(
+            renderCollapsedMapEntry(slice, escapeNonAscii),
+            chars,
+            sliceRange.getEndOffset()
+        );
         return new LayoutOperation(
-            slice.textRange(),
-            renderCollapsedMapEntry(slice),
-            computeSingleMapEntryPriority(file, caretOffset, slice)
+            sliceRange,
+            collapsed,
+            computeSingleMapEntryPriority(file, caretOffset, slice),
+            metrics.removedComments(),
+            metrics.convertedFencedStrings()
         );
     }
 
@@ -362,7 +505,7 @@ public final class StvnContainerLayoutUtil {
             }
             boolean hasExpandableSingleLineSlice = slices.stream()
                 .anyMatch(s -> isSingleLineSpan(chars, s.lbrack(), s.rbrack())
-                    && isRangeSafeToCollapse(mapLit.getNode(), s.lbrack(), s.rbrack()));
+                    && isRangeCommentAndFenceFree(mapLit.getNode(), s.lbrack(), s.rbrack()));
             if (!hasExpandableSingleLineSlice) {
                 continue;
             }
@@ -371,7 +514,7 @@ public final class StvnContainerLayoutUtil {
             String childIndent = baseIndent + INDENT_STEP;
 
             if (isSingleLineSpan(chars, open, close)) {
-                if (!isRangeSafeToCollapse(mapLit.getNode(), open, close)) {
+                if (!isRangeCommentAndFenceFree(mapLit.getNode(), open, close)) {
                     return null;
                 }
                 StringBuilder sb = new StringBuilder(StvnVocabulary.DELIM_OPEN_BRACE);
@@ -387,7 +530,7 @@ public final class StvnContainerLayoutUtil {
             for (int i = slices.size() - 1; i >= 0; i--) {
                 MapEntrySlice slice = slices.get(i);
                 if (!isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())
-                        || !isRangeSafeToCollapse(mapLit.getNode(), slice.lbrack(), slice.rbrack())) {
+                        || !isRangeCommentAndFenceFree(mapLit.getNode(), slice.lbrack(), slice.rbrack())) {
                     continue;
                 }
                 boolean splitBefore = hasNonWhitespaceBeforeOnSameLine(chars, slice.lbrack().getStartOffset());
@@ -411,7 +554,8 @@ public final class StvnContainerLayoutUtil {
     /**
      * Collapses every multi-line {@code [key value]} entry inside the innermost eligible multi-line
      * {@link MapLiteral} enclosing {@code caretOffset} onto single lines while preserving outer
-     * multi-line {@code { ... }} structure and any {@code //} comments between entries.
+     * multi-line {@code { ... }} structure, standalone {@code //} comments between entries, and
+     * trailing {@code //} comments after closing delimiters.
      *
      * @param file        target STVN file
      * @param caretOffset 0-based editor caret offset
@@ -423,6 +567,7 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
+        boolean escapeNonAscii = resolveEscapeNonAscii(file);
         for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
             if (!(cur instanceof MapLiteral mapLit) || !isCaretWithinContainerBounds(mapLit, caretOffset)) {
                 continue;
@@ -435,7 +580,8 @@ public final class StvnContainerLayoutUtil {
             if (open == null || close == null || isSingleLineSpan(chars, open, close)) {
                 continue;
             }
-            if (!areAllMapEntriesCollapsible(mapLit, chars)) {
+            CollapseMetrics allEntriesMetrics = analyzeAllMultiLineMapEntries(mapLit, chars);
+            if (allEntriesMetrics == null) {
                 continue;
             }
             List<MapEntrySlice> slices = listMapEntrySlices(mapLit);
@@ -446,33 +592,60 @@ public final class StvnContainerLayoutUtil {
                 if (isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())) {
                     continue;
                 }
-                int relStart = slice.textRange().getStartOffset() - mapStart;
-                int relEnd = slice.textRange().getEndOffset() - mapStart;
-                rebuilt.replace(relStart, relEnd, renderCollapsedMapEntry(slice));
+                TextRange sliceRange = slice.textRange();
+                int relStart = sliceRange.getStartOffset() - mapStart;
+                int relEnd = sliceRange.getEndOffset() - mapStart;
+                String renderedSlice = withAdjacentCommentSpace(
+                    renderCollapsedMapEntry(slice, escapeNonAscii),
+                    chars,
+                    sliceRange.getEndOffset()
+                );
+                rebuilt.replace(relStart, relEnd, renderedSlice);
             }
             PriorityAction.Priority priority = computeWholeMapEntriesPriority(file, caretOffset, mapLit, open, close);
-            return new LayoutOperation(mapLit.getTextRange(), rebuilt.toString(), priority);
+            return new LayoutOperation(
+                mapLit.getTextRange(),
+                rebuilt.toString(),
+                priority,
+                allEntriesMetrics.removedComments(),
+                allEntriesMetrics.convertedFencedStrings()
+            );
         }
         return null;
     }
 
     private static boolean areAllMapEntriesCollapsible(MapLiteral mapLit, CharSequence chars) {
+        return analyzeAllMultiLineMapEntries(mapLit, chars) != null;
+    }
+
+    private static @Nullable CollapseMetrics analyzeAllMultiLineMapEntries(MapLiteral mapLit, CharSequence chars) {
         List<MapEntrySlice> slices = listMapEntrySlices(mapLit);
         if (slices.isEmpty()) {
-            return false;
+            return null;
         }
         boolean hasMultiLine = false;
+        int totalRemovedComments = 0;
+        int totalConvertedFenced = 0;
         for (MapEntrySlice slice : slices) {
             if (!isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())) {
                 hasMultiLine = true;
                 if (PsiTreeUtil.hasErrorElements(slice.keyValue())
-                        || PsiTreeUtil.hasErrorElements(slice.entryValue())
-                        || !isRangeSafeToCollapse(mapLit.getNode(), slice.lbrack(), slice.rbrack())) {
-                    return false;
+                        || PsiTreeUtil.hasErrorElements(slice.entryValue())) {
+                    return null;
                 }
+                CollapseMetrics sliceMetrics = analyzeCollapseWindow(
+                    mapLit.getNode(),
+                    slice.lbrack().getTextRange().getEndOffset(),
+                    slice.rbrack().getStartOffset()
+                );
+                if (sliceMetrics == null) {
+                    return null;
+                }
+                totalRemovedComments += sliceMetrics.removedComments();
+                totalConvertedFenced += sliceMetrics.convertedFencedStrings();
             }
         }
-        return hasMultiLine;
+        return hasMultiLine ? new CollapseMetrics(totalRemovedComments, totalConvertedFenced) : null;
     }
 
     /**
@@ -489,6 +662,7 @@ public final class StvnContainerLayoutUtil {
             return null;
         }
         CharSequence chars = file.getViewProvider().getContents();
+        boolean escapeNonAscii = resolveEscapeNonAscii(file);
         for (PsiElement cur = leaf; cur != null && !isDeclarationOrStructuralBoundary(cur); cur = cur.getParent()) {
             if (!isParentEligibleForChildCollapse(cur) || !isCaretWithinContainerBounds(cur, caretOffset)) {
                 continue;
@@ -502,7 +676,7 @@ public final class StvnContainerLayoutUtil {
                 // Deconflict with StvnCollapseAllMapEntriesIntention when every map entry is collapsible
                 continue;
             }
-            List<LayoutOperation> childOps = collectCollapsibleDirectChildOps(cur, chars);
+            List<LayoutOperation> childOps = collectCollapsibleDirectChildOps(cur, chars, escapeNonAscii);
             if (childOps.isEmpty()) {
                 continue;
             }
@@ -510,15 +684,21 @@ public final class StvnContainerLayoutUtil {
             StringBuilder rebuilt = new StringBuilder(cur.getText());
             childOps.sort(Comparator.comparingInt((LayoutOperation op) -> op.range().getStartOffset()).reversed());
             int baseStart = parentRange.getStartOffset();
+            int totalRemovedComments = 0;
+            int totalConvertedFenced = 0;
             for (LayoutOperation childOp : childOps) {
                 int relStart = childOp.range().getStartOffset() - baseStart;
                 int relEnd = childOp.range().getEndOffset() - baseStart;
                 rebuilt.replace(relStart, relEnd, childOp.replacement());
+                totalRemovedComments += childOp.removedCommentCount();
+                totalConvertedFenced += childOp.convertedFencedStringCount();
             }
             return new LayoutOperation(
                 parentRange,
                 rebuilt.toString(),
-                computeCaretProximityPriority(file, caretOffset, cur, open, close)
+                computeCaretProximityPriority(file, caretOffset, cur, open, close),
+                totalRemovedComments,
+                totalConvertedFenced
             );
         }
         return null;
@@ -662,61 +842,113 @@ public final class StvnContainerLayoutUtil {
         return PriorityAction.Priority.LOW;
     }
 
-    private static List<LayoutOperation> collectCollapsibleDirectChildOps(PsiElement parent, CharSequence chars) {
+    private static List<LayoutOperation> collectCollapsibleDirectChildOps(
+            PsiElement parent,
+            CharSequence chars,
+            boolean escapeNonAscii
+    ) {
         List<LayoutOperation> ops = new ArrayList<>();
         if (parent instanceof TupleLiteral tup) {
             for (Value childVal : tup.getValueList()) {
-                addValueChildCollapseOp(childVal, chars, ops);
+                addValueChildCollapseOp(childVal, chars, escapeNonAscii, ops);
             }
         } else if (parent instanceof ListLiteral list) {
             for (Value childVal : list.getValueList()) {
-                addValueChildCollapseOp(childVal, chars, ops);
+                addValueChildCollapseOp(childVal, chars, escapeNonAscii, ops);
             }
         } else if (parent instanceof MapLiteral map) {
             for (MapEntrySlice slice : listMapEntrySlices(map)) {
                 if (!isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())
                         && !PsiTreeUtil.hasErrorElements(slice.keyValue())
-                        && !PsiTreeUtil.hasErrorElements(slice.entryValue())
-                        && isRangeSafeToCollapse(map.getNode(), slice.lbrack(), slice.rbrack())) {
-                    ops.add(new LayoutOperation(slice.textRange(), renderCollapsedMapEntry(slice)));
+                        && !PsiTreeUtil.hasErrorElements(slice.entryValue())) {
+                    CollapseMetrics m = analyzeCollapseWindow(
+                        map.getNode(),
+                        slice.lbrack().getTextRange().getEndOffset(),
+                        slice.rbrack().getStartOffset()
+                    );
+                    if (m != null) {
+                        TextRange sliceRange = slice.textRange();
+                        String rendered = withAdjacentCommentSpace(
+                            renderCollapsedMapEntry(slice, escapeNonAscii),
+                            chars,
+                            sliceRange.getEndOffset()
+                        );
+                        ops.add(new LayoutOperation(
+                            sliceRange,
+                            rendered,
+                            PriorityAction.Priority.NORMAL,
+                            m.removedComments(),
+                            m.convertedFencedStrings()
+                        ));
+                    }
                 }
             }
         } else if (parent instanceof ProductType prod) {
             for (SchemaType childSchema : prod.getSchemaTypeList()) {
-                addSchemaTypeChildCollapseOp(childSchema, chars, ops);
+                addSchemaTypeChildCollapseOp(childSchema, chars, escapeNonAscii, ops);
             }
         } else if (parent instanceof SumType sum && sum.getEnumDef() == null) {
             for (SchemaType childSchema : sum.getSchemaTypeList()) {
-                addSchemaTypeChildCollapseOp(childSchema, chars, ops);
+                addSchemaTypeChildCollapseOp(childSchema, chars, escapeNonAscii, ops);
             }
         } else if (parent instanceof CollectionType coll) {
             for (SchemaType childSchema : coll.getSchemaTypeList()) {
-                addSchemaTypeChildCollapseOp(childSchema, chars, ops);
+                addSchemaTypeChildCollapseOp(childSchema, chars, escapeNonAscii, ops);
             }
         }
         return ops;
     }
 
-    private static void addValueChildCollapseOp(Value val, CharSequence chars, List<LayoutOperation> ops) {
+    private static void addValueChildCollapseOp(
+            Value val,
+            CharSequence chars,
+            boolean escapeNonAscii,
+            List<LayoutOperation> ops
+    ) {
         TextRange r = val.getTextRange();
         if (lineOf(chars, r.getStartOffset()) >= lineOf(chars, Math.max(0, r.getEndOffset() - 1))) {
             return;
         }
-        if (PsiTreeUtil.hasErrorElements(val) || !isSubtreeSafeToCollapse(val.getNode())) {
+        if (PsiTreeUtil.hasErrorElements(val)) {
             return;
         }
-        ops.add(new LayoutOperation(r, renderCollapsedValue(val)));
+        CollapseMetrics m = analyzeCollapseWindow(val.getNode(), r.getStartOffset(), r.getEndOffset());
+        if (m == null) {
+            return;
+        }
+        ops.add(new LayoutOperation(
+            r,
+            withAdjacentCommentSpace(renderCollapsedValue(val, escapeNonAscii), chars, r.getEndOffset()),
+            PriorityAction.Priority.NORMAL,
+            m.removedComments(),
+            m.convertedFencedStrings()
+        ));
     }
 
-    private static void addSchemaTypeChildCollapseOp(SchemaType schema, CharSequence chars, List<LayoutOperation> ops) {
+    private static void addSchemaTypeChildCollapseOp(
+            SchemaType schema,
+            CharSequence chars,
+            boolean escapeNonAscii,
+            List<LayoutOperation> ops
+    ) {
         TextRange r = schema.getTextRange();
         if (lineOf(chars, r.getStartOffset()) >= lineOf(chars, Math.max(0, r.getEndOffset() - 1))) {
             return;
         }
-        if (PsiTreeUtil.hasErrorElements(schema) || !isSubtreeSafeToCollapse(schema.getNode())) {
+        if (PsiTreeUtil.hasErrorElements(schema)) {
             return;
         }
-        ops.add(new LayoutOperation(r, renderCollapsedSchemaType(schema)));
+        CollapseMetrics m = analyzeCollapseWindow(schema.getNode(), r.getStartOffset(), r.getEndOffset());
+        if (m == null) {
+            return;
+        }
+        ops.add(new LayoutOperation(
+            r,
+            withAdjacentCommentSpace(renderCollapsedSchemaType(schema, escapeNonAscii), chars, r.getEndOffset()),
+            PriorityAction.Priority.NORMAL,
+            m.removedComments(),
+            m.convertedFencedStrings()
+        ));
     }
 
     private static @Nullable String renderExpandedContainer(PsiElement container, CharSequence chars, String baseIndent) {
@@ -752,7 +984,7 @@ public final class StvnContainerLayoutUtil {
             }
             StringBuilder sb = new StringBuilder(StvnVocabulary.DELIM_OPEN_BRACE);
             for (MetadataEntry entry : entries) {
-                sb.append('\n').append(childIndent).append(renderCollapsedMetadataEntry(entry));
+                sb.append('\n').append(childIndent).append(renderCollapsedMetadataEntry(entry, false));
             }
             sb.append('\n').append(baseIndent).append(StvnVocabulary.DELIM_CLOSE_BRACE);
             return sb.toString();
@@ -794,12 +1026,12 @@ public final class StvnContainerLayoutUtil {
             }
             StringBuilder sb = new StringBuilder(StvnVocabulary.DELIM_OPEN_BRACE);
             for (MapEntrySlice slice : slices) {
-                boolean sliceCollapsible = isRangeSafeToCollapse(map.getNode(), slice.lbrack(), slice.rbrack())
+                boolean sliceCollapsible = isRangeCommentAndFenceFree(map.getNode(), slice.lbrack(), slice.rbrack())
                     && isSingleLineSpan(chars, slice.keyValue().getNode(), slice.keyValue().getNode())
                     && isSingleLineSpan(chars, slice.entryValue().getNode(), slice.entryValue().getNode());
                 sb.append('\n').append(childIndent);
                 if (sliceCollapsible) {
-                    sb.append(renderCollapsedMapEntry(slice));
+                    sb.append(renderCollapsedMapEntry(slice, false));
                 } else {
                     sb.append(renderExpandedMapEntrySlice(slice, childIndent));
                 }
@@ -821,7 +1053,7 @@ public final class StvnContainerLayoutUtil {
         }
         StringBuilder sb = new StringBuilder(head).append(StvnVocabulary.DELIM_OPEN_PAREN);
         for (SchemaType arg : args) {
-            sb.append('\n').append(childIndent).append(renderCollapsedSchemaType(arg));
+            sb.append('\n').append(childIndent).append(renderCollapsedSchemaType(arg, false));
         }
         sb.append('\n').append(baseIndent).append(StvnVocabulary.DELIM_CLOSE_PAREN);
         return sb.toString();
@@ -839,23 +1071,25 @@ public final class StvnContainerLayoutUtil {
         }
         StringBuilder sb = new StringBuilder(openDelim);
         for (Value v : values) {
-            sb.append('\n').append(childIndent).append(renderCollapsedValue(v));
+            sb.append('\n').append(childIndent).append(
+                isSubtreeCommentAndFenceFree(v.getNode()) ? renderCollapsedValue(v, false) : v.getText().trim()
+            );
         }
         sb.append('\n').append(baseIndent).append(closeDelim);
         return sb.toString();
     }
 
-    private static @Nullable String renderCollapsedContainer(PsiElement container) {
+    private static @Nullable String renderCollapsedContainer(PsiElement container, boolean escapeNonAscii) {
         if (container instanceof ProductType prod) {
-            return renderCollapsedSchemaParen(StvnVocabulary.TYPE_TUPLE, prod.getSchemaTypeList());
+            return renderCollapsedSchemaParen(StvnVocabulary.TYPE_TUPLE, prod.getSchemaTypeList(), escapeNonAscii);
         }
         if (container instanceof CollectionType coll) {
             String head = resolveCollectionHead(coll);
-            return head == null ? null : renderCollapsedSchemaParen(head, coll.getSchemaTypeList());
+            return head == null ? null : renderCollapsedSchemaParen(head, coll.getSchemaTypeList(), escapeNonAscii);
         }
         if (container instanceof SumType sum) {
             String head = resolveParenSumHead(sum);
-            return head == null ? null : renderCollapsedSchemaParen(head, sum.getSchemaTypeList());
+            return head == null ? null : renderCollapsedSchemaParen(head, sum.getSchemaTypeList(), escapeNonAscii);
         }
         if (container instanceof EnumDef enumDef) {
             StringBuilder sb = new StringBuilder(StvnVocabulary.TYPE_ENUM)
@@ -871,7 +1105,7 @@ public final class StvnContainerLayoutUtil {
             return sb.toString();
         }
         if (container instanceof MetadataMap metaMap) {
-            return renderCollapsedMetadataMap(metaMap);
+            return renderCollapsedMetadataMap(metaMap, escapeNonAscii);
         }
         if (container instanceof UseAliasBlock aliasBlock) {
             return renderCollapsedUseAliasBlock(aliasBlock);
@@ -880,14 +1114,16 @@ public final class StvnContainerLayoutUtil {
             return renderCollapsedValueList(
                 StvnVocabulary.DELIM_OPEN_PAREN,
                 StvnVocabulary.DELIM_CLOSE_PAREN,
-                tup.getValueList()
+                tup.getValueList(),
+                escapeNonAscii
             );
         }
         if (container instanceof ListLiteral list) {
             return renderCollapsedValueList(
                 StvnVocabulary.DELIM_OPEN_BRACKET,
                 StvnVocabulary.DELIM_CLOSE_BRACKET,
-                list.getValueList()
+                list.getValueList(),
+                escapeNonAscii
             );
         }
         if (container instanceof MapLiteral map) {
@@ -897,7 +1133,7 @@ public final class StvnContainerLayoutUtil {
                 if (i > 0) {
                     sb.append(' ');
                 }
-                sb.append(renderCollapsedMapEntry(slices.get(i)));
+                sb.append(renderCollapsedMapEntry(slices.get(i), escapeNonAscii));
             }
             sb.append(StvnVocabulary.DELIM_CLOSE_BRACE);
             return sb.toString();
@@ -905,10 +1141,10 @@ public final class StvnContainerLayoutUtil {
         return null;
     }
 
-    private static String renderCollapsedSchemaType(SchemaType schema) {
+    private static String renderCollapsedSchemaType(SchemaType schema, boolean escapeNonAscii) {
         StringBuilder sb = new StringBuilder();
         if (schema.getMetadataMap() != null) {
-            sb.append(renderCollapsedMetadataMap(schema.getMetadataMap())).append(' ');
+            sb.append(renderCollapsedMetadataMap(schema.getMetadataMap(), escapeNonAscii)).append(' ');
         }
         if (schema.getTypeKeyword() != null) {
             sb.append(schema.getTypeKeyword().getText().trim());
@@ -917,21 +1153,25 @@ public final class StvnContainerLayoutUtil {
             if (ctor.getAtomicType() != null) {
                 sb.append(ctor.getAtomicType().getText().trim());
             } else if (ctor.getProductType() != null) {
-                sb.append(renderCollapsedSchemaParen(StvnVocabulary.TYPE_TUPLE, ctor.getProductType().getSchemaTypeList()));
+                sb.append(renderCollapsedSchemaParen(
+                    StvnVocabulary.TYPE_TUPLE,
+                    ctor.getProductType().getSchemaTypeList(),
+                    escapeNonAscii
+                ));
             } else if (ctor.getCollectionType() != null) {
                 String head = resolveCollectionHead(ctor.getCollectionType());
                 sb.append(head != null
-                    ? renderCollapsedSchemaParen(head, ctor.getCollectionType().getSchemaTypeList())
+                    ? renderCollapsedSchemaParen(head, ctor.getCollectionType().getSchemaTypeList(), escapeNonAscii)
                     : ctor.getCollectionType().getText().trim());
             } else if (ctor.getSumType() != null) {
                 SumType sum = ctor.getSumType();
                 if (sum.getEnumDef() != null) {
-                    String collapsedEnum = renderCollapsedContainer(sum.getEnumDef());
+                    String collapsedEnum = renderCollapsedContainer(sum.getEnumDef(), escapeNonAscii);
                     sb.append(collapsedEnum != null ? collapsedEnum : sum.getText().trim());
                 } else {
                     String head = resolveParenSumHead(sum);
                     sb.append(head != null
-                        ? renderCollapsedSchemaParen(head, sum.getSchemaTypeList())
+                        ? renderCollapsedSchemaParen(head, sum.getSchemaTypeList(), escapeNonAscii)
                         : sum.getText().trim());
                 }
             }
@@ -939,32 +1179,32 @@ public final class StvnContainerLayoutUtil {
         return sb.toString();
     }
 
-    private static String renderCollapsedSchemaParen(String head, List<SchemaType> args) {
+    private static String renderCollapsedSchemaParen(String head, List<SchemaType> args, boolean escapeNonAscii) {
         StringBuilder sb = new StringBuilder(head).append(StvnVocabulary.DELIM_OPEN_PAREN);
         for (int i = 0; i < args.size(); i++) {
             if (i > 0) {
                 sb.append(' ');
             }
-            sb.append(renderCollapsedSchemaType(args.get(i)));
+            sb.append(renderCollapsedSchemaType(args.get(i), escapeNonAscii));
         }
         sb.append(StvnVocabulary.DELIM_CLOSE_PAREN);
         return sb.toString();
     }
 
-    private static String renderCollapsedMetadataMap(MetadataMap metaMap) {
+    private static String renderCollapsedMetadataMap(MetadataMap metaMap, boolean escapeNonAscii) {
         List<MetadataEntry> entries = metaMap.getMetadataEntryList();
         if (entries.isEmpty()) {
             return StvnVocabulary.DELIM_OPEN_BRACE + StvnVocabulary.DELIM_CLOSE_BRACE;
         }
         StringBuilder sb = new StringBuilder(StvnVocabulary.DELIM_OPEN_BRACE);
         for (MetadataEntry entry : entries) {
-            sb.append(' ').append(renderCollapsedMetadataEntry(entry));
+            sb.append(' ').append(renderCollapsedMetadataEntry(entry, escapeNonAscii));
         }
         sb.append(' ').append(StvnVocabulary.DELIM_CLOSE_BRACE);
         return sb.toString();
     }
 
-    private static String renderCollapsedMetadataEntry(MetadataEntry entry) {
+    private static String renderCollapsedMetadataEntry(MetadataEntry entry, boolean escapeNonAscii) {
         if (entry.getMetadataFilter() != null) {
             ASTNode kw = firstNonWsAstChild(entry.getMetadataFilter().getNode());
             String kwText = kw != null ? kw.getText().trim() : "";
@@ -1003,11 +1243,17 @@ public final class StvnContainerLayoutUtil {
         if (arg == null) {
             return key.getText().trim();
         }
+        if (arg.getPsi() instanceof MetadataValue metaVal) {
+            if (metaVal.getStringLiteral() != null) {
+                return key.getText().trim() + " " + renderCollapsedStringLiteral(metaVal.getStringLiteral(), escapeNonAscii);
+            }
+            return key.getText().trim() + " " + metaVal.getText().trim();
+        }
         if (arg.getPsi() instanceof Value valPsi) {
-            return key.getText().trim() + " " + renderCollapsedValue(valPsi);
+            return key.getText().trim() + " " + renderCollapsedValue(valPsi, escapeNonAscii);
         }
         if (arg.getPsi() instanceof SchemaType stPsi) {
-            return key.getText().trim() + " " + renderCollapsedSchemaType(stPsi);
+            return key.getText().trim() + " " + renderCollapsedSchemaType(stPsi, escapeNonAscii);
         }
         return key.getText().trim() + " " + arg.getText().trim();
     }
@@ -1037,25 +1283,30 @@ public final class StvnContainerLayoutUtil {
         return alias.getText().trim();
     }
 
-    private static String renderCollapsedValue(Value val) {
+    private static String renderCollapsedValue(Value val, boolean escapeNonAscii) {
+        if (val.getStringLiteral() != null) {
+            return renderCollapsedStringLiteral(val.getStringLiteral(), escapeNonAscii);
+        }
         if (val.getCollectionValue() != null) {
             var coll = val.getCollectionValue();
             if (coll.getTupleLiteral() != null) {
                 return renderCollapsedValueList(
                     StvnVocabulary.DELIM_OPEN_PAREN,
                     StvnVocabulary.DELIM_CLOSE_PAREN,
-                    coll.getTupleLiteral().getValueList()
+                    coll.getTupleLiteral().getValueList(),
+                    escapeNonAscii
                 );
             }
             if (coll.getListLiteral() != null) {
                 return renderCollapsedValueList(
                     StvnVocabulary.DELIM_OPEN_BRACKET,
                     StvnVocabulary.DELIM_CLOSE_BRACKET,
-                    coll.getListLiteral().getValueList()
+                    coll.getListLiteral().getValueList(),
+                    escapeNonAscii
                 );
             }
             if (coll.getMapLiteral() != null) {
-                String collapsed = renderCollapsedContainer(coll.getMapLiteral());
+                String collapsed = renderCollapsedContainer(coll.getMapLiteral(), escapeNonAscii);
                 return collapsed != null ? collapsed : coll.getMapLiteral().getText().trim();
             }
         }
@@ -1063,30 +1314,46 @@ public final class StvnContainerLayoutUtil {
             var opt = val.getExplicitOptionValue();
             ASTNode tag = firstNonWsAstChild(opt.getNode());
             String tagText = tag != null ? tag.getText().trim() : "";
-            return opt.getValue() != null ? tagText + " " + renderCollapsedValue(opt.getValue()) : tagText;
+            return opt.getValue() != null ? tagText + " " + renderCollapsedValue(opt.getValue(), escapeNonAscii) : tagText;
         }
         if (val.getExplicitEitherValue() != null) {
             var eith = val.getExplicitEitherValue();
             ASTNode tag = firstNonWsAstChild(eith.getNode());
             String tagText = tag != null ? tag.getText().trim() : "";
-            return eith.getValue() != null ? tagText + " " + renderCollapsedValue(eith.getValue()) : tagText;
+            return eith.getValue() != null ? tagText + " " + renderCollapsedValue(eith.getValue(), escapeNonAscii) : tagText;
         }
         if (val.getExplicitUnionValue() != null) {
             var un = val.getExplicitUnionValue();
             ASTNode tag = firstNonWsAstChild(un.getNode());
             String tagText = tag != null ? tag.getText().trim() : "";
-            return un.getValue() != null ? tagText + " " + renderCollapsedValue(un.getValue()) : tagText;
+            return un.getValue() != null ? tagText + " " + renderCollapsedValue(un.getValue(), escapeNonAscii) : tagText;
         }
         return val.getText().trim();
     }
 
-    private static String renderCollapsedValueList(String openDelim, String closeDelim, List<Value> values) {
+    private static String renderCollapsedStringLiteral(StringLiteral strLit, boolean escapeNonAscii) {
+        ASTNode node = strLit.getNode();
+        if (node != null && node.findChildByType(StvnTypes.LITERAL_STRING_FENCED) != null) {
+            boolean preserveIndent = StvnPsiLiteralEvaluator.resolvePreserveIndentForStringLiteral(strLit);
+            String decoded = StvnPsiLiteralEvaluator.decodeStringLiteral(strLit.getText(), preserveIndent)
+                .orElse("");
+            return StvnPsiLiteralEvaluator.formatCanonicalQuotedString(decoded, escapeNonAscii);
+        }
+        return strLit.getText().trim();
+    }
+
+    private static String renderCollapsedValueList(
+            String openDelim,
+            String closeDelim,
+            List<Value> values,
+            boolean escapeNonAscii
+    ) {
         StringBuilder sb = new StringBuilder(openDelim);
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
                 sb.append(' ');
             }
-            sb.append(renderCollapsedValue(values.get(i)));
+            sb.append(renderCollapsedValue(values.get(i), escapeNonAscii));
         }
         sb.append(closeDelim);
         return sb.toString();
@@ -1101,27 +1368,27 @@ public final class StvnContainerLayoutUtil {
      * @return canonical single-line value text, or trimmed raw text when non-collapsible
      */
     public static String renderCollapsedOrTrimmedValue(Value val) {
-        if (!PsiTreeUtil.hasErrorElements(val) && isSubtreeSafeToCollapse(val.getNode())) {
-            return renderCollapsedValue(val);
+        if (!PsiTreeUtil.hasErrorElements(val) && isSubtreeCommentAndFenceFree(val.getNode())) {
+            return renderCollapsedValue(val, false);
         }
         return val.getText().trim();
     }
 
-    private static String renderCollapsedMapEntry(MapEntrySlice slice) {
+    private static String renderCollapsedMapEntry(MapEntrySlice slice, boolean escapeNonAscii) {
         return StvnVocabulary.DELIM_OPEN_BRACKET
-            + renderCollapsedValue(slice.keyValue())
+            + renderCollapsedValue(slice.keyValue(), escapeNonAscii)
             + " "
-            + renderCollapsedValue(slice.entryValue())
+            + renderCollapsedValue(slice.entryValue(), escapeNonAscii)
             + StvnVocabulary.DELIM_CLOSE_BRACKET;
     }
 
     private static String renderExpandedMapEntrySlice(MapEntrySlice slice, String sliceIndent) {
         String slotIndent = sliceIndent + INDENT_STEP;
-        String keyRendered = isSubtreeSafeToCollapse(slice.keyValue().getNode())
-            ? renderCollapsedValue(slice.keyValue())
+        String keyRendered = isSubtreeCommentAndFenceFree(slice.keyValue().getNode())
+            ? renderCollapsedValue(slice.keyValue(), false)
             : reindentMultiLineValueText(slice.keyValue(), slotIndent);
-        String valRendered = isSubtreeSafeToCollapse(slice.entryValue().getNode())
-            ? renderCollapsedValue(slice.entryValue())
+        String valRendered = isSubtreeCommentAndFenceFree(slice.entryValue().getNode())
+            ? renderCollapsedValue(slice.entryValue(), false)
             : reindentMultiLineValueText(slice.entryValue(), slotIndent);
         return StvnVocabulary.DELIM_OPEN_BRACKET
             + "\n" + slotIndent + keyRendered
@@ -1132,13 +1399,13 @@ public final class StvnContainerLayoutUtil {
     private static String reindentMultiLineValueText(Value val, String targetSlotIndent) {
         PsiElement strChild = val.getStringLiteral();
         if (strChild != null && strChild.getNode().findChildByType(StvnTypes.LITERAL_STRING_FENCED) != null) {
-            boolean preserve = org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator.resolvePreserveIndentForStringLiteral(strChild);
-            var decodedOpt = org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator.decodeStringLiteral(strChild.getText(), preserve);
+            boolean preserve = StvnPsiLiteralEvaluator.resolvePreserveIndentForStringLiteral(strChild);
+            var decodedOpt = StvnPsiLiteralEvaluator.decodeStringLiteral(strChild.getText(), preserve);
             String raw = strChild.getText();
             int closeBrack = raw.indexOf(StvnVocabulary.DELIM_CLOSE_BRACKET, 4);
             if (decodedOpt.isPresent() && raw.startsWith("\"\"\"" + StvnVocabulary.DELIM_OPEN_BRACKET) && closeBrack > 4) {
                 String tag = raw.substring(4, closeBrack);
-                return org.stvnadore.plugin.intentions.StvnConvertEscapedStringToFencedIntention.renderFencedLiteral(
+                return StvnConvertEscapedStringToFencedIntention.renderFencedLiteral(
                     decodedOpt.get(),
                     tag,
                     preserve,
@@ -1308,17 +1575,100 @@ public final class StvnContainerLayoutUtil {
         return null;
     }
 
-    private static boolean isRangeSafeToCollapse(ASTNode ownerNode, ASTNode openDelim, ASTNode closeDelim) {
+    private static boolean resolveEscapeNonAscii(PsiFile file) {
+        Project project = file.getProject();
+        StvnSettings settings = project.getService(StvnSettings.class);
+        return settings != null && settings.isEscapeNonAsciiInSimpleStrings();
+    }
+
+    private static String withAdjacentCommentSpace(String rendered, CharSequence chars, int endOffset) {
+        if (endOffset >= 0
+                && endOffset + 1 < chars.length()
+                && chars.charAt(endOffset) == '/'
+                && chars.charAt(endOffset + 1) == '/') {
+            return rendered + " ";
+        }
+        return rendered;
+    }
+
+    private static boolean isWhitespaceOnly(CharSequence chars, int startOffset, int endOffset) {
+        int end = Math.min(chars.length(), endOffset);
+        for (int i = Math.max(0, startOffset); i < end; i++) {
+            char c = chars.charAt(i);
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasCommentsInWindow(ASTNode node, int startOffset, int endOffset) {
+        TextRange r = node.getTextRange();
+        if (r.getEndOffset() <= startOffset || r.getStartOffset() >= endOffset) {
+            return false;
+        }
+        if (node.getElementType() == StvnTypes.COMMENT || node.getPsi() instanceof PsiComment) {
+            return true;
+        }
+        for (ASTNode c = node.getFirstChildNode(); c != null; c = c.getTreeNext()) {
+            if (hasCommentsInWindow(c, startOffset, endOffset)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static @Nullable CollapseMetrics analyzeCollapseWindow(ASTNode root, int startOffset, int endOffset) {
+        int[] counts = { 0, 0 };
+        if (!scanCollapseWindowRec(root, startOffset, endOffset, counts)) {
+            return null;
+        }
+        return new CollapseMetrics(counts[0], counts[1]);
+    }
+
+    private static boolean scanCollapseWindowRec(ASTNode node, int startOffset, int endOffset, int[] counts) {
+        TextRange r = node.getTextRange();
+        if (r.getEndOffset() <= startOffset || r.getStartOffset() >= endOffset) {
+            return true;
+        }
+        IElementType t = node.getElementType();
+        if (t == StvnTypes.MALFORMED_FENCE
+                || t == TokenType.ERROR_ELEMENT
+                || t == TokenType.BAD_CHARACTER) {
+            return false;
+        }
+        if (t == StvnTypes.COMMENT || node.getPsi() instanceof PsiComment) {
+            counts[0]++;
+            return true;
+        }
+        if (t == StvnTypes.LITERAL_STRING_FENCED) {
+            PsiElement psi = node.getPsi();
+            boolean preserveIndent = StvnPsiLiteralEvaluator.resolvePreserveIndentForStringLiteral(psi);
+            if (StvnPsiLiteralEvaluator.decodeStringLiteral(node.getText(), preserveIndent).isEmpty()) {
+                return false;
+            }
+            counts[1]++;
+            return true;
+        }
+        for (ASTNode c = node.getFirstChildNode(); c != null; c = c.getTreeNext()) {
+            if (!scanCollapseWindowRec(c, startOffset, endOffset, counts)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isRangeCommentAndFenceFree(ASTNode ownerNode, ASTNode openDelim, ASTNode closeDelim) {
         int start = openDelim.getTextRange().getEndOffset();
         int end = closeDelim.getStartOffset();
-        return isWindowSafeToCollapse(ownerNode, start, end);
+        return isWindowCommentAndFenceFree(ownerNode, start, end);
     }
 
-    private static boolean isSubtreeSafeToCollapse(ASTNode root) {
-        return isWindowSafeToCollapse(root, root.getStartOffset(), root.getTextRange().getEndOffset());
+    private static boolean isSubtreeCommentAndFenceFree(ASTNode root) {
+        return isWindowCommentAndFenceFree(root, root.getStartOffset(), root.getTextRange().getEndOffset());
     }
 
-    private static boolean isWindowSafeToCollapse(ASTNode node, int startOffset, int endOffset) {
+    private static boolean isWindowCommentAndFenceFree(ASTNode node, int startOffset, int endOffset) {
         TextRange r = node.getTextRange();
         if (r.getEndOffset() <= startOffset || r.getStartOffset() >= endOffset) {
             return true;
@@ -1328,11 +1678,12 @@ public final class StvnContainerLayoutUtil {
                 || t == StvnTypes.LITERAL_STRING_FENCED
                 || t == StvnTypes.MALFORMED_FENCE
                 || t == TokenType.ERROR_ELEMENT
+                || t == TokenType.BAD_CHARACTER
                 || node.getPsi() instanceof PsiComment) {
             return false;
         }
         for (ASTNode c = node.getFirstChildNode(); c != null; c = c.getTreeNext()) {
-            if (!isWindowSafeToCollapse(c, startOffset, endOffset)) {
+            if (!isWindowCommentAndFenceFree(c, startOffset, endOffset)) {
                 return false;
             }
         }

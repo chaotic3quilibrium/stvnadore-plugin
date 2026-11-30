@@ -560,14 +560,19 @@ public final class StvnFencedStringRoundTripAndIntentionPriorityTest extends Bas
         int fencedRegexOffset = restoreFile.getText().indexOf("^((25[0-5]") + 4;
         myFixture.getEditor().getCaretModel().moveToOffset(fencedRegexOffset);
 
-        assertTrue("Collapse container must be blocked while fenced string is present",
-            myFixture.filterAvailableIntentions(COLLAPSE_CONTAINER_TEXT).isEmpty());
-        assertTrue("Collapse map entry must be blocked while fenced string is present",
-            myFixture.filterAvailableIntentions(StvnCollapseMapEntryIntention.TEXT).isEmpty());
-        assertTrue("Collapse all map entries must be blocked while fenced string is present",
-            myFixture.filterAvailableIntentions(StvnCollapseAllMapEntriesIntention.TEXT).isEmpty());
-        assertTrue("Collapse child elements must be blocked while fenced string is present",
-            myFixture.filterAvailableIntentions(COLLAPSE_CHILDREN_TEXT).isEmpty());
+        List<String> whileFencedTexts = myFixture.getAvailableIntentions().stream()
+            .map(IntentionAction::getText)
+            .toList();
+        assertEquals("Fenced-to-simple string intention must rank #1 inside fenced string: " + whileFencedTexts,
+            0, whileFencedTexts.indexOf(FENCED_TO_SIMPLE_TEXT));
+        assertTrue("Collapse container must be available on valid fenced string",
+            whileFencedTexts.contains(COLLAPSE_CONTAINER_TEXT));
+        assertTrue("Collapse map entry must be available on valid fenced string",
+            whileFencedTexts.contains(StvnCollapseMapEntryIntention.TEXT));
+        assertTrue("Collapse all map entries must be available on valid fenced string",
+            whileFencedTexts.contains(StvnCollapseAllMapEntriesIntention.TEXT));
+        assertFalse("Collapse child elements must yield on clean map literal",
+            whileFencedTexts.contains(COLLAPSE_CHILDREN_TEXT));
 
         // Convert fenced string -> simple escaped string
         myFixture.launchAction(myFixture.findSingleIntention(FENCED_TO_SIMPLE_TEXT));

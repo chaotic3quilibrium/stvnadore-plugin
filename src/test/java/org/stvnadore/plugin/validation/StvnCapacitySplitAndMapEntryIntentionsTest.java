@@ -461,8 +461,8 @@ public final class StvnCapacitySplitAndMapEntryIntentionsTest extends BasePlatfo
         myFixture.launchAction(collapseAll);
         myFixture.checkResult(multiLineWithComments);
 
-        // Mixed map (1 fenced entry + 1 collapsible 4-slot entry) -> Collapse all hidden, Collapse child elements active!
-        String mixedMap = """
+        // Valid fenced map (1 valid fenced entry + 1 collapsible 4-slot entry) -> Collapse all active, Collapse child yields
+        String validFencedMap = """
             {
               :type :Map(:String :String)
               :body {
@@ -478,12 +478,39 @@ public final class StvnCapacitySplitAndMapEntryIntentionsTest extends BasePlatfo
               }
             }
             """;
+        PsiFile validFencedFile = myFixture.configureByText("valid_fenced_escape_room.stvn", validFencedMap);
+        myFixture.getEditor().getCaretModel().moveToOffset(validFencedFile.getText().indexOf(":body {") + ":body ".length());
+        List<String> validFencedTexts = myFixture.getAvailableIntentions().stream()
+            .map(IntentionAction::getText)
+            .toList();
+        assertTrue("Collapse all map entries must be active when fenced string is valid",
+            validFencedTexts.contains(StvnCollapseAllMapEntriesIntention.TEXT));
+        assertFalse("Collapse child elements must yield when all map entries are collapsible",
+            validFencedTexts.contains(StvnCollapseChildElementsIntention.TEXT));
+
+        // Mixed map (1 malformed fenced entry + 1 collapsible 4-slot entry) -> Collapse all hidden, Collapse child elements active!
+        String mixedMap = """
+            {
+              :type :Map(:String :String)
+              :body {
+                [
+                  "broken_clue"
+                  \"\"\"[OPEN]
+                    Turn the dial three clicks east.[CLOSE]\"\"\"
+                ]
+                [
+                  "short_clue"
+                  "north"
+                ]
+              }
+            }
+            """;
         PsiFile mixedFile = myFixture.configureByText("mixed_escape_room.stvn", mixedMap);
         myFixture.getEditor().getCaretModel().moveToOffset(mixedFile.getText().indexOf(":body {") + ":body ".length());
         List<String> mixedTexts = myFixture.getAvailableIntentions().stream()
             .map(IntentionAction::getText)
             .toList();
-        assertFalse("Collapse all map entries must hide when an entry holds a fenced string",
+        assertFalse("Collapse all map entries must hide when an entry holds a malformed fenced string",
             mixedTexts.contains(StvnCollapseAllMapEntriesIntention.TEXT));
         assertTrue("Collapse child elements must remain active to collapse the eligible subset",
             mixedTexts.contains(StvnCollapseChildElementsIntention.TEXT));

@@ -1,6 +1,6 @@
 <html>
 <body>
 <p>Collapses the multi-line <code>[key value]</code> map entry at the caret onto a single canonical line.</p>
-<p>This intention is unavailable when the map entry contains line comments, fenced strings, or syntax errors.</p>
+<p>Removes interior <code>//</code> comments inside the entry brackets and converts enclosed <code>"""[TAG]...[TAG]"""</code> fenced strings into canonically escaped <code>"..."</code> strings, with confirmation configurable under <b>Settings | Languages &amp; Frameworks | STVN</b>. Standalone <code>//</code> comments between map entries and trailing <code>//</code> comments after <code>]</code> remain intact. Unavailable when the map entry contains syntax errors or malformed fenced strings.</p>
 </body>
 </html>

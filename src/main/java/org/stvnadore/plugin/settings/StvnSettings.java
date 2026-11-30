@@ -111,6 +111,10 @@ public final class StvnSettings implements PersistentStateComponent<StvnSettings
         public boolean autoRenameFenceTagOnConversion = false;
         /** If true, restores the original interior caret and scroll position after completing a fence tag rename. */
         public boolean restoreCaretAfterFenceTagRename = true;
+        /** If true, prompts for confirmation before removing interior {@code //} comments during single-line collapse. */
+        public boolean confirmRemoveCommentsOnSingleLineCollapse = true;
+        /** If true, prompts for confirmation before converting fenced strings to escaped strings during single-line collapse. */
+        public boolean confirmConvertFencedStringsOnSingleLineCollapse = true;
         /** Cell ellipsis placement mode in the Namespace Dependencies Browser. */
         public NamespaceEllipsisMode browserEllipsisMode = NamespaceEllipsisMode.MIDDLE;
         /** Trailing suffix code-point count preserved under {@link NamespaceEllipsisMode#MIDDLE}. */
@@ -177,6 +181,50 @@ public final class StvnSettings implements PersistentStateComponent<StvnSettings
     public boolean isRestoreCaretAfterFenceTagRename() {
         synchronized (lock) {
             return myState.restoreCaretAfterFenceTagRename;
+        }
+    }
+
+    /**
+     * Returns whether single-line collapse intentions prompt before removing interior {@code //} comments.
+     *
+     * @return {@code true} by default; {@code false} when comment-removal confirmation is disabled
+     */
+    public boolean isConfirmRemoveCommentsOnSingleLineCollapse() {
+        synchronized (lock) {
+            return myState.confirmRemoveCommentsOnSingleLineCollapse;
+        }
+    }
+
+    /**
+     * Sets whether single-line collapse intentions prompt before removing interior {@code //} comments.
+     *
+     * @param confirm {@code true} to require confirmation; {@code false} to silence
+     */
+    public void setConfirmRemoveCommentsOnSingleLineCollapse(boolean confirm) {
+        synchronized (lock) {
+            myState.confirmRemoveCommentsOnSingleLineCollapse = confirm;
+        }
+    }
+
+    /**
+     * Returns whether single-line collapse intentions prompt before converting fenced strings to escaped strings.
+     *
+     * @return {@code true} by default; {@code false} when fenced-string conversion confirmation is disabled
+     */
+    public boolean isConfirmConvertFencedStringsOnSingleLineCollapse() {
+        synchronized (lock) {
+            return myState.confirmConvertFencedStringsOnSingleLineCollapse;
+        }
+    }
+
+    /**
+     * Sets whether single-line collapse intentions prompt before converting fenced strings to escaped strings.
+     *
+     * @param confirm {@code true} to require confirmation; {@code false} to silence
+     */
+    public void setConfirmConvertFencedStringsOnSingleLineCollapse(boolean confirm) {
+        synchronized (lock) {
+            myState.confirmConvertFencedStringsOnSingleLineCollapse = confirm;
         }
     }
 

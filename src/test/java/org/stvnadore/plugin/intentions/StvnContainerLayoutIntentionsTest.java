@@ -161,8 +161,8 @@ public final class StvnContainerLayoutIntentionsTest extends BasePlatformTestCas
     }
 
     public void testCollapseSafetyGuardsRejectCommentsFencedStringsAndErrors() {
-        // 1. Line comment inside container blocks Collapse
-        myFixture.configureByText("comment_guard.stvn", """
+        // 1. Interior '//' comment inside container is now collapsible (strips interior comment)
+        myFixture.configureByText("comment_collapse.stvn", """
             {
               :type :Tuple(:Int :Int)
               :body <caret>(
@@ -171,25 +171,60 @@ public final class StvnContainerLayoutIntentionsTest extends BasePlatformTestCas
               )
             }
             """);
-        assertTrue(
-            "Container with interior comment must reject Collapse",
-            myFixture.filterAvailableIntentions(StvnCollapseContainerIntention.TEXT).isEmpty()
-        );
+        IntentionAction collapseCommented = myFixture.findSingleIntention(StvnCollapseContainerIntention.TEXT);
+        myFixture.launchAction(collapseCommented);
+        myFixture.checkResult("""
+            {
+              :type :Tuple(:Int :Int)
+              :body (1 2)
+            }
+            """);
 
-        // 2. Rule STR-04 fenced string inside container blocks Collapse
-        myFixture.configureByText("fenced_guard.stvn", """
+        // 2. Valid Rule STR-04 fenced string inside container is now collapsible (converts to escaped string)
+        myFixture.configureByText("fenced_collapse.stvn", """
             {
               :type :Tuple(:Int :String)
               :body <caret>(
                 1
                 \"\"\"[RAW]
-              multi-line text
-              [RAW]\"\"\"
+              multi-line text[RAW]\"\"\"
+              )
+            }
+            """);
+        IntentionAction collapseFenced = myFixture.findSingleIntention(StvnCollapseContainerIntention.TEXT);
+        myFixture.launchAction(collapseFenced);
+        myFixture.checkResult("""
+            {
+              :type :Tuple(:Int :String)
+              :body (1 "multi-line text")
+            }
+            """);
+
+        // 3. Malformed fenced string and syntax errors continue to fail closed (reject Collapse)
+        myFixture.configureByText("malformed_fence_guard.stvn", """
+            {
+              :type :Tuple(:Int :String)
+              :body <caret>(
+                1
+                \"\"\"[OPEN]
+              mismatched tag[CLOSE]\"\"\"
               )
             }
             """);
         assertTrue(
-            "Container with fenced string must reject Collapse",
+            "Container with malformed fenced string must reject Collapse",
+            myFixture.filterAvailableIntentions(StvnCollapseContainerIntention.TEXT).isEmpty()
+        );
+
+        myFixture.configureByText("syntax_error_guard.stvn", """
+            {
+              :type :Tuple(:Int :Int)
+              :body <caret>(
+                1
+            }
+            """);
+        assertTrue(
+            "Container with syntax error must reject Collapse",
             myFixture.filterAvailableIntentions(StvnCollapseContainerIntention.TEXT).isEmpty()
         );
     }
@@ -235,7 +270,7 @@ public final class StvnContainerLayoutIntentionsTest extends BasePlatformTestCas
         myFixture.launchAction(collapseChildMatches.get(0));
         myFixture.checkResult(expectedChildrenCollapsed);
 
-        // 2. Standalone comments between rows and comment-bearing sibling children stay untouched inside :Tuple;
+        // 2. Standalone comments between rows stay untouched inside :Tuple while comment-bearing child collapses;
         //    structural :defs and :package enclosures never advertise Collapse child elements
         myFixture.configureByText("tuple_children_and_enclosures.stvn_d", """
             {
@@ -252,7 +287,7 @@ public final class StvnContainerLayoutIntentionsTest extends BasePlatformTestCas
                     :Boolean
                   )
                   :Tuple(
-                    :Int // keep multi-line
+                    :Int // stripped inside collapsed child
                     :Boolean
                   )
                 )
@@ -272,10 +307,7 @@ public final class StvnContainerLayoutIntentionsTest extends BasePlatformTestCas
                 :CompositeEnvelope :Tuple(
                   // Standalone header comment
                   :Tuple(:Int :Boolean)
-                  :Tuple(
-                    :Int // keep multi-line
-                    :Boolean
-                  )
+                  :Tuple(:Int :Boolean)
                 )
               }
             }

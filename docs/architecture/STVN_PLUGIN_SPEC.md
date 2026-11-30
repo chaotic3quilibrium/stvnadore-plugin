@@ -721,6 +721,26 @@ flowchart LR
     ScopeStop["StvnContainerLayoutUtil Declaration Climb Stop"] --> RawBij["Universal [RAW] Fencing + 4-Rule Escape Bijection + 25 Quartets"]
 ```
 
+### 4.46 Confirmation-Guarded Single-Line Container & Map-Entry Collapse, Schema-Aware Fenced Conversion & Independent Settings Toggles
+- **Fail-Closed `CollapseMetrics` Window Analysis (`StvnContainerLayoutUtil`):**
+  - `LayoutOperation` carries `(TextRange range, String replacement, PriorityAction.Priority priority, int removedCommentCount, int convertedFencedStringCount)` across `StvnCollapseContainerIntention`, `StvnCollapseChildElementsIntention`, `StvnCollapseMapEntryIntention`, and `StvnCollapseAllMapEntriesIntention`, while `isRangeCommentAndFenceFree` / `isSubtreeCommentAndFenceFree` remain strictly unchanged for `Expand*` intentions.
+  - `analyzeCollapseWindow` inspects strictly the AST window of each collapsed container or `[key value]` slice: it fails closed (`isAvailable == false`) on `MALFORMED_FENCE`, `ERROR_ELEMENT`, `BAD_CHARACTER`, or any `LITERAL_STRING_FENCED` rejected by `StvnPsiLiteralEvaluator.decodeStringLiteral(...)` (such as forbidden raw scalar controls), while counting interior `StvnTypes.COMMENT` nodes and valid `LITERAL_STRING_FENCED` tokens.
+  - On `StvnCollapseChildElementsIntention` and `StvnCollapseAllMapEntriesIntention`, `removedCommentCount` and `convertedFencedStringCount` sum strictly across the collapsed child elements or `[key value]` entry slices so preserved standalone `//` comments between sibling elements and trailing `//` comments after `]`, `}`, or `)` never trigger false confirmation prompts.
+- **Schema-Aware Fenced-to-Simple Conversion & `Ctrl+Alt+L` Fixed-Point Parity:**
+  - `renderCollapsedMetadataEntry` (handling `MetadataValue.getStringLiteral()`, `Value`, and nested `SchemaType`) and `renderCollapsedValue` delegate `StringLiteral` nodes containing `LITERAL_STRING_FENCED` to `StvnPsiLiteralEvaluator.resolvePreserveIndentForStringLiteral` + `decodeStringLiteral` + `formatCanonicalQuotedString(decoded, escapeNonAsciiInSimpleStrings)` (4-Rule Simple-String Escape Bijection), forcing `preserveIndent == false` on `MetadataMap` facets (`#regex`, `#minIncl`, `#minExcl`, `#maxIncl`, `#maxExcl`) per STVN 2.0.0 Spec § 5.3 Rule 6 even when the owning `:String` schema declares `#preserveIndent #TRUE`, while leaving existing `LITERAL_STRING_SIMPLE` tokens verbatim.
+  - `normalizeLayout1UseAliasCollapse` pulls closing `]` onto the same line (`{ ... } ]`) when collapsing a single-element header-anchored `UseAliasBlock`, and `withAdjacentCommentSpace` normalizes zero-space `}//` trailing comments to `} //` for `100%` `Ctrl+Alt+L` fixed-point idempotence across both `CORE_SOURCE_FORMATTER` and `PSI_STRUCTURE_PRESERVING`.
+- **Two Independent `StvnSettings` Toggles, EDT Confirmation Coordinator & Atomic `Ctrl+Z` Undo:**
+  - `StvnSettings.State` and `StvnConfigurable` (**Settings | Languages & Frameworks | STVN**) persist `confirmRemoveCommentsOnSingleLineCollapse` (`true` default) and `confirmConvertFencedStringsOnSingleLineCollapse` (`true` default).
+  - All four collapse intentions override `startInWriteAction() -> false`, render zero-dialog `IntentionPreviewInfo.DIFF` previews on non-physical preview files, and delegate live invocations to `StvnCollapseConfirmationHelper` + pure-JDK `StvnCollapseConfirmationPolicy` (`MessageDialogBuilder.yesNo` with `Collapse` / `Cancel`, `Messages.getWarningIcon()`, singular/plural STE messages describing strictly active unsilenced effects, `1:1` per-toggle *Do not ask again* routing, and a single `WriteCommandAction` for `1`-step `Ctrl+Z` undo).
+
+```mermaid
+flowchart LR
+    CaretTarget["Multi-Line Container or [key value] Map Entry"] --> Scan["analyzeCollapseWindow: Count '//' Comments + Fenced Strings"]
+    Scan --> FailClosed["Syntax Error or Malformed Fence: Hide Intention"]
+    Scan --> Confirm["StvnCollapseConfirmationPolicy + StvnSettings Toggles"]
+    Confirm --> Render["Strip Interior '//' + Schema-Aware 4-Rule Escaped String + Single WriteCommandAction"]
+```
+
 ---
 
 ## 5. Benchmarking & Quality Assurance Gates
