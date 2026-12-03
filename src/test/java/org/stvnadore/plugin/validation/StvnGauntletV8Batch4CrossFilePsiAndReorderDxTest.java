@@ -472,6 +472,10 @@ public final class StvnGauntletV8Batch4CrossFilePsiAndReorderDxTest extends Base
                   #maxSize 6
                   #minSize 6
                 } :String
+                :ScrambledBound {
+                  #maxExcl 100
+                  #unsigned
+                } :Int
                 #SCRAMBLED_CONST {
                   #maxExcl 100
                   #unsigned
@@ -485,7 +489,7 @@ public final class StvnGauntletV8Batch4CrossFilePsiAndReorderDxTest extends Base
             }
             """;
 
-        // 0-inspection vs 26-inspection ERROR highlight parity check
+        // 0-inspection vs 30-inspection ERROR highlight parity check
         myFixture.configureByText("stage12_reorder_anchors.stvn", source);
         long errorsWithZeroInspections = myFixture.doHighlighting().stream()
             .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
@@ -502,8 +506,8 @@ public final class StvnGauntletV8Batch4CrossFilePsiAndReorderDxTest extends Base
             long errorsWithAllInspections = highlights26.stream()
                 .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
                 .count();
-            assertEquals(6L, errorsWithZeroInspections);
-            assertEquals("Visible ERROR count must match 1:1 between 0 and 26 inspections",
+            assertEquals(7L, errorsWithZeroInspections);
+            assertEquals("Visible ERROR count must match 1:1 between 0 and 30 inspections",
                 errorsWithZeroInspections, errorsWithAllInspections);
 
             String text = myFixture.getFile().getText();
@@ -536,11 +540,16 @@ public final class StvnGauntletV8Batch4CrossFilePsiAndReorderDxTest extends Base
                 );
             }
 
-            // Verify #CONST and root :type anchors + DIFF preview
+            // Verify :ScrambledBound and root :type anchors + DIFF preview, and 0 reorder intention on Law-2-violating #SCRAMBLED_CONST
             assertSingleIntentionWithDiffPreview(
-                text.indexOf("#SCRAMBLED_CONST") + 2,
+                text.indexOf(":ScrambledBound") + 2,
                 "Reorder metadata facets to canonical 5-tier order",
                 "#unsigned\n      #maxExcl 100"
+            );
+            myFixture.getEditor().getCaretModel().moveToOffset(text.indexOf("#SCRAMBLED_CONST") + 2);
+            assertTrue(
+                "Law-2-violating #SCRAMBLED_CONST must suppress Reorder metadata facets intention",
+                myFixture.filterAvailableIntentions("Reorder metadata facets to canonical 5-tier order").isEmpty()
             );
             assertSingleIntentionWithDiffPreview(
                 text.indexOf(":type {") + 2,

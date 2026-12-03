@@ -75,6 +75,11 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                         return;
                     }
 
+                    // Check if caret is in the value argument slot of a metadata facet (#minIncl <caret>, #regex <caret>, etc.)
+                    if (populateMetadataFacetValueCompletions(position, targetResult)) {
+                        return;
+                    }
+
                     // Suppress body value completions inside metadata map and root :meta declarations
                     var prevVisible = PsiTreeUtil.prevVisibleLeaf(position);
                     if (PsiTreeUtil.getParentOfType(position, MetadataMap.class) != null
@@ -128,9 +133,9 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                                 populateSumConstructors(schemaToPopulate, label, targetResult);
                             } else {
                                 // Terminal inferable leaf payload emission
-                                populateEnumVariants(pathTargetSchema, schemaToPopulate, label, targetResult);
+                                populateEnumVariants(pathway.authoredSchema(), schemaToPopulate, label, targetResult);
                                 populateBooleanLiterals(schemaToPopulate, label, targetResult);
-                                populateMatchingConstants(position, schemaToPopulate, label, targetResult);
+                                populateMatchingConstants(position, pathway.authoredSchema(), label, targetResult);
                                 populateDynamicGenerators(cleanSchemaText, label, targetResult);
                             }
                         }
@@ -474,6 +479,14 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         CompletionResultSet result
     ) {
         var constants = StvnTypeResolver.findAssignableConstants(contextSite, expectedSchema);
+        addConstantLookupElements(constants, typeLabel, result);
+    }
+
+    private static void addConstantLookupElements(
+        List<org.stvnadore.psi.ConstantDefinition> constants,
+        String typeLabel,
+        CompletionResultSet result
+    ) {
         for (var constDef : constants) {
             var kw = constDef.getValueKeyword();
             if (kw == null) continue;
@@ -483,7 +496,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
             var constValue = constDef.getValue();
             var constValText = constValue != null ? constValue.getText().trim() : "";
 
-            var tail = (!constSchemaText.isEmpty() ? " :" + constSchemaText : "") + (!constValText.isEmpty() ? " = " + constValText : "");
+            var tail = (!constSchemaText.isEmpty() ? " " + constSchemaText : "") + (!constValText.isEmpty() ? " = " + constValText : "");
             var element = LookupElementBuilder.create(constName)
                 .withIcon(AllIcons.Nodes.Constant)
                 .withTailText(tail, true)
@@ -492,6 +505,110 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
 
             result.addElement(PrioritizedLookupElement.withPriority(element, 75.0));
         }
+    }
+
+    private static boolean populateMetadataFacetValueCompletions(
+        PsiElement position,
+        CompletionResultSet result
+    ) {
+        MetadataMap metaMap = PsiTreeUtil.getParentOfType(position, MetadataMap.class, false);
+        if (metaMap == null || PsiTreeUtil.getParentOfType(metaMap, org.stvnadore.psi.ConstantDefinition.class, false) != null) {
+            return false;
+        }
+
+        org.stvnadore.psi.MetadataEntry metaEntry = PsiTreeUtil.getParentOfType(position, org.stvnadore.psi.MetadataEntry.class, false);
+        String facetKw = null;
+        if (metaEntry != null) {
+            PsiElement kwPsi = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.resolveMetadataEntryKeywordPsi(metaEntry);
+            if (PsiTreeUtil.isAncestor(kwPsi, position, false)) {
+                return false;
+            }
+            facetKw = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.extractFacetKeyword(metaEntry);
+        } else {
+            PsiElement prevLeaf = PsiTreeUtil.prevVisibleLeaf(position);
+            if (prevLeaf != null && PsiTreeUtil.isAncestor(metaMap, prevLeaf, true)) {
+                metaEntry = PsiTreeUtil.getParentOfType(prevLeaf, org.stvnadore.psi.MetadataEntry.class, false);
+                if (metaEntry != null) {
+                    facetKw = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.extractFacetKeyword(metaEntry);
+                } else {
+                    facetKw = prevLeaf.getText().trim();
+                }
+            }
+        }
+
+        if (metaEntry == null || facetKw == null || !StvnMetadataCompletionContributor.isValueTakingFacetKeyword(facetKw)) {
+            return false;
+        }
+
+        SchemaType enclosingSchema = metaMap.getParent() instanceof SchemaType st
+            ? st
+            : (metaMap.getParent() instanceof TypeDefinition td ? td.getSchemaType() : null);
+
+        if (StvnVocabulary.FACET_KW_PRESERVE_INDENT.equals(facetKw)
+                || StvnVocabulary.FACET_KW_EQUATABLE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_COMPARABLE.equals(facetKw)) {
+            if (enclosingSchema != null) {
+                populateBooleanLiterals(
+                    org.stvnadore.plugin.psi.StvnElementFactory.createSchemaType(position.getProject(), StvnVocabulary.TYPE_BOOLEAN),
+                    StvnVocabulary.TYPE_BOOLEAN,
+                    result
+                );
+            }
+            addConstantLookupElements(
+                StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, StvnVocabulary.TYPE_BOOLEAN),
+                StvnVocabulary.TYPE_BOOLEAN,
+                result
+            );
+            return true;
+        }
+
+        if (StvnVocabulary.FACET_KW_REGEX.equals(facetKw)) {
+            addConstantLookupElements(
+                StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, StvnVocabulary.TYPE_STRING),
+                StvnVocabulary.TYPE_STRING,
+                result
+            );
+            return true;
+        }
+
+        if (StvnVocabulary.FACET_KW_SIZE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MIN_SIZE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_SIZE.equals(facetKw)) {
+            addConstantLookupElements(
+                StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, StvnVocabulary.TYPE_INT),
+                StvnVocabulary.TYPE_INT,
+                result
+            );
+            return true;
+        }
+
+        if (StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_INCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_EXCL.equals(facetKw)) {
+            String primDomain = resolveUnderlyingAtomicDomain(enclosingSchema);
+            if (!primDomain.isEmpty()) {
+                addConstantLookupElements(
+                    StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, primDomain),
+                    primDomain,
+                    result
+                );
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static String resolveUnderlyingAtomicDomain(@org.jspecify.annotations.Nullable SchemaType schemaType) {
+        if (schemaType == null) {
+            return "";
+        }
+        SchemaType unwrapped = StvnTypeResolver.unwrapNominalSchemaChain(schemaType);
+        SchemaType target = unwrapped != null ? unwrapped : schemaType;
+        if (target.getSchemaConstructor() != null && target.getSchemaConstructor().getAtomicType() != null) {
+            return target.getSchemaConstructor().getAtomicType().getText().trim();
+        }
+        return "";
     }
 
     private static void populateDynamicGenerators(

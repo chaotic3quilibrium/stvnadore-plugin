@@ -494,24 +494,39 @@ public final class StvnStringCapacityInspectionTest extends BasePlatformTestCase
             .toList();
         assertTrue("Unadorned ConstantDefinition :String schemas must emit zero PW002 warnings", unadornedWarnings.isEmpty());
 
-        var explicitOverflowText = """
+        var law2ConstOverflowText = """
             {
               :defs {
                 #GREETING { #maxSize 8192 } :String "hello"
               }
             }
             """;
+        myFixture.configureByText("const_greeting_law2_suppressed.stvn_di", law2ConstOverflowText);
+        var law2Warnings = myFixture.doHighlighting().stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING)
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("WARN_NOMINAL_STRING_CAPACITY_OVERFLOW"))
+            .toList();
+        assertTrue("Law-2-violating inline #CONST schema must emit zero secondary PW003 warnings: " + law2Warnings,
+            law2Warnings.isEmpty());
+
+        var explicitOverflowText = """
+            {
+              :defs {
+                :GreetingBanner { #maxSize 8192 } :String
+                #GREETING :GreetingBanner "hello"
+              }
+            }
+            """;
         myFixture.configureByText("const_greeting_overflow.stvn_di", explicitOverflowText);
-        int strOffset = explicitOverflowText.indexOf(":String");
-        myFixture.getEditor().getCaretModel().moveToOffset(strOffset);
+        int lhsOffset = explicitOverflowText.indexOf(":GreetingBanner");
+        myFixture.getEditor().getCaretModel().moveToOffset(lhsOffset);
         var warnings = myFixture.doHighlighting().stream()
             .filter(h -> h.getSeverity() == HighlightSeverity.WARNING)
             .filter(h -> h.getDescription() != null && h.getDescription().contains("WARN_NOMINAL_STRING_CAPACITY_OVERFLOW"))
             .toList();
 
-        assertEquals("Expected 1 PW003 overflow warning on explicit #maxSize 8192 constant schema", 1, warnings.size());
-        assertEquals(strOffset, warnings.get(0).getStartOffset());
-        assertTrue(warnings.get(0).getDescription().contains("Constant string schema ':String' specifies capacity 8192"));
+        assertEquals("Expected 1 PW003 overflow warning on nominal :GreetingBanner schema", 1, warnings.size());
+        assertEquals(lhsOffset, warnings.get(0).getStartOffset());
 
         var actions = myFixture.filterAvailableIntentions("Set nominal capacity to 4096");
         assertFalse(actions.isEmpty());
@@ -520,7 +535,8 @@ public final class StvnStringCapacityInspectionTest extends BasePlatformTestCase
         myFixture.checkResult("""
             {
               :defs {
-                #GREETING { #maxSize 4096 } :String "hello"
+                :GreetingBanner { #maxSize 4096 } :String
+                #GREETING :GreetingBanner "hello"
               }
             }
             """);

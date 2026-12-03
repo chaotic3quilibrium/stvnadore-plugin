@@ -108,6 +108,8 @@ public final class StvnDiagnosticAnnotatorMapping {
         putDual(map, StvnDiagnosticCodes.ERR_EMPTY_DIRECTIVE_BLOCK, "StvnMetadataFacet");
         putDual(map, StvnDiagnosticCodes.ERR_MUTUALLY_EXCLUSIVE, "StvnMetadataFacet");
         putDual(map, StvnDiagnosticCodes.ERR_METADATA_FACET_ON_CONSTANT, "StvnMetadataFacet");
+        map.put(DiagnosticBag.ERR_INLINE_CONST_SCHEMA_PROHIBITED, "StvnMetadataFacet");
+        putDual(map, StvnDiagnosticCodes.ERR_INLINE_CONST_SCHEMA_PROHIBITED, "StvnMetadataFacet");
         putDual(map, StvnDiagnosticCodes.ERR_STRIP_ON_TYPE_DEF, "StvnMetadataFacet");
         putDual(map, StvnDiagnosticCodes.ERR_INVALID_METADATA_FACET, "StvnMetadataFacet");
         putDual(map, StvnDiagnosticCodes.ERR_INCOMPLETE_TRAIT_FACET, "StvnMetadataFacet");
@@ -451,6 +453,20 @@ public final class StvnDiagnosticAnnotatorMapping {
             return isInspectionActive(file, "StvnFlatDocumentInclude");
         }
 
+        if (StvnVocabulary.ERR_INLINE_CONST_SCHEMA_PROHIBITED.equals(sym)
+                || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(sym, StvnDiagnosticCodes.ERR_INLINE_CONST_SCHEMA_PROHIBITED)
+                || StvnVocabulary.ERR_INLINE_CONST_SCHEMA_PROHIBITED.equals(err)
+                || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(err, StvnDiagnosticCodes.ERR_INLINE_CONST_SCHEMA_PROHIBITED)
+                || message.startsWith("Inline constant schema prohibited (")) {
+            if (!StvnConstantSchemaDisciplineUtil.isGovernedLaw2ViolationOffset(file, diag.startOffset())) {
+                return false;
+            }
+            if (!ApplicationManager.getApplication().isUnitTestMode()) {
+                return true;
+            }
+            return isInspectionActive(file, "StvnMetadataFacet");
+        }
+
         if (StvnVocabulary.ERR_BARE_BOOLEAN_PROHIBITED.equals(sym)
                 || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(sym, StvnDiagnosticCodes.ERR_BARE_BOOLEAN_PROHIBITED)
                 || StvnVocabulary.ERR_BARE_BOOLEAN_PROHIBITED.equals(err)
@@ -782,6 +798,7 @@ public final class StvnDiagnosticAnnotatorMapping {
                     + StvnVocabulary.DELIM_OPEN_BRACKET + StvnVocabulary.DELIM_CLOSE_BRACKET + "'")
                 || message.contains("Empty directive '" + StvnVocabulary.KEYWORD_INCLUDE + " "
                     + StvnVocabulary.DELIM_OPEN_BRACKET + StvnVocabulary.DELIM_CLOSE_BRACKET + "'")
+                || message.contains("Inline constant schema prohibited (")
                 || message.contains("continuous " + StvnVocabulary.TYPE_FLOAT + " " + StvnVocabulary.FACET_KW_SIZE + " must be 32 or 64")) {
             return "StvnMetadataFacet";
         }

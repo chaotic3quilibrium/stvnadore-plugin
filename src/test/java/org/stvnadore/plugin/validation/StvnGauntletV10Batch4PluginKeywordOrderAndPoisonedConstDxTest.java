@@ -376,6 +376,7 @@ public final class StvnGauntletV10Batch4PluginKeywordOrderAndPoisonedConstDxTest
                   #filterExcl [ #Z ]
                   #equatable #TRUE
                 } :FilterBase
+                :DisorderedConstType { #minIncl 5 #size 16 } :Int
                 #DISORDERED_CONST { #minIncl 5 #size 16 } :Int 10
               }
               :type { #minIncl 1 #size 16 } :Int
@@ -455,15 +456,15 @@ public final class StvnGauntletV10Batch4PluginKeywordOrderAndPoisonedConstDxTest
             assertTrue("Expected ConstantDefinition card on #MAX_LIMIT facet argument: " + maxLimitDoc,
                 maxLimitDoc.contains("#MAX_LIMIT") && maxLimitDoc.contains("500"));
 
-            // 5. Bare flags (#ms, #audited, #exact, #invertible), #filterExcl, ConstantDefinition, and inline :type { ... }
+            // 5. Bare flags (#ms, #audited, #exact, #invertible), #filterExcl, :DisorderedConstType, and inline :type { ... }
             int[][] otherKeywordSpans = {
                 spanOf(matrixSrc, "#ms", 0),
                 spanOf(matrixSrc, "#audited", 0),
                 spanOf(matrixSrc, "#exact", 0),
                 spanOf(matrixSrc, "#invertible", 0),
                 spanOf(matrixSrc, "#equatable #TRUE", "#equatable"),
-                spanOf(matrixSrc, "#size 16 } :Int 10", "#size"),
-                spanOf(matrixSrc, "#size 16 } :Int\n", "#size")
+                spanOf(matrixSrc, "#size 16 } :Int\n    #DISORDERED_CONST", "#size"),
+                spanOf(matrixSrc, "#size 16 } :Int\n  :body", "#size")
             };
             for (int[] expectedSpan : otherKeywordSpans) {
                 assertTrue(
@@ -474,6 +475,13 @@ public final class StvnGauntletV10Batch4PluginKeywordOrderAndPoisonedConstDxTest
                         && h.getDescription().contains("E008-ERR_FACET_ORDER_VIOLATION"))
                 );
             }
+            int disorderedConstSchemaStart = matrixSrc.indexOf("{ #minIncl 5 #size 16 } :Int 10");
+            assertTrue(
+                "Law-2-violating #DISORDERED_CONST must emit strictly ERR_INLINE_CONST_SCHEMA_PROHIBITED (0 order stacking): " + diags,
+                diags.stream().anyMatch(h -> h.getSeverity() == HighlightSeverity.ERROR
+                    && h.getStartOffset() == disorderedConstSchemaStart
+                    && h.getDescription().contains("E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED"))
+            );
 
             // 6. Standalone orphan :type { #regex "^VLV$" #filterIncl [ #A ] #comparable #FALSE } keyword-only E008 + reorder
             String orphanTypeSrc = """
@@ -555,7 +563,9 @@ public final class StvnGauntletV10Batch4PluginKeywordOrderAndPoisonedConstDxTest
                 #TUPLE_POISON :PairTuple #TUPLE_POISON
                 #HEALTHY_WRONG_BRAND :OtherBrand 7
                 #HEALTHY_TUPLE :PairTuple (1 2)
-                #NON_POISON_E008_CONST { #minIncl 1 #size 16 } :Int 4
+                :DisorderedHealthyType { #minIncl 1 #size 16 } :Int
+                #NON_POISON_E008_CONST :DisorderedHealthyType 4
+                #LAW2_POISONED_CONST { #minIncl 1 #size 16 } :Int 4
               }
               :type :Tuple(
                 :Int
@@ -572,6 +582,7 @@ public final class StvnGauntletV10Batch4PluginKeywordOrderAndPoisonedConstDxTest
                 :Int
                 :GainCode
                 :Int
+                :DisorderedHealthyType
                 :Int
               )
               :body (
@@ -590,6 +601,7 @@ public final class StvnGauntletV10Batch4PluginKeywordOrderAndPoisonedConstDxTest
                 #HEALTHY_WRONG_BRAND
                 #HEALTHY_TUPLE
                 #NON_POISON_E008_CONST
+                #LAW2_POISONED_CONST
               )
             }
             """;
@@ -617,10 +629,11 @@ public final class StvnGauntletV10Batch4PluginKeywordOrderAndPoisonedConstDxTest
                 "#ALIASED_POISON",
                 "#EXTERNAL_POISON",
                 "#WRONG_BRAND_POISON",
-                "#TUPLE_POISON"
+                "#TUPLE_POISON",
+                "#LAW2_POISONED_CONST"
             };
             assertEquals(
-                "Expected strictly 8 PW006-WARN_POISONED_CONSTANT_USAGE warnings in :body: " + bodyPoisonWarnings,
+                "Expected strictly 9 PW006-WARN_POISONED_CONSTANT_USAGE warnings in :body: " + bodyPoisonWarnings,
                 expectedWarnedTokens.length,
                 bodyPoisonWarnings.size()
             );

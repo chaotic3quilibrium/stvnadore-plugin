@@ -49,7 +49,8 @@ public final class StvnUnresolvedTypeInspection extends LocalInspectionTool {
     }
 
     private static void inspectTypeKeyword(TypeKeyword typeKw, ProblemsHolder holder) {
-        if (StvnMetaTemplateUtil.isInSecondaryRootSection(typeKw)) {
+        if (StvnMetaTemplateUtil.isInSecondaryRootSection(typeKw)
+                || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(typeKw)) {
             return;
         }
         // Skip LHS declaration targets in :defs (they declare a new type, not reference an existing one)

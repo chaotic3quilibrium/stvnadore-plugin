@@ -72,14 +72,14 @@ public final class StvnTypeInferenceHelper {
             if (!isMatchingEnumVariant) {
                 var constDef = StvnTypeResolver.resolveContextAwareConstantDefinition(valKw);
                 if (constDef != null) {
-                    if (StvnTypeResolver.hasConstantNominalBrandMismatch(constDef, expectedSchema)) {
-                        return false;
-                    }
                     if (StvnTypeResolver.isPoisonedConstantDefinition(constDef) || !visitedConstants.add(constDef)) {
-                        return StvnTypeResolver.isSchemaStructurallyAssignableToSlot(
+                        return StvnTypeResolver.isPoisonedSchemaStructurallyAssignable(
                             constDef.getSchemaType(),
                             expectedSchema
                         );
+                    }
+                    if (StvnTypeResolver.hasConstantNominalBrandMismatch(constDef, expectedSchema)) {
+                        return false;
                     }
                     var constVal = constDef.getValue();
                     return constVal != null

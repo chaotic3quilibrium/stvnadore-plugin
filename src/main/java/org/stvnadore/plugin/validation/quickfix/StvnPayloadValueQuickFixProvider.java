@@ -45,12 +45,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.stvnadore.core.StvnCompilationResult;
 import org.stvnadore.core.StvnCompiler;
+import org.stvnadore.core.StvnDiagnostic;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.core.ir.StvnDocument;
 import org.stvnadore.core.ir.StvnSchema;
 import org.stvnadore.core.ir.StvnSchema.DateTimeMode;
 import org.stvnadore.core.ir.StvnSchema.TemporalScale;
 import org.stvnadore.core.validation.DiagnosticBag;
+import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
+import org.stvnadore.plugin.reference.StvnConstantReference;
+import org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil;
 import org.stvnadore.plugin.validation.StvnDiagnosticCodes;
 import org.stvnadore.plugin.documentation.StvnExemplarValueGenerator;
 import org.stvnadore.plugin.documentation.StvnTimeEpochFormatter;
@@ -67,10 +73,14 @@ import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.ListLiteral;
 import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.MetadataEntry;
+import org.stvnadore.psi.PackageEnclosure;
+import org.stvnadore.psi.SchemaConstructor;
 import org.stvnadore.psi.SchemaType;
 import org.stvnadore.psi.SumType;
 import org.stvnadore.psi.TupleLiteral;
+import org.stvnadore.psi.TypeDefinition;
 import org.stvnadore.psi.Value;
+import org.stvnadore.psi.ValueKeyword;
 
 /**
  * Factory and provider of smart in-place value conversion, bound-clamping, and schema exemplar
@@ -159,6 +169,10 @@ public final class StvnPayloadValueQuickFixProvider {
 
     private static final Pattern INT_RANGE_DIAG_PATTERN = Pattern.compile(
         "\\[(-?\\d+),\\s*(-?\\d+)([\\])])"
+    );
+
+    private static final Pattern E027_TARGET_NOMINAL_PATTERN = Pattern.compile(
+        "cannot be assigned to target nominal type '([^']+)'"
     );
 
     private StvnPayloadValueQuickFixProvider() {}
@@ -343,6 +357,26 @@ public final class StvnPayloadValueQuickFixProvider {
                         "Remove excess element '" + elemText + "'" + suffix
                     )
                 );
+            }
+        }
+
+        // 6. VOP Law 1 Symmetric Nominal Brand Partition quick-fixes (E027 / ERR_INCOMPATIBLE_NOMINAL_TYPE)
+        if (DiagnosticBag.ERR_INCOMPATIBLE_NOMINAL_TYPE.equals(code)
+                || "OPAQUE_TYPE_BRAND_MISMATCH".equals(code)
+                || "E027".equals(code)
+                || rawMessage.startsWith("Incompatible nominal type")) {
+            ValueKeyword usageKw = elemAtStart instanceof ValueKeyword directVk
+                ? directVk
+                : (elemAtStart != null ? PsiTreeUtil.getParentOfType(elemAtStart, ValueKeyword.class, false) : null);
+            if (usageKw != null) {
+                List<IntentionAction> law1Fixes = computeLaw1ConstantQuickFixes(file, usageKw, metaEntry, rawMessage);
+                if (!law1Fixes.isEmpty()) {
+                    AnnotationBuilder current = builder;
+                    for (IntentionAction law1Fix : law1Fixes) {
+                        current = current.withFix(law1Fix);
+                    }
+                    return current;
+                }
             }
         }
 
@@ -2947,5 +2981,278 @@ public final class StvnPayloadValueQuickFixProvider {
         public boolean startInWriteAction() {
             return false;
         }
+    }
+
+    private static List<IntentionAction> computeLaw1ConstantQuickFixes(
+            PsiFile file,
+            ValueKeyword usageKw,
+            @Nullable MetadataEntry metaEntry,
+            String rawMessage
+    ) {
+        PsiElement resolvedTarget = StvnConstantReference.resolveConstantWithContext(usageKw);
+        ConstantDefinition constDecl = StvnPsiUtils.resolveTargetConstantDefinition(resolvedTarget);
+        if (constDecl == null || StvnTypeResolver.hasConstantReferenceCyclePsi(constDecl)) {
+            return List.of();
+        }
+
+        String fullText = file.getText();
+        StvnCompilationResult<StvnDocument> baselineResult =
+            StvnCompiledDocumentCache.probeCompileCandidateText(file, fullText);
+        long baselineErrors = countErrorDiagnostics(baselineResult.diagnostics());
+        if (baselineErrors == 0) {
+            baselineErrors = 1;
+        }
+
+        List<IntentionAction> resultFixes = new ArrayList<>(3);
+
+        // Fix 1: Rebrand same-file ConstantDefinition to target Law-2-permitted nominal or bootstrap primitive type
+        if (metaEntry == null
+                && constDecl.getContainingFile() == file
+                && constDecl.getSchemaType() != null
+                && constDecl.getValueKeyword() != null
+                && !StvnPreludeBridge.isPreludeFile(file)) {
+            SchemaType declSchema = constDecl.getSchemaType();
+            String declDisplayName = constDecl.getValueKeyword().getText().trim();
+            Set<String> candidates = collectCandidateLaw1TargetTypes(usageKw, constDecl, rawMessage);
+            for (String candidateType : candidates) {
+                if (!isLaw2TypeValidAtConstantScope(candidateType, constDecl)) {
+                    continue;
+                }
+                int schemaStart = declSchema.getTextRange().getStartOffset();
+                int schemaEnd = declSchema.getTextRange().getEndOffset();
+                if (schemaStart < 0 || schemaEnd > fullText.length() || schemaStart >= schemaEnd) {
+                    continue;
+                }
+                String rebrandedText = fullText.substring(0, schemaStart)
+                    + candidateType
+                    + fullText.substring(schemaEnd);
+                StvnCompilationResult<StvnDocument> probe =
+                    StvnCompiledDocumentCache.probeCompileCandidateText(file, rebrandedText);
+                long probeErrors = countErrorDiagnostics(probe.diagnostics());
+                if (probeErrors >= baselineErrors) {
+                    continue;
+                }
+                int delta = candidateType.length() - (schemaEnd - schemaStart);
+                int declStart = constDecl.getTextRange().getStartOffset();
+                int declNewEnd = constDecl.getTextRange().getEndOffset() + delta;
+                int usageStart = usageKw.getTextRange().getStartOffset()
+                    + (usageKw.getTextRange().getStartOffset() >= schemaEnd ? delta : 0);
+                int usageEnd = usageKw.getTextRange().getEndOffset()
+                    + (usageKw.getTextRange().getStartOffset() >= schemaEnd ? delta : 0);
+                if (hasErrorOverlappingSpan(probe.diagnostics(), declStart, declNewEnd)
+                        || hasErrorOverlappingSpan(probe.diagnostics(), usageStart, usageEnd)) {
+                    continue;
+                }
+                PriorityAction.Priority priority = resultFixes.isEmpty()
+                    ? PriorityAction.Priority.TOP
+                    : PriorityAction.Priority.HIGH;
+                resultFixes.add(new StvnChangeConstantTypeQuickFix(
+                    declSchema,
+                    declDisplayName,
+                    candidateType,
+                    priority
+                ));
+            }
+        }
+
+        // Fix 2: Inline constant RHS value at usage site
+        String inlineValueText = resolveTerminalConstantValueText(constDecl, metaEntry != null);
+        if (inlineValueText != null && !inlineValueText.isEmpty()) {
+            int uStart = usageKw.getTextRange().getStartOffset();
+            int uEnd = usageKw.getTextRange().getEndOffset();
+            if (uStart >= 0 && uEnd <= fullText.length() && uStart < uEnd) {
+                String inlinedText = fullText.substring(0, uStart)
+                    + inlineValueText
+                    + fullText.substring(uEnd);
+                StvnCompilationResult<StvnDocument> inlineProbe =
+                    StvnCompiledDocumentCache.probeCompileCandidateText(file, inlinedText);
+                long inlineErrors = countErrorDiagnostics(inlineProbe.diagnostics());
+                int newUsageEnd = uStart + inlineValueText.length();
+                if (inlineErrors < baselineErrors
+                        && !hasErrorOverlappingSpan(inlineProbe.diagnostics(), uStart, newUsageEnd)) {
+                    PriorityAction.Priority inlinePriority = resultFixes.isEmpty()
+                        ? PriorityAction.Priority.TOP
+                        : PriorityAction.Priority.HIGH;
+                    resultFixes.add(new StvnInlineConstantValueQuickFix(
+                        usageKw,
+                        usageKw.getText().trim(),
+                        inlineValueText,
+                        inlinePriority
+                    ));
+                }
+            }
+        }
+
+        return resultFixes;
+    }
+
+    private static Set<String> collectCandidateLaw1TargetTypes(
+            ValueKeyword usageKw,
+            ConstantDefinition constDecl,
+            String rawMessage
+    ) {
+        Set<String> candidates = new LinkedHashSet<>();
+        Value enclosingValue = PsiTreeUtil.getParentOfType(usageKw, Value.class, false);
+        SchemaType governingSchema = null;
+        if (enclosingValue != null) {
+            governingSchema = resolveGoverningSchemaForValue(enclosingValue);
+            if (governingSchema == null) {
+                ConstantDefinition callerConst = PsiTreeUtil.getParentOfType(enclosingValue, ConstantDefinition.class, false);
+                if (callerConst != null && callerConst.getValue() == enclosingValue) {
+                    governingSchema = callerConst.getSchemaType();
+                }
+            }
+        }
+        if (governingSchema != null) {
+            collectLaw2TargetTokensFromSlotSchema(governingSchema, constDecl, new HashSet<>(), candidates);
+        }
+
+        Matcher m = E027_TARGET_NOMINAL_PATTERN.matcher(rawMessage);
+        if (m.find()) {
+            String msgTarget = m.group(1).trim();
+            adaptTargetTokenForDeclScope(msgTarget, constDecl, candidates);
+        }
+        return candidates;
+    }
+
+    private static void collectLaw2TargetTokensFromSlotSchema(
+            SchemaType schemaType,
+            ConstantDefinition constDecl,
+            Set<PsiElement> visited,
+            Set<String> out
+    ) {
+        if (!visited.add(schemaType)) {
+            return;
+        }
+        if (schemaType.getTypeKeyword() != null) {
+            String authoredKw = schemaType.getTypeKeyword().getText().trim();
+            adaptTargetTokenForDeclScope(authoredKw, constDecl, out);
+            TypeDefinition resolvedDef = StvnTypeReference.resolveTypeDefinitionAtContext(
+                schemaType.getTypeKeyword(),
+                authoredKw
+            );
+            if (resolvedDef != null && resolvedDef.getSchemaType() != null) {
+                SchemaConstructor resolvedCtor = resolvedDef.getSchemaType().getSchemaConstructor();
+                if (resolvedCtor != null && resolvedCtor.getSumType() != null && resolvedCtor.getSumType().getEnumDef() == null) {
+                    for (SchemaType branch : PsiTreeUtil.getChildrenOfTypeAsList(resolvedCtor.getSumType(), SchemaType.class)) {
+                        collectLaw2TargetTokensFromSlotSchema(branch, constDecl, visited, out);
+                    }
+                }
+            }
+            return;
+        }
+        SchemaConstructor ctor = schemaType.getSchemaConstructor();
+        if (ctor == null) {
+            return;
+        }
+        if (ctor.getAtomicType() != null) {
+            String atomicText = ctor.getAtomicType().getText().trim();
+            if (StvnConstantSchemaDisciplineUtil.LAW2_BOOTSTRAP_PRIMITIVE_TYPES.contains(atomicText)) {
+                out.add(atomicText);
+            }
+            return;
+        }
+        if (ctor.getSumType() != null && ctor.getSumType().getEnumDef() == null) {
+            for (SchemaType branch : PsiTreeUtil.getChildrenOfTypeAsList(ctor.getSumType(), SchemaType.class)) {
+                collectLaw2TargetTokensFromSlotSchema(branch, constDecl, visited, out);
+            }
+        }
+    }
+
+    private static void adaptTargetTokenForDeclScope(
+            String rawTargetToken,
+            ConstantDefinition constDecl,
+            Set<String> out
+    ) {
+        if (StvnConstantSchemaDisciplineUtil.LAW2_BOOTSTRAP_PRIMITIVE_TYPES.contains(rawTargetToken)) {
+            out.add(rawTargetToken);
+            return;
+        }
+        if (!rawTargetToken.startsWith(StvnVocabulary.SIGIL_TYPIC) || rawTargetToken.length() <= 1) {
+            return;
+        }
+        PackageEnclosure declPkg = PsiTreeUtil.getParentOfType(constDecl, PackageEnclosure.class);
+        if (declPkg != null && declPkg.getPackagePath() != null && rawTargetToken.contains("/")) {
+            String pkgPath = declPkg.getPackagePath().getText().trim();
+            if (rawTargetToken.startsWith(pkgPath + "/")) {
+                String simple = StvnVocabulary.SIGIL_TYPIC + rawTargetToken.substring(pkgPath.length() + 1);
+                out.add(simple);
+            }
+        }
+        out.add(rawTargetToken);
+    }
+
+    private static boolean isLaw2TypeValidAtConstantScope(String candidateType, ConstantDefinition constDecl) {
+        if (StvnConstantSchemaDisciplineUtil.LAW2_BOOTSTRAP_PRIMITIVE_TYPES.contains(candidateType)) {
+            return true;
+        }
+        if (!candidateType.startsWith(StvnVocabulary.SIGIL_TYPIC)
+                || candidateType.length() <= 1
+                || StvnTypeResolver.isReservedFundamentalType(candidateType)) {
+            return false;
+        }
+        return StvnTypeReference.resolveTypeDefinitionAtContext(constDecl, candidateType) != null
+            || StvnPreludeBridge.resolvePreludeTypeDefinition(constDecl.getProject(), candidateType) != null;
+    }
+
+    private static @Nullable String resolveTerminalConstantValueText(
+            ConstantDefinition startDecl,
+            boolean scalarMetadataOnly
+    ) {
+        ConstantDefinition current = startDecl;
+        Set<ConstantDefinition> visited = new HashSet<>();
+        for (int depth = 0; depth < 16 && current != null && visited.add(current); depth++) {
+            Value val = current.getValue();
+            if (val == null || PsiTreeUtil.hasErrorElements(val)) {
+                return null;
+            }
+            ValueKeyword directKw = val.getValueKeyword();
+            if (directKw != null) {
+                String kwText = directKw.getText().trim();
+                if (!StvnVocabulary.BOOLEAN_KEYWORDS.contains(kwText)
+                        && !StvnVocabulary.CONTROL_KEYWORDS.contains(kwText)) {
+                    ConstantDefinition next = StvnPsiUtils.resolveTargetConstantDefinition(
+                        StvnConstantReference.resolveConstantWithContext(directKw)
+                    );
+                    if (next != null) {
+                        current = next;
+                        continue;
+                    }
+                }
+            }
+            if (scalarMetadataOnly) {
+                boolean validMetadataAtom = val.getBooleanValue() != null
+                    || val.getIntegerLiteral() != null
+                    || val.getFloatLiteral() != null
+                    || val.getStringLiteral() != null
+                    || (directKw != null && StvnVocabulary.BOOLEAN_KEYWORDS.contains(directKw.getText().trim()));
+                if (!validMetadataAtom) {
+                    return null;
+                }
+            }
+            return val.getText().trim();
+        }
+        return null;
+    }
+
+    private static long countErrorDiagnostics(List<StvnDiagnostic> diagnostics) {
+        return diagnostics.stream()
+            .filter(d -> d.severity() == StvnDiagnostic.DiagnosticSeverity.ERROR)
+            .count();
+    }
+
+    private static boolean hasErrorOverlappingSpan(
+            List<StvnDiagnostic> diagnostics,
+            int spanStart,
+            int spanEnd
+    ) {
+        for (StvnDiagnostic d : diagnostics) {
+            if (d.severity() == StvnDiagnostic.DiagnosticSeverity.ERROR
+                    && d.startOffset() < spanEnd
+                    && d.endOffset() > spanStart) {
+                return true;
+            }
+        }
+        return false;
     }
 }

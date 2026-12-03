@@ -1957,7 +1957,8 @@ public final class StvnDocumentationProviderTest extends BasePlatformTestCase {
         var inFlightText = """
             {
               :defs {
-                #PAIR :Tuple(:Int :String) (   1 "ok" )
+                :PairTuple :Tuple(:Int :String)
+                #PAIR :PairTuple (   1 "ok" )
                 #BROKEN :String "hello\\
               }
               :type :Tuple(:Int :String)

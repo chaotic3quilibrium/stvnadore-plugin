@@ -790,10 +790,26 @@ public final class StvnUnadornedNominalCapacityInspectionTest extends BasePlatfo
             .toList();
         assertTrue("Unadorned ConstantDefinition composite schemas must emit zero PW001/PW002 warnings", unadornedWarnings.isEmpty());
 
-        var overflowText = """
+        var law2OverflowConstText = """
             {
               :defs {
                 #UNADORNED_CONST { #maxSize 8192 } :Seq({ #maxSize 8192 } :String) [ "alpha" ]
+              }
+            }
+            """;
+        myFixture.configureByText("const_def_law2_suppressed.stvn_di", law2OverflowConstText);
+        var law2CapacityWarnings = myFixture.doHighlighting().stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING)
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("WARN_NOMINAL_STRING_CAPACITY_OVERFLOW"))
+            .toList();
+        assertTrue("Law-2-violating #CONST inline schemas must emit zero secondary PW003 capacity warnings: " + law2CapacityWarnings,
+            law2CapacityWarnings.isEmpty());
+
+        var overflowText = """
+            {
+              :defs {
+                :OversizedConstSeq { #maxSize 8192 } :Seq({ #maxSize 8192 } :String)
+                #NOMINAL_CONST :OversizedConstSeq [ "alpha" ]
               }
             }
             """;
@@ -803,8 +819,8 @@ public final class StvnUnadornedNominalCapacityInspectionTest extends BasePlatfo
             .filter(h -> h.getDescription() != null && h.getDescription().contains("WARN_NOMINAL_STRING_CAPACITY_OVERFLOW"))
             .toList();
 
-        assertEquals("Expected 2 PW003 overflow warnings on explicit #maxSize 8192 constant schemas", 2, warnings.size());
-        assertEquals(":Seq", overflowText.substring(warnings.get(0).getStartOffset(), warnings.get(0).getEndOffset()));
+        assertEquals("Expected 2 PW003 overflow warnings on nominal :OversizedConstSeq schemas", 2, warnings.size());
+        assertEquals(":OversizedConstSeq", overflowText.substring(warnings.get(0).getStartOffset(), warnings.get(0).getEndOffset()));
         assertEquals(":String", overflowText.substring(warnings.get(1).getStartOffset(), warnings.get(1).getEndOffset()));
 
         for (int step = 0; step < 2; step++) {
@@ -815,14 +831,15 @@ public final class StvnUnadornedNominalCapacityInspectionTest extends BasePlatfo
             myFixture.getEditor().getCaretModel().moveToOffset(currentWarnings.get(0).getStartOffset());
             myFixture.doHighlighting();
             var actions = myFixture.filterAvailableIntentions("Set nominal capacity to 4096");
-            assertFalse("Expected quick-fix on #UNADORNED_CONST at step " + step, actions.isEmpty());
+            assertFalse("Expected quick-fix on :OversizedConstSeq at step " + step, actions.isEmpty());
             myFixture.launchAction(actions.get(0));
         }
 
         myFixture.checkResult("""
             {
               :defs {
-                #UNADORNED_CONST { #maxSize 4096 } :Seq({ #maxSize 4096 } :String) [ "alpha" ]
+                :OversizedConstSeq { #maxSize 4096 } :Seq({ #maxSize 4096 } :String)
+                #NOMINAL_CONST :OversizedConstSeq [ "alpha" ]
               }
             }
             """);

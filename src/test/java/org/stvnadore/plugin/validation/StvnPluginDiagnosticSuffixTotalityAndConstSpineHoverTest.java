@@ -231,6 +231,9 @@ public final class StvnPluginDiagnosticSuffixTotalityAndConstSpineHoverTest exte
         assertTrue("Expected degraded :type warning carrying PW006-WARN_DEGRADED_SCHEMA_USAGE: " + sweepHighlights,
             sweepHighlights.stream().anyMatch(h -> h.getDescription() != null
                 && h.getDescription().contains("[stvn-plugin:PW006-WARN_DEGRADED_SCHEMA_USAGE]")));
+        assertTrue("Expected Law 2 E008 carrying [stvn-core:E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED]: " + sweepHighlights,
+            sweepHighlights.stream().anyMatch(h -> h.getDescription() != null
+                && h.getDescription().contains("[stvn-core:E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED]")));
     }
 
     public void testPdst02_HoverViolationSuffixTotalityAndUnionValidLexicalForms() {

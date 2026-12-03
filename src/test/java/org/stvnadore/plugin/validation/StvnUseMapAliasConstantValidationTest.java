@@ -92,7 +92,7 @@ public final class StvnUseMapAliasConstantValidationTest extends BasePlatformTes
     }
 
     public void testGenuineInvalidUseMapAliasConstantsEmitExactCountOneAcrossPassAAndPassB() {
-        // 1a. E012: Anonymous :Enum constant aliased via UseMapAlias whose value (#THROTTLED) violates :EnumSubset
+        // 1a. E027: Distinct nominal :Enum constant aliased via UseMapAlias assigned to :ActiveValveMode
         String anonymousEnumSubsetViolation = """
             {
               :meta {
@@ -103,7 +103,8 @@ public final class StvnUseMapAliasConstantValidationTest extends BasePlatformTes
               :defs {
                 :package :cooling/manifold {
                   :CoolantValveMode :Enum[#CLOSED #THROTTLED #OPEN]
-                  #RAW_THROTTLED :Enum[#CLOSED #THROTTLED #OPEN] #THROTTLED
+                  :RawPumpMode :Enum[#CLOSED #THROTTLED #OPEN]
+                  #RAW_THROTTLED :RawPumpMode #THROTTLED
                 }
                 :use [
                   :cooling/manifold {

@@ -122,7 +122,9 @@ public final class StvnBooleanValidityInspection extends LocalInspectionTool {
         ValueKeyword valKw = leaf instanceof ValueKeyword vk
             ? vk
             : PsiTreeUtil.getParentOfType(leaf, ValueKeyword.class, false);
-        if (valKw == null || StvnMetaTemplateUtil.isInSecondaryRootSection(valKw)) {
+        if (valKw == null
+                || StvnMetaTemplateUtil.isInSecondaryRootSection(valKw)
+                || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(valKw)) {
             return false;
         }
         String text = valKw.getText();
@@ -305,7 +307,8 @@ public final class StvnBooleanValidityInspection extends LocalInspectionTool {
     }
 
     private static void checkBooleanValidity(PsiElement element, ProblemsHolder holder) {
-        if (StvnMetaTemplateUtil.isInSecondaryRootSection(element)) {
+        if (StvnMetaTemplateUtil.isInSecondaryRootSection(element)
+                || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(element)) {
             return;
         }
         if (element.getParent() instanceof BooleanValue) {

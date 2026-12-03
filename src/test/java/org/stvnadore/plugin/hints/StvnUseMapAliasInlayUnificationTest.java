@@ -88,7 +88,7 @@ public final class StvnUseMapAliasInlayUnificationTest extends BasePlatformTestC
             StvnTypeResolver.resolveValueType(outerSlots.get(0)));
         assertEquals(":LoopTempC (-> :cooling/manifold/ManifoldTempC -> :Int)",
             StvnTypeResolver.resolveValueType(outerSlots.get(1)));
-        assertEquals(":Int", StvnTypeResolver.resolveValueType(outerSlots.get(2)));
+        assertEquals(":SafePressureKpa (-> :Int)", StvnTypeResolver.resolveValueType(outerSlots.get(2)));
         assertEquals(":Boolean", StvnTypeResolver.resolveValueType(outerSlots.get(3)));
         assertEquals(":ZoneFlowMap", StvnTypeResolver.resolveValueType(outerSlots.get(4)));
 

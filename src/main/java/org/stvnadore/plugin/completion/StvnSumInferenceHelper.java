@@ -39,11 +39,29 @@ public final class StvnSumInferenceHelper {
      * @param isSumType true if target is itself a sum type
      */
     public record InferredPathway(
+        SchemaType authoredSchema,
         SchemaType targetSchema,
         List<String> tagPath,
         String displayLabel,
         boolean isSumType
-    ) {}
+    ) {
+        /**
+         * Compatibility constructor preserving authored and target schema parity.
+         *
+         * @param targetSchema destination leaf schema type
+         * @param tagPath      sequence of required constructor tags
+         * @param displayLabel user-facing display label
+         * @param isSumType    true if target is itself a sum type
+         */
+        public InferredPathway(
+            SchemaType targetSchema,
+            List<String> tagPath,
+            String displayLabel,
+            boolean isSumType
+        ) {
+            this(targetSchema, targetSchema, tagPath, displayLabel, isSumType);
+        }
+    }
 
     private StvnSumInferenceHelper() {}
 
@@ -80,7 +98,7 @@ public final class StvnSumInferenceHelper {
             var tagChainStr = String.join(" ", nextPath);
             var label = StvnSchemaFormatter.formatCleanSchema(targetSchema) + " (inferred " + tagChainStr + ")";
 
-            sink.add(new InferredPathway(targetSchema, nextPath, label, isSum));
+            sink.add(new InferredPathway(branch.schema(), targetSchema, nextPath, label, isSum));
 
             if (isSum) {
                 collectRecursively(targetSchema, nextPath, sink, depth + 1);

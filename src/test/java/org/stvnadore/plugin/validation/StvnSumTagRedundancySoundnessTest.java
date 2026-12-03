@@ -150,8 +150,10 @@ public final class StvnSumTagRedundancySoundnessTest extends BasePlatformTestCas
             {
               :defs {
                 :BrokenInt { #minIncl 10 #maxExcl 5 } :Int
-                #SAFE_NONE :Option(:Either(:String :Option(:Int))) #Some #Right #None
-                #REDUNDANT_OPT :Option(:Int) #Some 99
+                :NestedOpt :Option(:Either(:String :Option(:Int)))
+                :SimpleOpt :Option(:Int)
+                #SAFE_NONE :NestedOpt #Some #Right #None
+                #REDUNDANT_OPT :SimpleOpt #Some 99
               }
               :type :Option(:BrokenInt)
               :body #Some 7

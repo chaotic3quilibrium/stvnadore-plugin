@@ -9,8 +9,9 @@
   <code>:String</code> constructors lacking explicit capacity facets (<code>PW002</code>) or specifying <code>#maxSize</code>
   above the configured threshold (default: 4,096 characters, <code>PW003</code>). Derived nominal aliases
   (<code>:ChildStr :ParentStr</code>) inherit locked Tier-1 capacity bounds from their root constructor and are not flagged.
-  Immutable compile-time constant declarations (<code>#CONST :String "..."</code>) omit unadorned warnings while still
-  reporting <code>PW003</code> when explicit <code>#maxSize</code> exceeds the threshold.
+  Unadorned bootstrap string constants (<code>#CONST :String "..."</code>) omit unadorned <code>PW002</code> schema
+  warnings, while <code>PW004</code> optionally inspects string literals in <code>:body</code> payloads and nominal
+  <code>#CONST</code> definitions.
 </p>
 
 <p><b>QuickFix Resolution Protocol:</b></p>

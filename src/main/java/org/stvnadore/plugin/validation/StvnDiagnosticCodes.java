@@ -91,6 +91,8 @@ public final class StvnDiagnosticCodes {
     /** Error code emitted when an empty root document metadata block ':meta {}' is encountered (SPEC § 3.10.1, E039). */
     public static final String ERR_EMPTY_META_BLOCK = "E039-ERR_EMPTY_META_BLOCK";
     public static final String ERR_METADATA_FACET_ON_CONSTANT = "E008-ERR_METADATA_FACET_ON_CONSTANT";
+    /** Error code emitted when a {@code #CONST} declaration specifies inline metadata or a non-nominal schema constructor (SPEC § 3.8.2, E008). */
+    public static final String ERR_INLINE_CONST_SCHEMA_PROHIBITED = "E008-" + StvnVocabulary.ERR_INLINE_CONST_SCHEMA_PROHIBITED;
     public static final String ERR_EMPTY_DIRECTIVE_BLOCK = "E004-ERR_EMPTY_DIRECTIVE_BLOCK";
     public static final String ERR_EMPTY_DEFS_BLOCK = "E002-ERR_EMPTY_DEFS_BLOCK";
     public static final String ERR_DUPLICATE_ROOT_SECTION = "E002-ERR_DUPLICATE_ROOT_SECTION";

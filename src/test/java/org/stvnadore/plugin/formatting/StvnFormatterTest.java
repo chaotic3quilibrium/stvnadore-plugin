@@ -854,13 +854,13 @@ public final class StvnFormatterTest extends BasePlatformTestCase {
               }
               :defs {
                 :package :com/acme/gauntlet/common {
-                  #DEFAULT_PORT { #unsigned #size 16 #minIncl 1 } :ServicePort 8080 // Why is this comment is being wrapped
+                  #DEFAULT_PORT :ServicePort 8080 // Why is this comment is being wrapped
                   :ServicePort { #unsigned #size 16 #minIncl 1 } :Int
                 }
               }
             }
             """;
-        var expectedLine = "      #DEFAULT_PORT { #unsigned #size 16 #minIncl 1 } :ServicePort 8080 // Why is this comment is being wrapped";
+        var expectedLine = "      #DEFAULT_PORT :ServicePort 8080 // Why is this comment is being wrapped";
         try {
             // 1. Verify PSI_STRUCTURE_PRESERVING mode keeps trailing comment on the same line
             settings.getState().reformatDelegationMode = StvnSettings.ReformatDelegationMode.PSI_STRUCTURE_PRESERVING;

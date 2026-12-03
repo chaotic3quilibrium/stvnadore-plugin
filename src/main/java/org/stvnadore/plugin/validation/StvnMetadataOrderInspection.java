@@ -159,7 +159,8 @@ public final class StvnMetadataOrderInspection extends LocalInspectionTool {
             @Override
             public void visitMetadataMap(@NotNull MetadataMap metadataMap) {
                 super.visitMetadataMap(metadataMap);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(metadataMap)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(metadataMap)
+                        || PsiTreeUtil.getParentOfType(metadataMap, ConstantDefinition.class) != null) {
                     return;
                 }
                 List<MetadataEntry> entries = metadataMap.getMetadataEntryList();
@@ -655,6 +656,9 @@ public final class StvnMetadataOrderInspection extends LocalInspectionTool {
      * @return {@code true} if the map is syntactically complete and contains a 5-tier order violation
      */
     public static boolean isMetadataMapDisordered(MetadataMap map) {
+        if (PsiTreeUtil.getParentOfType(map, ConstantDefinition.class) != null) {
+            return false;
+        }
         List<MetadataEntry> entries = map.getMetadataEntryList();
         if (entries.size() <= 1 || PsiTreeUtil.hasErrorElements(map) || hasIncompleteTraitEntry(map)) {
             return false;

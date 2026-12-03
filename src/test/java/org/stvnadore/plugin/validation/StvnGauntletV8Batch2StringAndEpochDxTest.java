@@ -394,7 +394,7 @@ public final class StvnGauntletV8Batch2StringAndEpochDxTest extends BasePlatform
                 #kind #DEFS
               }
               :defs {
-                #BROKEN_PAT { #maxSize 64 } :String "[unclosed"
+                #BROKEN_PAT :String "[unclosed"
                 :MixedInvalid { #maxSize 64 #regex "[unclosed" } :String
                 :CommentedInvalid {
                   // preserve comment

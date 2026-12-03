@@ -163,7 +163,31 @@ public final class StvnMetadataFacetInspectionTest extends BasePlatformTestCase 
     }
 
     public void testConstantDefinitionPermitsDefinitionBoundsAndConstraintFacets() {
-        var text = """
+        var nominalText = """
+            {
+              :defs {
+                :NanoTimestamp   { #ns } :TimeEpoch
+                :OffsetTimestamp { #offset } :DateTime
+                :RetryByte       { #unsigned #size 8 } :Int
+                :ApiHost         { #regex "^[a-z.]+$" } :String
+                :BoundedInt      { #minIncl 0 #maxExcl 100 } :Int
+                #EPOCH     :NanoTimestamp 18446744073709551615
+                #DATE      :OffsetTimestamp "2026-10-27T07:00:00Z"
+                #MAX_RETRY :RetryByte 3
+                #API_HOST  :ApiHost "api.internal.net"
+                #BOUNDED   :BoundedInt 42
+              }
+              :type :Int
+              :body 1
+            }
+            """;
+        myFixture.configureByText("constant_valid_nominal.stvn", nominalText);
+        var nominalErrors = myFixture.doHighlighting().stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+        assertTrue("Nominal #CONST definitions must produce zero errors: " + nominalErrors, nominalErrors.isEmpty());
+
+        var inlineViolationsText = """
             {
               :defs {
                 #EPOCH     { #ns } :TimeEpoch 18446744073709551615
@@ -176,12 +200,13 @@ public final class StvnMetadataFacetInspectionTest extends BasePlatformTestCase 
               :body 1
             }
             """;
-        myFixture.configureByText("constant_valid_facets.stvn", text);
-        var highlights = myFixture.doHighlighting();
-        var errors = highlights.stream()
+        myFixture.configureByText("constant_inline_prohibited.stvn", inlineViolationsText);
+        var law2Errors = myFixture.doHighlighting().stream()
             .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
             .toList();
-        assertTrue("Constant definitions must permit Tier 1, 3, and 4 facets without error: " + errors, errors.isEmpty());
+        assertEquals("Law 2 must emit strictly 5 ERR_INLINE_CONST_SCHEMA_PROHIBITED errors: " + law2Errors, 5, law2Errors.size());
+        assertTrue(law2Errors.stream().allMatch(h -> h.getDescription() != null
+            && h.getDescription().contains("ERR_INLINE_CONST_SCHEMA_PROHIBITED")));
     }
 
     public void testConstantDefinitionProhibitsTraitOverridesAndDirectives() {
@@ -197,14 +222,12 @@ public final class StvnMetadataFacetInspectionTest extends BasePlatformTestCase 
             """;
         myFixture.configureByText("constant_invalid_facets.stvn", text);
         var highlights = myFixture.doHighlighting();
-        var traitErr = highlights.stream()
-            .filter(h -> h.getDescription() != null && h.getDescription().contains("Trait overrides are not permitted on constants"))
-            .findFirst();
-        var stripErr = highlights.stream()
-            .filter(h -> h.getDescription() != null && h.getDescription().contains("Directive facet '#strip' is not permitted"))
-            .findFirst();
-        assertTrue("Expected trait override error on constant", traitErr.isPresent());
-        assertTrue("Expected strip directive error on constant", stripErr.isPresent());
+        var law2Errors = highlights.stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+        assertEquals("Expected strictly 2 deduplicated Law 2 E008 errors (0 secondary stacking): " + law2Errors, 2, law2Errors.size());
+        assertTrue(law2Errors.stream().allMatch(h -> h.getDescription() != null
+            && h.getDescription().contains("ERR_INLINE_CONST_SCHEMA_PROHIBITED")));
     }
 
     public void testConstantTraitQuickFixRemovesEnclosingBlockCleanly() {
@@ -221,18 +244,13 @@ public final class StvnMetadataFacetInspectionTest extends BasePlatformTestCase 
         int offset = text.indexOf("#equatable");
         myFixture.getEditor().getCaretModel().moveToOffset(offset);
         myFixture.doHighlighting();
-        var actions = myFixture.filterAvailableIntentions("Remove invalid facet");
-        assertFalse("Expected quick fix to be available", actions.isEmpty());
+        var actions = myFixture.filterAvailableIntentions("Extract nominal type ':InvalidTrait' in ':defs'");
+        assertFalse("Expected Law 2 Extract nominal type quick-fix to be available", actions.isEmpty());
         myFixture.launchAction(actions.get(0));
-        myFixture.checkResult("""
-            {
-              :defs {
-                #INVALID_TRAIT :Int 42
-              }
-              :type :Int
-              :body 42
-            }
-            """);
+        assertTrue(myFixture.getFile().getText().contains(":InvalidTrait  { #equatable #TRUE } :Int")
+            || myFixture.getFile().getText().contains(":InvalidTrait { #equatable #TRUE } :Int"));
+        assertTrue(myFixture.getFile().getText().contains("#INVALID_TRAIT :InvalidTrait 42")
+            || myFixture.getFile().getText().contains("#INVALID_TRAIT :InvalidTrait"));
     }
 
     public void testTemporalIntervalFacetsPermitted() {

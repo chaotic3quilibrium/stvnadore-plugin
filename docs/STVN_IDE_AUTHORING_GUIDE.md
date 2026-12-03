@@ -460,7 +460,7 @@ Press **`Ctrl+Q`** (macOS: **`F1`**) or hover over any `:Type`, `#CONST`, `#VARI
 Under STVN 2.0.0 Specification § 5.3 (**Rule `STR-04`**):
 1. **Opening Delimiter:** `"""[TAG]` followed by optional horizontal spaces/tabs and a mandatory line break (`\r\n`, standalone `\r`, or `\n`), with all fenced line endings normalized uniformly to `LF` (`U+000A`).
 2. **Closing Delimiter:** Matching `[TAG]"""` (`TAG` matches `^[a-zA-Z0-9_.-]{1,256}$`).
-3. **Indentation Stripping:** By default (`#preserveIndent #FALSE`), common leading ASCII space (`0x20`) indentation across non-empty lines is stripped while preserving horizontal tabs (`0x09`) verbatim; `{ #preserveIndent } :String` retains all leading spaces verbatim.
+3. **Indentation Stripping:** By default (`#preserveIndent #FALSE`), common leading ASCII space (`0x20`) indentation across non-empty lines is stripped while preserving horizontal tabs (`0x09`) verbatim; `{ #preserveIndent #TRUE } :String` retains all leading spaces verbatim.
 
 ```stvn
 {
@@ -565,6 +565,18 @@ Package enclaves declare hierarchical namespace paths directly with `:org/stvnad
 
 ---
 
+### 5.9 VOP Nominal `#CONST` Discipline (Law 1 & Law 2)
+
+Under STVN 2.0.0 Specification § 3.8.2, § 6.1 Rule 6, § 7.3, § 8.1, and § 9.1:
+* **Law 2 — Nominal `#CONST` Schema Discipline (`E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED`):** Every `#CONST` declaration must reference an in-scope nominal `:Type` or an unadorned bootstrap scalar primitive (`:Boolean`, `:Int`, `:Float`, or `:String`). Inline metadata blocks (`#MAX { #unsigned } :Int 1`), inline composite constructors (`#PAIR :Tuple(:Int :Int) (1 2)`), inline `:Enum[...]` declarations, and unadorned `:TimeEpoch` or `:DateTime` schemas on `#CONST` definitions are prohibited.
+  * **Quick-Fix 1 (`Priority.TOP`):** **`Use existing nominal type ':Type'`** rewrites the prohibited inline schema to a matching in-scope nominal `:Type` whose domain accepts the constant value.
+  * **Quick-Fix 2 (`Priority.TOP` / `Priority.HIGH`):** **`Extract nominal type ':Type' in ':defs'`** inserts a collision-free PascalCase `:Type` declaration immediately above `#CONST` (synthesizing `{ #ms } :TimeEpoch` or `{ #offset / #zoned / #audited } :DateTime` when extracting bare temporal schemas) with `Ctrl+Alt+L` fixed-point alignment.
+* **Law 1 — Symmetric Nominal Brand Partition (`E027-ERR_INCOMPATIBLE_NOMINAL_TYPE`):** Value-domain slots (`:body`, `#CONST` RHS references, and composite elements) enforce symmetric nominal brand equality (`brand(source) == brand(target)`), while metadata bound facets (`#minIncl`, `#minExcl`, `#maxIncl`, `#maxExcl`) accept unadorned bootstrap scalar `#CONST`s universally and nominal `#CONST`s matching the derived ancestor lineage on derived `:Type`s.
+  * **Law 1 Quick-Fixes (`Alt+Enter`):** Offers **`Change '#CONST' type to ':TargetType'`** (probe-verified across `:include` DAGs so shared `#CONST` declarations with other consumers are never broken) and **`Inline constant '#CONST' value`**.
+* **Poisoned `#CONST` Recovery (`PW006` & `:Type ⚠`):** References to Law-2-violating or circular `#CONST` definitions surface `PW006` degraded-schema notices, `:Type ⚠` inlay badges, and `Compliance Status: Poisoned Constant Definition` hover cards while valid brand-mismatched `#CONST` references emit `E027` with `0` inlay hints.
+
+---
+
 ## 6. STVN 2.0.0 Data Type Cheat Sheet for Data Engineers
 
 ### 6.1 Atomic Primitives & Metadata Facet Qualifications
@@ -582,7 +594,7 @@ STVN 2.0.0 defines **6** built-in atomic types qualified by canonical metadata f
 | `:String`                                    | UTF-8 text (`#minSize 0 #maxSize 16777216`)     | `"hello"`                  | Prohibits `#size`; use `#minSize` / `#maxSize` |
 | `{ #minSize 1 #maxSize 64 } :String`         | Non-empty bounded UTF-8 string                  | `"alpha"`                  | Unicode code-point cardinality                 |
 | `{ #minSize 2 #maxSize 2 } :String`          | Fixed-length 2-character UTF-8 string           | `"US"`                     | Exact cardinality via `#minSize == #maxSize`   |
-| `{ #preserveIndent } :String`                | Verbatim indentation-preserving string          | `"""[RAW]\n  x[RAW]"""`    | Retains leading ASCII spaces in fenced strings |
+| `{ #preserveIndent #TRUE } :String`          | Verbatim indentation-preserving string          | `"""[RAW]\n  x[RAW]"""`    | Retains leading ASCII spaces in fenced strings |
 
 ---
 

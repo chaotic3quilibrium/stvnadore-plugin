@@ -45,7 +45,8 @@ public final class StvnDegenerateCompositeInspection extends LocalInspectionTool
             @Override
             public void visitProductType(@NotNull ProductType o) {
                 super.visitProductType(o);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
                     return;
                 }
                 var types = o.getSchemaTypeList();
@@ -68,7 +69,8 @@ public final class StvnDegenerateCompositeInspection extends LocalInspectionTool
             @Override
             public void visitSumType(@NotNull SumType o) {
                 super.visitSumType(o);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
                     return;
                 }
                 var enumDef = o.getEnumDef();
@@ -91,7 +93,8 @@ public final class StvnDegenerateCompositeInspection extends LocalInspectionTool
             @Override
             public void visitCollectionType(@NotNull CollectionType o) {
                 super.visitCollectionType(o);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
                     return;
                 }
                 var firstChild = o.getFirstChild();

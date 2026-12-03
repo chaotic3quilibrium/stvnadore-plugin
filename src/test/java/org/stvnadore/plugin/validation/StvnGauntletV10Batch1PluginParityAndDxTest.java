@@ -401,18 +401,21 @@ public final class StvnGauntletV10Batch1PluginParityAndDxTest extends BasePlatfo
               }
               :defs {
                 :package :optics/collimator {
-                  #PKG_HEX_MIN { #unsigned #size 16 } :Int 0x0064
+                  #PKG_HEX_MIN :Int 0x0064
                 }
                 :use [ :optics/collimator { #PKG_HEX_MIN #IMPORTED_HEX_MIN } ]
-                #HEX_COLLIMATOR_MIN { #unsigned #size 16 } :Int 0x0064
-                #DERIVED_MIN { #unsigned #size 16 } :Int #HEX_COLLIMATOR_MIN
+                :ApertureWord { #unsigned #size 16 } :Int
+                :StepByte { #unsigned #size 8 } :Int
+                #RAW_COLLIMATOR_MIN :Int 0x0064
+                #HEX_COLLIMATOR_MIN :ApertureWord 0x0064
+                #DERIVED_MIN :ApertureWord #HEX_COLLIMATOR_MIN
                 #NEG_BIN_OFFSET :Int -0b1000000
                 #OCT_LIMIT :Int 0o0764
                 #DEC_PLAIN :Int 100
-                #BAD_OVERFLOW { #unsigned #size 8 } :Int 0x01FF
+                #BAD_OVERFLOW :StepByte 0x01FF
                 :CollimatorAperture { #unsigned #size 16 #minIncl #HEX_COLLIMATOR_MIN #maxExcl 1000 } :Int
               }
-              :type :Tuple( :CollimatorAperture :Int )
+              :type :Tuple( :ApertureWord :Int )
               :body ( #HEX_COLLIMATOR_MIN #IMPORTED_HEX_MIN )
             }
             """;
@@ -422,7 +425,7 @@ public final class StvnGauntletV10Batch1PluginParityAndDxTest extends BasePlatfo
         var provider = new StvnDocumentationProvider();
 
         // 1. :defs LHS #HEX_COLLIMATOR_MIN
-        String hexLhsHover = generateHoverAt(provider, file, source.indexOf("#HEX_COLLIMATOR_MIN {") + 3);
+        String hexLhsHover = generateHoverAt(provider, file, source.indexOf("#HEX_COLLIMATOR_MIN :ApertureWord") + 3);
         assertTrue("Expected decoded (= 100) on 0x0064 constant hover:\n" + hexLhsHover,
             hexLhsHover.contains("<code>0x0064</code> (= <code>100</code>)"));
         assertTrue("Expected Valid Lexical & Syntax Forms on valid :Int constant hover:\n" + hexLhsHover,
@@ -434,7 +437,7 @@ public final class StvnGauntletV10Batch1PluginParityAndDxTest extends BasePlatfo
         assertFalse("Safeguard 4.22: Healthy :defs LHS card MUST NOT contain 'Compliance Status:':\n" + hexLhsHover,
             hexLhsHover.contains("Compliance Status:"));
 
-        // 2. Metadata facet reference #minIncl #HEX_COLLIMATOR_MIN
+        // 2. Metadata facet reference #minIncl #HEX_COLLIMATOR_MIN on root constructor
         int minInclRefOffset = source.indexOf("#minIncl #HEX_COLLIMATOR_MIN") + "#minIncl ".length() + 3;
         String facetRefHover = generateHoverAt(provider, file, minInclRefOffset);
         assertTrue("Expected decoded (= 100) and 4-radix forms on #minIncl #HEX_COLLIMATOR_MIN hover:\n" + facetRefHover,
@@ -487,6 +490,10 @@ public final class StvnGauntletV10Batch1PluginParityAndDxTest extends BasePlatfo
         String source = """
             {
               :defs {
+                :ApertureWord { #unsigned #size 16 } :Int
+                :ShortTag { #minSize 1 #maxSize 16 } :String
+                #NOMINAL_MIN :ApertureWord 0x0032
+                #NOMINAL_TAG :ShortTag "beta"
                 #HEX_COLLIMATOR_MIN { #unsigned #size 16 } :Int 0x0064
                 #TAG_PREFIX { #minSize 1 #maxSize 16 } :String "alpha"
               }
@@ -499,15 +506,27 @@ public final class StvnGauntletV10Batch1PluginParityAndDxTest extends BasePlatfo
         myFixture.doHighlighting();
         var provider = new StvnDocumentationProvider();
 
+        String nominalIntHover = generateHoverAt(provider, file, source.indexOf("0x0032") + 2);
+        assertTrue(
+            "Expected nominal Governing Schema on valid :defs RHS Int literal:\n" + nominalIntHover,
+            nominalIntHover.contains(":ApertureWord")
+        );
+
+        String nominalStrHover = generateHoverAt(provider, file, source.indexOf("\"beta\"") + 2);
+        assertTrue(
+            "Expected nominal Governing Schema on valid :defs RHS String literal:\n" + nominalStrHover,
+            nominalStrHover.contains(":ShortTag")
+        );
+
         String rhsIntHover = generateHoverAt(provider, file, source.indexOf("0x0064") + 2);
         assertTrue(
-            "Expected inline MetadataMap preserved in Governing Schema on :defs RHS Int literal:\n" + rhsIntHover,
+            "Expected inline MetadataMap preserved fault-tolerantly in Governing Schema on Law-2-violating :defs RHS Int literal:\n" + rhsIntHover,
             rhsIntHover.contains("<nobr><b>Governing Schema:</b> <code>{ #unsigned #size 16 } :Int</code></nobr>")
         );
 
         String rhsStrHover = generateHoverAt(provider, file, source.indexOf("\"alpha\"") + 2);
         assertTrue(
-            "Expected inline MetadataMap preserved in Governing Schema on :defs RHS String literal:\n" + rhsStrHover,
+            "Expected inline MetadataMap preserved fault-tolerantly in Governing Schema on Law-2-violating :defs RHS String literal:\n" + rhsStrHover,
             rhsStrHover.contains("<nobr><b>Governing Schema:</b> <code>{ #minSize 1 #maxSize 16 } :String</code></nobr>")
         );
     }

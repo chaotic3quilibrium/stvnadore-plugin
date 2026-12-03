@@ -224,6 +224,45 @@ public final class StvnCompiledDocumentCache {
         return fileName.endsWith(".stvn_b") || fileName.endsWith(".stvn_bd");
     }
 
+    /**
+     * Compiles an in-memory candidate modification of {@code psiFile} with full workspace
+     * {@code :include} staging support while restoring any staged virtual tree entry afterward.
+     *
+     * @param psiFile       target PSI file (physical or preview copy)
+     * @param candidateText candidate UTF-8 document text to probe-compile
+     * @return compilation result from {@link StvnCompiler#compileToResult}
+     */
+    public static StvnCompilationResult<StvnDocument> probeCompileCandidateText(
+            PsiFile psiFile,
+            String candidateText
+    ) {
+        PsiFile originFile = psiFile.getOriginalFile();
+        VirtualFile vf = originFile.getVirtualFile();
+        if (vf == null) {
+            vf = psiFile.getVirtualFile();
+        }
+        String fileName = vf != null ? vf.getName() : originFile.getName();
+        boolean systemMode = isSystemSubstrateFileName(fileName) || StvnPreludeBridge.isPreludeFile(originFile);
+        StvnParserConfig config = systemMode
+            ? new StvnParserConfig(false, StvnParserConfig.DEFAULT_MAX_DIAGNOSTICS, true)
+            : StvnParserConfig.DEFAULT;
+
+        if (vf == null) {
+            return StvnCompiler.compileToResult(candidateText, fileName, config);
+        }
+
+        Project project = psiFile.getProject();
+        String originalText = originFile.getText();
+        String resolvedPath = resolvePhysicalPath(vf, project, candidateText);
+        try {
+            return StvnCompiler.compileToResult(candidateText, resolvedPath, config);
+        } finally {
+            if (!resolvedPath.equals(vf.getPath())) {
+                resolvePhysicalPath(vf, project, originalText);
+            }
+        }
+    }
+
     private static CompiledSnapshot compilePsiFile(PsiFile psiFile) {
         VirtualFile vf = psiFile.getVirtualFile();
         if (vf == null && psiFile.getOriginalFile() != psiFile) {

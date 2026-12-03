@@ -69,7 +69,8 @@ public final class StvnConstantSumSpineRenderer {
         boolean useLongForm
     ) {
         if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)
-                || PsiTreeUtil.hasErrorElements(constDef)) {
+                || PsiTreeUtil.hasErrorElements(constDef)
+                || org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)) {
             return null;
         }
         SchemaType declaredSchema = constDef.getSchemaType();

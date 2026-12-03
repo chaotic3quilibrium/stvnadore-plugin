@@ -6632,7 +6632,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var text = """
             {
               :defs {
-                #TIMESTAMP { #ns } :TimeEpoch 18446744073709551615
+                :NanoTimestamp { #ns } :TimeEpoch
+                #TIMESTAMP :NanoTimestamp 18446744073709551615
               }
               :type :String
               :body "valid"

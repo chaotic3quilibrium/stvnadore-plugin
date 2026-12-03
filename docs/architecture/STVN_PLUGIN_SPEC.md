@@ -741,6 +741,27 @@ flowchart LR
     Confirm --> Render["Strip Interior '//' + Schema-Aware 4-Rule Escaped String + Single WriteCommandAction"]
 ```
 
+### 4.47 VOP Nominal `#CONST` Discipline (Law 1 Symmetric Brand Partition & Law 2 Nominal `#CONST` Schema Discipline)
+- **Law 2 `E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED` Parity & 30-Inspection Anti-Stacking (`Target 1`):**
+  - `StvnDiagnosticCodes.ERR_INLINE_CONST_SCHEMA_PROHIBITED` and `StvnDiagnosticAnnotatorMapping` route Law 2 violations (`symbolicId == ERR_INLINE_CONST_SCHEMA_PROHIBITED`) to `StvnMetadataFacet` with two-sided offset suppression (`isGovernedLaw2ViolationOffset`) when `StvnMetadataFacet` is enabled at matching severity.
+  - `StvnConstantSchemaDisciplineUtil.findLaw2ViolationSpan` mirrors Core Pass 2 precedence (`E037` circularity, `E006` duplicate `#CONST`, `E003` empty `{}`, and `E007` unresolved `:Type` yield first) and computes exact `1:1` spans (`[meta.startOffset, schemaType.endOffset)` when `MetadataMap` is present; `[schemaType.startOffset, schemaType.endOffset)` otherwise) while suppressing cascading secondary inspections (`count == 1`) across all `30` local inspections and `StvnSemanticAnnotator`.
+- **Law 2 Nominal `:Type` Extraction / Reuse & Law 1 `#CONST` Rebranding Quick-Fixes (`Target 2`):**
+  - `StvnUseExistingNominalTypeForConstantQuickFix` (`Priority.TOP`, `#1`) rewrites a Law-2-violating `#CONST` schema to an in-scope nominal `:Type` whose normalized effective schema and literal domain match, while `StvnExtractNominalTypeForConstantQuickFix` (`Priority.HIGH` when reuse is present, `Priority.TOP` when sole fix) extracts a collision-free PascalCase `:Type` declaration immediately above `#CONST` (synthesizing `{ #ms } :TimeEpoch` or `{ #offset | #zoned | #audited } :DateTime` via `StvnCompiler.validateDateTimeLiteral` for bare temporal schemas) with `100%` `Ctrl+Alt+L` fixed-point formatting.
+  - `StvnPayloadValueQuickFixProvider` attaches `StvnChangeConstantTypeQuickFix` (verified via `:include`-aware `StvnCompiledDocumentCache.probeCompileCandidateText(file, candidateText)` so shared `#CONST` declarations with collateral consumers are never broken) and `StvnInlineConstantValueQuickFix` across `Pass A` and `Pass B` on Law 1 `E027-ERR_INCOMPATIBLE_NOMINAL_TYPE` constant references.
+- **Pure-PSI `State B` Brand Parity, Poisoned `#CONST` `PW006` / `⚠` Inlay Recovery, Hover Cards & Completion Filtering (`Target 3`):**
+  - `StvnTypeResolver` enforces symmetric nominal brand equality (`brand(source) == brand(target)`) across scalar, composite, and sum-unwrapped `#CONST` value references (`hasConstantNominalBrandMismatch`) and derived ancestor lineage (`verifyPurePsiMetadataBoundLineageCompatibility`) on metadata bound facets (`#minIncl`, `#minExcl`, `#maxIncl`, `#maxExcl`), while `isPoisonedConstantDefinition` detects catalog `PoisonedSchema` sentinels (`State A`) and pure-PSI Law 2 / cycle / schema-error poisoning (`State B`).
+  - `StvnTypeInferenceHelper`, `StvnConstantSumSpineRenderer`, `StvnDocumentationProvider`, `StvnValueCompletionContributor`, and `StvnMetadataCompletionContributor` surface `:Type ⚠` degraded inlay badges (`PW006`) and `Compliance Status: Poisoned Constant Definition` hover cards on poisoned `#CONST` references, keep valid brand-mismatched `#CONST` references at `0` inlays (`E027` + `Compliance Status: In Violation`), and filter `#CONST` and facet auto-completions strictly to brand- and lineage-compatible non-poisoned constants.
+
+```mermaid
+flowchart LR
+    ConstDecl["#CONST Declaration in :defs or :package"] --> Law2Check["StvnConstantSchemaDisciplineUtil Law 2 Check"]
+    Law2Check --> Law2Err["Pass A and Pass B E008 + count == 1 Anti-Stacking"]
+    Law2Err --> Law2Fix["Priority.TOP Use Existing :Type + Extract Nominal :Type"]
+    Law2Err --> PoisonedDx["PW006 Notice + ':Type ⚠' Inlay + Poisoned Hover Card"]
+    ConstRef["#CONST Value or Metadata Bound Reference"] --> Law1Check["Symmetric Brand Partition + Derived Ancestor Lineage"]
+    Law1Check --> Law1Fix["E027 + Multi-File Probe Rebrand or Inline Value"]
+```
+
 ---
 
 ## 5. Benchmarking & Quality Assurance Gates

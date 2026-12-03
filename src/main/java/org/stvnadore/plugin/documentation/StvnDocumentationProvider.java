@@ -648,6 +648,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                         && resolvedIntVal != null
                         && !chainResolution.cyclic()
                         && schemaType != null
+                        && !org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)
                         && collectContainedCompilerErrorMessages(constDef).isEmpty()) {
                     var intCompliance = evaluateValueComplianceInternal(effectiveIntLeaf, schemaType);
                     if (intCompliance.isSatisfied() && !intCompliance.validLexicalForms().isEmpty()) {
@@ -1380,7 +1381,31 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         ConstantDefinition constDef,
         @Nullable PsiElement originalElement
     ) {
-        if (originalElement == null || PsiTreeUtil.getParentOfType(originalElement, BodyEntry.class) == null) {
+        if (originalElement == null) {
+            return;
+        }
+        // TB-02 / Safeguard 4.22: Never append Compliance Status to :defs ConstantDefinition LHS identifier hover
+        if (constDef.getValueKeyword() != null
+                && PsiTreeUtil.isAncestor(constDef.getValueKeyword(), originalElement, false)) {
+            return;
+        }
+
+        MetadataEntry metaEntry = PsiTreeUtil.getParentOfType(originalElement, MetadataEntry.class, false);
+        if (metaEntry != null) {
+            appendMetadataFacetConstantComplianceSection(sb, metaEntry, constDef, originalElement);
+            return;
+        }
+
+        ConstantDefinition callerConst = PsiTreeUtil.getParentOfType(originalElement, ConstantDefinition.class, false);
+        if (callerConst != null
+                && callerConst != constDef
+                && callerConst.getValue() != null
+                && PsiTreeUtil.isAncestor(callerConst.getValue(), originalElement, false)) {
+            appendDefsRhsConstantUsageComplianceSection(sb, callerConst, constDef, originalElement);
+            return;
+        }
+
+        if (PsiTreeUtil.getParentOfType(originalElement, BodyEntry.class) == null) {
             return;
         }
         var bodyVal = PsiTreeUtil.getParentOfType(originalElement, Value.class, false);
@@ -1427,6 +1452,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 || isGoverningSchemaUngrounded(bodyVal, leafSchema)
                 || isGoverningSchemaDegraded(bodyVal, leafSchema)
                 || (constSchema != null
+                    && !org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)
                     && (isGoverningSchemaUngrounded(bodyVal, constSchema)
                         || isGoverningSchemaDegraded(bodyVal, constSchema)))) {
             boolean ungrounded = (rawLeafIr instanceof StvnSchema.PoisonedSchema p && p.isUngrounded())
@@ -1437,6 +1463,22 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         }
 
         String constLabel = bodyVal.getText().trim();
+        if (org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)) {
+            sb.append("<hr/>");
+            sb.append("<b>Compliance Status:</b> <b style=\"color: #").append(getWarningBadgeColorHex()).append(";\">")
+              .append("Suspended (Invalid Constant)</b><br/>");
+            sb.append("Payload compliance evaluation is suspended because constant <code>")
+              .append(escapeHtmlBody(constLabel))
+              .append("</code> has an invalid constant definition in <code>")
+              .append(StvnVocabulary.KEYWORD_DEFS)
+              .append("</code> <code>[")
+              .append(StvnDiagnosticFormatter.ENCLAVE_PLUGIN)
+              .append(':')
+              .append(StvnDiagnosticCodes.WARN_POISONED_CONSTANT_USAGE)
+              .append("]</code>.");
+            return;
+        }
+
         List<String> compilerErrs = List.of();
         String exactErr = findExactSpanCompilerErrorMessage(bodyVal, slotRootVal);
         if (exactErr != null) {
@@ -1534,6 +1576,78 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         }
     }
 
+    private void appendDefsRhsConstantUsageComplianceSection(
+        StringBuilder sb,
+        ConstantDefinition callerConst,
+        ConstantDefinition constDef,
+        PsiElement originalElement
+    ) {
+        if (org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(callerConst)
+                || StvnTypeResolver.isPoisonedConstantDefinition(constDef)) {
+            return;
+        }
+        Value usageVal = PsiTreeUtil.getParentOfType(originalElement, Value.class, false);
+        Value rootVal = callerConst.getValue();
+        if (usageVal == null || rootVal == null) {
+            return;
+        }
+        SchemaType slotSchema = org.stvnadore.plugin.validation.quickfix.StvnPayloadValueQuickFixProvider
+            .resolveGoverningSchemaForValue(usageVal);
+        if (slotSchema == null) {
+            slotSchema = callerConst.getSchemaType();
+        }
+        if (slotSchema == null) {
+            return;
+        }
+
+        String usageText = usageVal.getText().trim();
+        String errMsg = findExactSpanCompilerErrorMessage(usageVal, rootVal);
+        if (errMsg == null) {
+            errMsg = verifyPurePsiConstantNominalBrandCompatibility(constDef.getSchemaType(), slotSchema, usageText);
+        }
+        if (errMsg == null) {
+            return;
+        }
+        sb.append("<hr/>");
+        sb.append("<b>Compliance Status:</b> <b style=\"color: #")
+          .append(getViolationBadgeColorHex())
+          .append(";\">In Violation</b><br/>")
+          .append(escapeHtmlBody(errMsg));
+        StvnSchema rawIr = resolveRawLeafIrSchemaForCompliance(usageVal, slotSchema);
+        String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(slotSchema, rawIr);
+        if (exemplar != null && !exemplar.isBlank()) {
+            sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+        }
+    }
+
+    private void appendMetadataFacetConstantComplianceSection(
+        StringBuilder sb,
+        MetadataEntry metaEntry,
+        ConstantDefinition constDef,
+        PsiElement originalElement
+    ) {
+        if (org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(metaEntry)
+                || StvnTypeResolver.isPoisonedConstantDefinition(constDef)) {
+            return;
+        }
+        MetadataValue metaVal = PsiTreeUtil.getParentOfType(originalElement, MetadataValue.class, false);
+        PsiElement spanTarget = metaVal != null ? metaVal : originalElement;
+        String usageText = spanTarget.getText().trim();
+        List<String> spanErrors = collectContainedCompilerErrorMessages(spanTarget);
+        String errMsg = spanErrors.isEmpty() ? null : spanErrors.get(0);
+        if (errMsg == null) {
+            errMsg = StvnTypeResolver.verifyPurePsiMetadataBoundLineageCompatibility(metaEntry, constDef, usageText);
+        }
+        if (errMsg == null) {
+            return; // Safeguard 4.22: omit Compliance Status when metadata facet constant is compliant
+        }
+        sb.append("<hr/>");
+        sb.append("<b>Compliance Status:</b> <b style=\"color: #")
+          .append(getViolationBadgeColorHex())
+          .append(";\">In Violation</b><br/>")
+          .append(escapeHtmlBody(errMsg));
+    }
+
     private void appendSuspendedDocumentErrorsFooter(StringBuilder sb) {
         sb.append("<hr/>");
         sb.append("<b>Compliance Status:</b> <b style=\"color: #").append(getWarningBadgeColorHex()).append(";\">")
@@ -1601,18 +1715,20 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return null;
         }
         String constBrandId = resolveNominalBrandFqni(effectiveConstSchema);
-        if (constBrandId != null) {
-            if (doesSlotSchemaAcceptNominalBrand(leafSchema, constBrandId, new HashSet<>())) {
-                return null;
-            }
+        if (!doesSlotSchemaAcceptNominalBrand(leafSchema, constBrandId, new HashSet<>())) {
             String slotBrandId = resolveNominalBrandFqni(leafSchema);
             String tgtName = slotBrandId != null
                 ? slotBrandId
                 : StvnSchemaFormatter.formatCleanSchema(leafSchema);
-            return StvnDiagnosticFormatter.formatCore(
-                "Incompatible nominal type: constant '" + rawTokenText
+            String msg = constBrandId != null
+                ? "Incompatible nominal type: constant '" + rawTokenText
                     + "' of nominal type '" + constBrandId
-                    + "' cannot be assigned to target nominal type '" + tgtName + "'",
+                    + "' cannot be assigned to target nominal type '" + tgtName + "'"
+                : "Incompatible nominal type: unbranded constant '" + rawTokenText
+                    + "' of type '" + StvnSchemaFormatter.formatCleanSchema(effectiveConstSchema)
+                    + "' cannot be assigned to target nominal type '" + tgtName + "'";
+            return StvnDiagnosticFormatter.formatCore(
+                msg,
                 "E027",
                 DiagnosticBag.ERR_INCOMPATIBLE_NOMINAL_TYPE
             );
@@ -1622,11 +1738,11 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
 
     private static boolean doesSlotSchemaAcceptNominalBrand(
         SchemaType candidateSlotSchema,
-        String constBrandId,
+        @Nullable String constBrandId,
         Set<String> visitedBrands
     ) {
         String slotBrandId = resolveNominalBrandFqni(candidateSlotSchema);
-        if (constBrandId.equals(slotBrandId)) {
+        if (java.util.Objects.equals(constBrandId, slotBrandId)) {
             return true;
         }
         if (slotBrandId != null && !visitedBrands.add(slotBrandId)) {

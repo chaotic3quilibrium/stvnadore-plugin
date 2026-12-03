@@ -1,6 +1,6 @@
 <html>
 <body>
-<p>Reports invalid metadata facets, incomplete boolean trait facets, empty blocks, and conflicting facets on type declarations and constant definitions to enforce STVN 2.0.0 language governance (STVN Spec &sect; 3.5, &sect; 3.8, and &sect; 6.1).</p>
+<p>Reports invalid metadata facets, inline constant schema violations, incomplete boolean trait facets, empty blocks, and conflicting facets on type declarations and constant definitions to enforce STVN 2.0.0 language governance (STVN Spec &sect; 3.5, &sect; 3.8.2, and &sect; 6.1).</p>
 
 <p><b>Empty Sections and Metadata Blocks (ERR_EMPTY_META_BLOCK / ERR_EMPTY_DEFS_BLOCK / ERR_EMPTY_METADATA_BLOCK / ERR_EMPTY_DIRECTIVE_BLOCK):</b></p>
 <ul>
@@ -46,7 +46,7 @@
     <li><b>Enum Types (<code>:Enum</code>):</b> <code>#equatable</code>, <code>#comparable</code>, <code>#filterIncl</code>, <code>#filterExcl</code>.</li>
     <li><b>Collections (<code>:Seq</code>, <code>:Set</code>, <code>:Map</code>):</b> <code>#minSize</code>, <code>#maxSize</code>, <code>#equatable</code>, <code>#comparable</code>, plus <code>#invertible</code> on <code>:Map</code>.</li>
     <li><b>Algebraic Product &amp; Sum Composites (<code>:Tuple</code>, <code>:Option</code>, <code>:Either</code>, <code>:Union</code>):</b> <code>#equatable</code>, <code>#comparable</code>.</li>
-    <li><b>Typed Constants (<code>#CONST</code>, STVN Spec &sect; 3.8):</b> Constant declarations permit prefix metadata constraint blocks compatible with the constant's declared schema type (for example, <code>#API_HOST { #regex "^[a-z.]+$" } :String "api.internal.net"</code>), while prohibiting Tier-1 locked root overrides on derived nominal brands (<code>E040</code>).</li>
+    <li><b>VOP Nominal Constant Schema Discipline (<code>E008</code> / <code>ERR_INLINE_CONST_SCHEMA_PROHIBITED</code>, STVN Spec &sect; 3.8.2 &amp; &sect; 6.1 Rule 6):</b> Every <code>#CONST</code> declaration must reference an in-scope nominal <code>:Type</code> or an unadorned bootstrap scalar primitive (<code>:Boolean</code>, <code>:Int</code>, <code>:Float</code>, or <code>:String</code>). Inline metadata blocks (<code>#MAX { #unsigned } :Int 1</code>), inline composite constructors (<code>#PAIR :Tuple(:Int :Int) (1 2)</code>), inline <code>:Enum[...]</code> definitions, and unadorned <code>:TimeEpoch</code> or <code>:DateTime</code> schemas on <code>#CONST</code> declarations report <code>E008 / ERR_INLINE_CONST_SCHEMA_PROHIBITED</code> and offer <code>Use existing nominal type ':Type'</code> and <code>Extract nominal type ':Type' in ':defs'</code> quick-fixes.</li>
     <li><b>Directives:</b> <code>#strip</code> is valid strictly in <code>:use</code> options blocks and prohibited on type or constant declarations.</li>
 </ul>
 

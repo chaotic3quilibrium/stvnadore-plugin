@@ -90,7 +90,8 @@ public final class StvnFloatPrecisionLossInspection extends LocalInspectionTool 
             @Override
             public void visitFloatLiteral(@NotNull FloatLiteral literal) {
                 super.visitFloatLiteral(literal);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(literal)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(literal)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(literal)) {
                     return;
                 }
 

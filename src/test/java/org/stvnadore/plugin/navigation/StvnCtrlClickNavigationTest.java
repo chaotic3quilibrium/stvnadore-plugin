@@ -119,19 +119,20 @@ public final class StvnCtrlClickNavigationTest extends BasePlatformTestCase {
                 :package :com/acme/network {
                   :use [ :org/shared/limits { #strip } ]
                   #MIN_PORT :Int 1024
-                  #DEFAULT_PORT { #minIncl #MIN_PORT #maxExcl #SHARED_MAX } :Int 8080
+                  :BoundedPort { #minIncl #MIN_PORT #maxExcl #SHARED_MAX } :Int
+                  #DEFAULT_PORT :BoundedPort 8080
                 }
                 :package :com/acme/gateway {
                   :use [ :com/acme/network { #DEFAULT_PORT #GATEWAY_PORT } ]
-                  #ALIAS_PORT :Int #GATEWAY_PORT
+                  #ALIAS_PORT :com/acme/network/BoundedPort #GATEWAY_PORT
                 }
                 :package :com/acme/stripped {
                   :use [ :com/acme/network { #strip } ]
-                  #STRIPPED_REF :Int #DEFAULT_PORT
+                  #STRIPPED_REF :BoundedPort #DEFAULT_PORT
                 }
                 :ShaId { #regex #SHA256_LOWER_CASE_REGEX } :String
               }
-              :type :Int
+              :type :com/acme/network/BoundedPort
               :body #com/acme/gateway/ALIAS_PORT
             }
             """;
@@ -139,7 +140,7 @@ public final class StvnCtrlClickNavigationTest extends BasePlatformTestCase {
         var text = file.getText();
 
         // 1. Package-local facet argument #MIN_PORT inside :com/acme/network
-        var minPortRefOffset = text.indexOf("#MIN_PORT", text.indexOf("#DEFAULT_PORT"));
+        var minPortRefOffset = text.indexOf("#MIN_PORT", text.indexOf(":BoundedPort"));
         var minPortTargets = gotoHandler.getGotoDeclarationTargets(
             file.findElementAt(minPortRefOffset + 1), minPortRefOffset + 1, myFixture.getEditor());
         assertNotNull(minPortTargets);
@@ -161,9 +162,9 @@ public final class StvnCtrlClickNavigationTest extends BasePlatformTestCase {
             file.findElementAt(useRemoteOffset + 1), useRemoteOffset + 1, myFixture.getEditor());
         assertNotNull("UseMapAlias LHS #DEFAULT_PORT must resolve to :com/acme/network/#DEFAULT_PORT", useRemoteTargets);
         assertEquals(1, useRemoteTargets.length);
-        assertEquals(text.indexOf("#DEFAULT_PORT {"), useRemoteTargets[0].getTextOffset());
+        assertEquals(text.indexOf("#DEFAULT_PORT :BoundedPort"), useRemoteTargets[0].getTextOffset());
 
-        // 4. UseMapAlias usage (#GATEWAY_PORT in #ALIAS_PORT :Int #GATEWAY_PORT) executes Two-Hop navigation:
+        // 4. UseMapAlias usage (#GATEWAY_PORT in #ALIAS_PORT :com/acme/network/BoundedPort #GATEWAY_PORT) executes Two-Hop navigation:
         // Hop 1 -> local UseMapAlias RHS #GATEWAY_PORT; Hop 2 -> upstream ConstantDefinition #DEFAULT_PORT
         var useAliasRhsOffset = text.indexOf("#GATEWAY_PORT", useBlockStart);
         var gatewayPortUsageOffset = text.indexOf("#GATEWAY_PORT", text.indexOf("#ALIAS_PORT"));
@@ -177,7 +178,7 @@ public final class StvnCtrlClickNavigationTest extends BasePlatformTestCase {
             file.findElementAt(useAliasRhsOffset + 1), useAliasRhsOffset + 1, myFixture.getEditor());
         assertNotNull(gatewayPortHop2Targets);
         assertEquals(1, gatewayPortHop2Targets.length);
-        assertEquals(text.indexOf("#DEFAULT_PORT {"), gatewayPortHop2Targets[0].getTextOffset());
+        assertEquals(text.indexOf("#DEFAULT_PORT :BoundedPort"), gatewayPortHop2Targets[0].getTextOffset());
 
         // 5. Package-local :use { #strip } reference (#DEFAULT_PORT in :com/acme/stripped)
         var strippedRefOffset = text.indexOf("#DEFAULT_PORT", text.indexOf("#STRIPPED_REF"));
@@ -185,7 +186,7 @@ public final class StvnCtrlClickNavigationTest extends BasePlatformTestCase {
             file.findElementAt(strippedRefOffset + 1), strippedRefOffset + 1, myFixture.getEditor());
         assertNotNull(strippedTargets);
         assertEquals(1, strippedTargets.length);
-        assertEquals(text.indexOf("#DEFAULT_PORT {"), strippedTargets[0].getTextOffset());
+        assertEquals(text.indexOf("#DEFAULT_PORT :BoundedPort"), strippedTargets[0].getTextOffset());
 
         // 6. Standard Library Prelude constant #SHA256_LOWER_CASE_REGEX
         var preludeConstOffset = text.indexOf("#SHA256_LOWER_CASE_REGEX");

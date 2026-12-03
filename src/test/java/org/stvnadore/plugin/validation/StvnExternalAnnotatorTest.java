@@ -2421,7 +2421,7 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
     }
 
     public void testSharedTypesForwardReferencedConstRendersTwoE040ErrorsAndQuickFixes() {
-        myFixture.enableInspections(new StvnRedundantFacetOverrideInspection());
+        myFixture.enableInspections(new StvnRedundantFacetOverrideInspection(), new StvnMetadataFacetInspection());
         var code = """
             {
               :meta {
@@ -2431,6 +2431,7 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
               }
               :defs {
                 :package :com/acme/gauntlet/common {
+                  :SubPort { #unsigned #size 16 #minIncl 2 } :ServicePort
                   #DEFAULT_PORT { #unsigned #size 16 #minIncl 1 } :ServicePort 8080
                   :ServicePort { #unsigned #size 16 #minIncl 1 } :Int
                 }
@@ -2443,33 +2444,43 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
             .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
             .toList();
 
-        assertEquals("Expected exactly 2 E040 errors on #DEFAULT_PORT (#unsigned and #size 16): " + errors, 2, errors.size());
+        assertEquals("Expected 2 E040 errors on :SubPort and 1 Law 2 E008 error on #DEFAULT_PORT: " + errors, 3, errors.size());
 
         var docText = psiFile.getText();
-        var defaultPortIdx = docText.indexOf("#DEFAULT_PORT");
-        var unsignedStart = docText.indexOf("#unsigned", defaultPortIdx);
+        var subPortIdx = docText.indexOf(":SubPort");
+        var unsignedStart = docText.indexOf("#unsigned", subPortIdx);
         var unsignedEnd = unsignedStart + "#unsigned".length();
-        var sizeStart = docText.indexOf("#size 16", defaultPortIdx);
+        var sizeStart = docText.indexOf("#size 16", subPortIdx);
         var sizeEnd = sizeStart + "#size 16".length();
 
-        assertTrue("Expected E040 error pinned to #unsigned",
+        assertTrue("Expected E040 error pinned to #unsigned on :SubPort",
             errors.stream().anyMatch(e -> e.getStartOffset() == unsignedStart && e.getEndOffset() == unsignedEnd
                 && e.getDescription() != null && e.getDescription().contains("NON_OVERRIDABLE_FACET")));
-        assertTrue("Expected E040 error pinned to #size 16",
+        assertTrue("Expected E040 error pinned to #size 16 on :SubPort",
             errors.stream().anyMatch(e -> e.getStartOffset() == sizeStart && e.getEndOffset() == sizeEnd
                 && e.getDescription() != null && e.getDescription().contains("NON_OVERRIDABLE_FACET")));
+        assertTrue("Expected Law 2 E008 error on #DEFAULT_PORT",
+            errors.stream().anyMatch(e -> e.getDescription() != null
+                && e.getDescription().contains("ERR_INLINE_CONST_SCHEMA_PROHIBITED")));
 
-        // Invoke RemoveRedundantFacetQuickFix on #unsigned and #size 16 sequentially
+        // Invoke RemoveRedundantFacetQuickFix on :SubPort #unsigned and #size 16, plus Use existing nominal type on #DEFAULT_PORT
         myFixture.getEditor().getCaretModel().moveToOffset(unsignedStart + 2);
         var fixUnsigned = myFixture.findSingleIntention("Remove non-overridable facet '#unsigned'");
         myFixture.launchAction(fixUnsigned);
 
         var updatedText = myFixture.getEditor().getDocument().getText();
-        var newSizeStart = updatedText.indexOf("#size 16", updatedText.indexOf("#DEFAULT_PORT"));
+        var newSizeStart = updatedText.indexOf("#size 16", updatedText.indexOf(":SubPort"));
         myFixture.getEditor().getCaretModel().moveToOffset(newSizeStart + 2);
         myFixture.doHighlighting();
         var fixSize = myFixture.findSingleIntention("Remove non-overridable facet '#size 16'");
         myFixture.launchAction(fixSize);
+
+        var afterSubPortText = myFixture.getEditor().getDocument().getText();
+        var defaultPortMetaStart = afterSubPortText.indexOf("{ #unsigned", afterSubPortText.indexOf("#DEFAULT_PORT"));
+        myFixture.getEditor().getCaretModel().moveToOffset(defaultPortMetaStart + 2);
+        myFixture.doHighlighting();
+        var useNominal = myFixture.findSingleIntention("Use existing nominal type ':ServicePort'");
+        myFixture.launchAction(useNominal);
 
         myFixture.checkResult("""
             {
@@ -2480,7 +2491,8 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
               }
               :defs {
                 :package :com/acme/gauntlet/common {
-                  #DEFAULT_PORT { #minIncl 1 } :ServicePort 8080
+                  :SubPort { #minIncl 2 } :ServicePort
+                  #DEFAULT_PORT :ServicePort 8080
                   :ServicePort { #unsigned #size 16 #minIncl 1 } :Int
                 }
               }

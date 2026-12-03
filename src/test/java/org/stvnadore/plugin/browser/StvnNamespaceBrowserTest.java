@@ -131,7 +131,7 @@ public final class StvnNamespaceBrowserTest extends BasePlatformTestCase {
         assertNotNull(manifoldReport);
         assertEquals("fmt_probe_02_constants_meta_use_and_maps.core_test.stvn", manifoldReport.source());
         assertEquals("\u2014", manifoldReport.upstreamTarget());
-        assertEquals(":Tuple(:ValveMode :LoopTempC :Int :Boolean :ZoneFlowMap)", manifoldReport.resolvedType());
+        assertEquals(":Tuple(:ValveMode :LoopTempC :SafePressureKpa :Boolean :ZoneFlowMap)", manifoldReport.resolvedType());
         assertEquals(2, manifoldReport.useDepth());
 
         var valveMode = findEntryByName(defsEntries, ":ValveMode");

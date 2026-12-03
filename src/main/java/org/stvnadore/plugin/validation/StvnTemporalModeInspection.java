@@ -76,15 +76,7 @@ public final class StvnTemporalModeInspection extends LocalInspectionTool {
             @Override
             public void visitConstantDefinition(@NotNull ConstantDefinition constDef) {
                 super.visitConstantDefinition(constDef);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)) {
-                    return;
-                }
-                var schemaType = constDef.getSchemaType();
-                if (schemaType == null) {
-                    return;
-                }
-                var metaMap = constDef.getMetadataMap() != null ? constDef.getMetadataMap() : schemaType.getMetadataMap();
-                validateTemporalSchema(schemaType, metaMap, holder, isOnTheFly);
+                // Law 2 prohibits inline temporal constructors/facets on #CONST (governed by StvnMetadataFacetInspection E008).
             }
 
             @Override
@@ -96,7 +88,8 @@ public final class StvnTemporalModeInspection extends LocalInspectionTool {
             @Override
             public void visitSchemaType(@NotNull SchemaType schemaType) {
                 super.visitSchemaType(schemaType);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(schemaType)) {
                     return;
                 }
                 if (schemaType.getParent() instanceof TypeDefinition

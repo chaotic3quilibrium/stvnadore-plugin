@@ -50,6 +50,7 @@ import org.stvnadore.plugin.validation.quickfix.OpenIncludedFileQuickFix;
 import org.stvnadore.plugin.validation.quickfix.RemoveIllegalStructuralSectionQuickFix;
 import org.stvnadore.plugin.validation.quickfix.RenameFileExtensionToKindQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnChangeReservedDomainQuickFix;
+import org.stvnadore.plugin.validation.quickfix.StvnConstantLaw2QuickFixSupport;
 import org.stvnadore.plugin.validation.quickfix.StvnDateTimeBoundQuickFixProvider;
 import org.stvnadore.plugin.validation.quickfix.StvnDeclareConstantQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnFileRenameExecutor;
@@ -64,6 +65,7 @@ import org.stvnadore.plugin.validation.quickfix.StvnTraitViolationQuickFixProvid
 import org.stvnadore.plugin.validation.quickfix.StvnUnresolvedTypeQuickFixProvider;
 import org.stvnadore.plugin.validation.quickfix.StvnUnresolvedUsePackageQuickFixProvider;
 import org.stvnadore.psi.BodyEntry;
+import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.IncludeElement;
 import org.stvnadore.psi.IncludeStmt;
 import org.stvnadore.psi.ListLiteral;
@@ -1264,6 +1266,24 @@ public final class StvnExternalAnnotator
 
                 TextRange deferredMetadataKeywordRange = null;
                 List<IntentionAction> deferredMetadataKeywordFixes = new ArrayList<>(4);
+
+                // Pass A VOP Law 2 inline #CONST schema quick-fixes (E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED)
+                if (StvnVocabulary.ERR_INLINE_CONST_SCHEMA_PROHIBITED.equals(diagnosticId)
+                        || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(
+                            diagnosticId,
+                            StvnDiagnosticCodes.ERR_INLINE_CONST_SCHEMA_PROHIBITED
+                        )
+                        || rawMessage.startsWith("Inline constant schema prohibited (")) {
+                    var law2Leaf = file.findElementAt(range.getStartOffset());
+                    var law2Const = law2Leaf != null
+                        ? PsiTreeUtil.getParentOfType(law2Leaf, ConstantDefinition.class, false)
+                        : null;
+                    if (law2Const != null) {
+                        for (IntentionAction law2Fix : StvnConstantLaw2QuickFixSupport.createLaw2IntentionFixes(law2Const)) {
+                            annotationBuilder = annotationBuilder.withFix(law2Fix);
+                        }
+                    }
+                }
 
                 // Pass A :String '#size <N>' cardinality quick-fixes (ERR_STRING_CARDINALITY_PROHIBITED)
                 if (DiagnosticBag.ERR_STRING_CARDINALITY_PROHIBITED.equals(diagnosticId)

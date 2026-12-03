@@ -276,18 +276,7 @@ public abstract class AbstractStvnCapacityInspection extends LocalInspectionTool
             @Override
             public void visitConstantDefinition(@NotNull ConstantDefinition constantDefinition) {
                 super.visitConstantDefinition(constantDefinition);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constantDefinition)) {
-                    return;
-                }
-                if (PsiTreeUtil.getParentOfType(constantDefinition, DefsEntry.class) == null) {
-                    return;
-                }
-                var schemaType = constantDefinition.getSchemaType();
-                if (schemaType == null) {
-                    return;
-                }
-                inspectInlineCompositeSlot(holder, schemaType, true);
-                inspectCompositeChildSchemas(holder, schemaType, true);
+                // Law 2 prohibits inline schemas on #CONST (governed by StvnMetadataFacetInspection E008).
             }
 
             @Override
@@ -584,8 +573,11 @@ public abstract class AbstractStvnCapacityInspection extends LocalInspectionTool
         if (PsiTreeUtil.getParentOfType(valueNode, MetadataEntry.class, false) != null) {
             return false;
         }
-        return PsiTreeUtil.getParentOfType(valueNode, BodyEntry.class, false) != null
-            || PsiTreeUtil.getParentOfType(valueNode, ConstantDefinition.class, false) != null;
+        ConstantDefinition enclosingConst = PsiTreeUtil.getParentOfType(valueNode, ConstantDefinition.class, false);
+        if (enclosingConst != null) {
+            return StvnConstantSchemaDisciplineUtil.isLaw2PermittedConstantSchema(enclosingConst.getSchemaType());
+        }
+        return PsiTreeUtil.getParentOfType(valueNode, BodyEntry.class, false) != null;
     }
 
     private static @Nullable SchemaType resolveLeafGoverningSchemaForLiteral(

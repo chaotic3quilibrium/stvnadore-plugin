@@ -94,6 +94,9 @@ public final class StvnTypeResolver {
         "E040",
         DiagnosticBag.ERR_INVALID_METADATA_FACET,
         DiagnosticBag.ERR_INCOMPLETE_TRAIT_FACET,
+        StvnVocabulary.ERR_INLINE_CONST_SCHEMA_PROHIBITED,
+        DiagnosticBag.ERR_INCOMPATIBLE_NOMINAL_TYPE,
+        "E027",
         "E036",
         DiagnosticBag.ERR_DUPLICATE_METADATA_FACET,
         DiagnosticBag.ERR_FILTER_DUPLICATE_VARIANT,
@@ -2030,11 +2033,10 @@ public final class StvnTypeResolver {
             var constDef = resolveContextAwareConstantDefinition(valKw);
             if (constDef != null && constDef.getSchemaType() != null) {
                 String constBrand = resolveCanonicalBrandFqni(constDef.getSchemaType());
-                if (constBrand != null) {
-                    for (int i = 0; i < branches.size(); i++) {
-                        if (doesSlotSchemaAcceptNominalBrand(branches.get(i), constBrand, new HashSet<>())) {
-                            return i;
-                        }
+                for (int i = 0; i < branches.size(); i++) {
+                    if (doesSlotSchemaAcceptSymmetricBrand(branches.get(i), constBrand, new HashSet<>())
+                            && isPoisonedSchemaStructurallyAssignable(constDef.getSchemaType(), branches.get(i))) {
+                        return i;
                     }
                 }
             }
@@ -2680,11 +2682,11 @@ public final class StvnTypeResolver {
             String constName = valKwForConst.getText().trim();
             var constDef = resolveContextAwareConstantDefinition(valKwForConst);
             if (constDef != null) {
+                if (isPoisonedConstantDefinition(constDef) || !visitedConstants.add(constName)) {
+                    return isPoisonedSchemaStructurallyAssignableToSlot(constDef.getSchemaType(), schema, new HashSet<>());
+                }
                 if (hasConstantNominalBrandMismatch(constDef, schema)) {
                     return false;
-                }
-                if (isPoisonedConstantDefinition(constDef) || !visitedConstants.add(constName)) {
-                    return isSchemaStructurallyAssignableToSlot(constDef.getSchemaType(), schema);
                 }
                 if (constDef.getValue() != null) {
                     return matchesSchemaPattern(constDef.getValue(), schema, visitedSchemas, visitedConstants);
@@ -3069,6 +3071,9 @@ public final class StvnTypeResolver {
         if (hasConstantReferenceCyclePsi(constDef, new HashSet<>())) {
             return PoisonedConstantStatus.CIRCULAR;
         }
+        if (org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)) {
+            return PoisonedConstantStatus.INVALID_DEFINITION;
+        }
         if (constDef.getValue() == null || PsiTreeUtil.hasErrorElements(constDef)) {
             return PoisonedConstantStatus.INVALID_DEFINITION;
         }
@@ -3085,8 +3090,18 @@ public final class StvnTypeResolver {
             : null;
         String constName = constKw.getText().trim();
         var snapshot = StvnCompiledDocumentCache.getSnapshot(declFile);
-        if (snapshot.catalog().findConstant(pkgPath, constName).isPresent()
-                || snapshot.catalog().findConstant(constName).isPresent()) {
+        var optConst = snapshot.catalog().findConstant(pkgPath, constName)
+            .or(() -> snapshot.catalog().findConstant(constName));
+        if (optConst.isPresent()) {
+            var loweredConst = optConst.get();
+            if (loweredConst.schema() instanceof StvnSchema.PoisonedSchema ps) {
+                return DiagnosticBag.ERR_CIRCULAR_TYPE.equals(ps.primaryDiagnosticCode())
+                    ? PoisonedConstantStatus.CIRCULAR
+                    : PoisonedConstantStatus.INVALID_DEFINITION;
+            }
+            if (loweredConst.value() instanceof StvnValue.StvnErrorValue) {
+                return PoisonedConstantStatus.INVALID_DEFINITION;
+            }
             return null;
         }
         if (snapshot.document().isPresent()
@@ -3098,6 +3113,17 @@ public final class StvnTypeResolver {
             return PoisonedConstantStatus.INVALID_DEFINITION;
         }
         return null;
+    }
+
+    /**
+     * Evaluates via pure PSI whether {@code constDef} participates in a direct or facet-mediated
+     * {@code #CONST} reference cycle.
+     *
+     * @param constDef target constant definition
+     * @return {@code true} when a constant reference cycle is reachable from {@code constDef}
+     */
+    public static boolean hasConstantReferenceCyclePsi(ConstantDefinition constDef) {
+        return hasConstantReferenceCyclePsi(constDef, new HashSet<>());
     }
 
     private static boolean hasConstantReferenceCyclePsi(
@@ -3114,8 +3140,10 @@ public final class StvnTypeResolver {
         if (current.getMetadataMap() != null) {
             candidateRefs.addAll(PsiTreeUtil.findChildrenOfType(current.getMetadataMap(), ValueKeyword.class));
         }
-        if (current.getSchemaType() != null && current.getSchemaType().getMetadataMap() != null) {
-            candidateRefs.addAll(PsiTreeUtil.findChildrenOfType(current.getSchemaType().getMetadataMap(), ValueKeyword.class));
+        if (current.getSchemaType() != null) {
+            for (MetadataMap nestedMap : PsiTreeUtil.findChildrenOfType(current.getSchemaType(), MetadataMap.class)) {
+                candidateRefs.addAll(PsiTreeUtil.findChildrenOfType(nestedMap, ValueKeyword.class));
+            }
         }
         for (ValueKeyword refKw : candidateRefs) {
             String refText = refKw.getText().trim();
@@ -3177,6 +3205,38 @@ public final class StvnTypeResolver {
      * @param slotSchema  governing {@link SchemaType} of the target payload slot
      * @return {@code true} if structurally and nominally compatible; {@code false} otherwise
      */
+    /**
+     * Evaluates structural assignability for a poisoned or circular constant's declared {@link SchemaType}
+     * against {@code slotSchema} so degraded {@code ⚠ <SlotType>} inlay recovery remains active on
+     * Law-2-violating inline {@code #CONST} schemas while rejecting conflicting nominal brands.
+     *
+     * @param constSchema declared {@link SchemaType} on the poisoned {@link ConstantDefinition}
+     * @param slotSchema  governing {@link SchemaType} of the target payload slot
+     * @return {@code true} if structurally compatible for degraded recovery
+     */
+    public static boolean isPoisonedSchemaStructurallyAssignable(
+        @Nullable SchemaType constSchema,
+        @Nullable SchemaType slotSchema
+    ) {
+        return isPoisonedSchemaStructurallyAssignableToSlot(constSchema, slotSchema, new HashSet<>());
+    }
+
+    private static boolean isPoisonedSchemaStructurallyAssignableToSlot(
+        @Nullable SchemaType constSchema,
+        @Nullable SchemaType slotSchema,
+        Set<String> visitedPairs
+    ) {
+        if (constSchema == null || slotSchema == null) {
+            return false;
+        }
+        String constBrand = resolveCanonicalBrandFqni(constSchema);
+        if (!org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constSchema)
+                && !doesSlotSchemaAcceptSymmetricBrand(slotSchema, constBrand, new HashSet<>())) {
+            return false;
+        }
+        return isSchemaStructurallyAssignableInternal(constSchema, slotSchema, false, visitedPairs);
+    }
+
     public static boolean isSchemaStructurallyAssignableToSlot(
         @Nullable SchemaType constSchema,
         @Nullable SchemaType slotSchema
@@ -3189,14 +3249,23 @@ public final class StvnTypeResolver {
         @Nullable SchemaType slotSchema,
         Set<String> visitedPairs
     ) {
+        return isSchemaStructurallyAssignableInternal(constSchema, slotSchema, true, visitedPairs);
+    }
+
+    private static boolean isSchemaStructurallyAssignableInternal(
+        @Nullable SchemaType constSchema,
+        @Nullable SchemaType slotSchema,
+        boolean enforceSymmetricBrand,
+        Set<String> visitedPairs
+    ) {
         if (constSchema == null || slotSchema == null) {
             return false;
         }
-        String pairKey = constSchema.getTextOffset() + "=>" + slotSchema.getTextOffset();
+        String pairKey = constSchema.getTextOffset() + "=>" + slotSchema.getTextOffset() + "|" + enforceSymmetricBrand;
         if (!visitedPairs.add(pairKey)) {
             return false;
         }
-        if (hasSchemaNominalBrandMismatch(constSchema, slotSchema, new HashSet<>())) {
+        if (enforceSymmetricBrand && hasSchemaNominalBrandMismatch(constSchema, slotSchema, new HashSet<>())) {
             return false;
         }
         SchemaType effSlot = unwrapNominalSchemaChain(slotSchema);
@@ -3222,15 +3291,15 @@ public final class StvnTypeResolver {
                         && constSumText.startsWith(StvnVocabulary.TYPE_OPTION)
                         && !slotBranches.isEmpty()
                         && !constBranches.isEmpty()
-                        && isSchemaStructurallyAssignableToSlot(constBranches.get(0), slotBranches.get(0), new HashSet<>(visitedPairs))) {
+                        && isSchemaStructurallyAssignableInternal(constBranches.get(0), slotBranches.get(0), enforceSymmetricBrand, new HashSet<>(visitedPairs))) {
                     return true;
                 }
                 if (slotSumText.startsWith(StvnVocabulary.TYPE_EITHER)
                         && constSumText.startsWith(StvnVocabulary.TYPE_EITHER)
                         && slotBranches.size() >= 2
                         && constBranches.size() >= 2
-                        && isSchemaStructurallyAssignableToSlot(constBranches.get(0), slotBranches.get(0), new HashSet<>(visitedPairs))
-                        && isSchemaStructurallyAssignableToSlot(constBranches.get(1), slotBranches.get(1), new HashSet<>(visitedPairs))) {
+                        && isSchemaStructurallyAssignableInternal(constBranches.get(0), slotBranches.get(0), enforceSymmetricBrand, new HashSet<>(visitedPairs))
+                        && isSchemaStructurallyAssignableInternal(constBranches.get(1), slotBranches.get(1), enforceSymmetricBrand, new HashSet<>(visitedPairs))) {
                     return true;
                 }
                 if (slotSumText.startsWith(StvnVocabulary.TYPE_UNION)
@@ -3239,7 +3308,7 @@ public final class StvnTypeResolver {
                         && slotBranches.size() == constBranches.size()) {
                     boolean allBranchesMatch = true;
                     for (int i = 0; i < slotBranches.size(); i++) {
-                        if (!isSchemaStructurallyAssignableToSlot(constBranches.get(i), slotBranches.get(i), new HashSet<>(visitedPairs))) {
+                        if (!isSchemaStructurallyAssignableInternal(constBranches.get(i), slotBranches.get(i), enforceSymmetricBrand, new HashSet<>(visitedPairs))) {
                             allBranchesMatch = false;
                             break;
                         }
@@ -3251,18 +3320,42 @@ public final class StvnTypeResolver {
             }
             if (slotSumText.startsWith(StvnVocabulary.TYPE_OPTION)) {
                 return !slotBranches.isEmpty()
-                    && isSchemaStructurallyAssignableToSlot(constSchema, slotBranches.get(0), new HashSet<>(visitedPairs));
+                    && isSchemaStructurallyAssignableInternal(constSchema, slotBranches.get(0), enforceSymmetricBrand, new HashSet<>(visitedPairs));
             }
             if (slotSumText.startsWith(StvnVocabulary.TYPE_EITHER)) {
-                return slotBranches.size() >= 2
-                    && isSchemaStructurallyAssignableToSlot(constSchema, slotBranches.get(1), new HashSet<>(visitedPairs));
+                if (slotBranches.size() < 2) {
+                    return false;
+                }
+                if (!isSchemaStructurallyAssignableInternal(constSchema, slotBranches.get(1), enforceSymmetricBrand, new HashSet<>(visitedPairs))) {
+                    return false;
+                }
+                if (resolveCanonicalBrandFqni(constSchema) != null) {
+                    return !isSchemaStructurallyAssignableInternal(constSchema, slotBranches.get(0), enforceSymmetricBrand, new HashSet<>(visitedPairs));
+                }
+                return org.stvnadore.plugin.completion.StvnSumInferenceHelper.areDisjoint(slotBranches.get(0), slotBranches.get(1));
             }
             if (slotSumText.startsWith(StvnVocabulary.TYPE_UNION)) {
-                for (SchemaType branch : slotBranches) {
-                    if (isSchemaStructurallyAssignableToSlot(constSchema, branch, new HashSet<>(visitedPairs))) {
-                        return true;
+                int matchedIdx = -1;
+                for (int i = 0; i < slotBranches.size(); i++) {
+                    if (isSchemaStructurallyAssignableInternal(constSchema, slotBranches.get(i), enforceSymmetricBrand, new HashSet<>(visitedPairs))) {
+                        if (matchedIdx != -1) {
+                            return false;
+                        }
+                        matchedIdx = i;
                     }
                 }
+                if (matchedIdx == -1) {
+                    return false;
+                }
+                if (resolveCanonicalBrandFqni(constSchema) == null) {
+                    for (int j = 0; j < slotBranches.size(); j++) {
+                        if (j != matchedIdx
+                                && !org.stvnadore.plugin.completion.StvnSumInferenceHelper.areDisjoint(slotBranches.get(matchedIdx), slotBranches.get(j))) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
             }
             return false;
         }
@@ -3296,7 +3389,7 @@ public final class StvnTypeResolver {
                 return false;
             }
             for (int i = 0; i < slotElems.size(); i++) {
-                if (!isSchemaStructurallyAssignableToSlot(constElems.get(i), slotElems.get(i), new HashSet<>(visitedPairs))) {
+                if (!isSchemaStructurallyAssignableInternal(constElems.get(i), slotElems.get(i), enforceSymmetricBrand, new HashSet<>(visitedPairs))) {
                     return false;
                 }
             }
@@ -3319,7 +3412,7 @@ public final class StvnTypeResolver {
                 return false;
             }
             for (int i = 0; i < slotArgs.size(); i++) {
-                if (!isSchemaStructurallyAssignableToSlot(constArgs.get(i), slotArgs.get(i), new HashSet<>(visitedPairs))) {
+                if (!isSchemaStructurallyAssignableInternal(constArgs.get(i), slotArgs.get(i), enforceSymmetricBrand, new HashSet<>(visitedPairs))) {
                     return false;
                 }
             }
@@ -3403,19 +3496,19 @@ public final class StvnTypeResolver {
             return false;
         }
         String constBrand = resolveCanonicalBrandFqni(srcSchema);
-        if (constBrand != null) {
-            return !doesSlotSchemaAcceptNominalBrand(tgtSchema, constBrand, new HashSet<>());
+        if (!doesSlotSchemaAcceptSymmetricBrand(tgtSchema, constBrand, new HashSet<>())) {
+            return true;
         }
         return hasCompositeChildBrandMismatch(srcSchema, tgtSchema, visitedPairs);
     }
 
-    private static boolean doesSlotSchemaAcceptNominalBrand(
+    private static boolean doesSlotSchemaAcceptSymmetricBrand(
         SchemaType candidateSlotSchema,
-        String constBrandId,
+        @Nullable String constBrandId,
         Set<String> visitedBrands
     ) {
         String slotBrandId = resolveCanonicalBrandFqni(candidateSlotSchema);
-        if (constBrandId.equals(slotBrandId)) {
+        if (java.util.Objects.equals(constBrandId, slotBrandId)) {
             return true;
         }
         if (slotBrandId != null && !visitedBrands.add(slotBrandId)) {
@@ -3429,21 +3522,105 @@ public final class StvnTypeResolver {
             String sumText = sum.getText().trim();
             if (sumText.startsWith(StvnVocabulary.TYPE_OPTION)) {
                 return !branches.isEmpty()
-                    && doesSlotSchemaAcceptNominalBrand(branches.get(0), constBrandId, new HashSet<>(visitedBrands));
+                    && doesSlotSchemaAcceptSymmetricBrand(branches.get(0), constBrandId, new HashSet<>(visitedBrands));
             }
             if (sumText.startsWith(StvnVocabulary.TYPE_EITHER)) {
                 return branches.size() >= 2
-                    && doesSlotSchemaAcceptNominalBrand(branches.get(1), constBrandId, new HashSet<>(visitedBrands));
+                    && doesSlotSchemaAcceptSymmetricBrand(branches.get(1), constBrandId, new HashSet<>(visitedBrands));
             }
             if (sumText.startsWith(StvnVocabulary.TYPE_UNION)) {
                 for (var b : branches) {
-                    if (doesSlotSchemaAcceptNominalBrand(b, constBrandId, new HashSet<>(visitedBrands))) {
+                    if (doesSlotSchemaAcceptSymmetricBrand(b, constBrandId, new HashSet<>(visitedBrands))) {
                         return true;
                     }
                 }
             }
         }
         return false;
+    }
+
+    /**
+     * Evaluates pure-PSI VOP Metadata Facet Bootstrap &amp; Derived Nominal Lineage compatibility
+     * (§ 3.8.2 / § 9.1) for a {@code #CONST} argument inside {@code metaEntry}.
+     *
+     * @param metaEntry     enclosing {@link MetadataEntry}
+     * @param constDef      referenced {@link ConstantDefinition}
+     * @param rawConstToken authored constant reference text (for example, {@code "#PORT"})
+     * @return formatted {@code [stvn-core:E027-ERR_INCOMPATIBLE_NOMINAL_TYPE]} error message if violated, or {@code null}
+     */
+    public static @Nullable String verifyPurePsiMetadataBoundLineageCompatibility(
+        MetadataEntry metaEntry,
+        ConstantDefinition constDef,
+        String rawConstToken
+    ) {
+        SchemaType constSchema = constDef.getSchemaType();
+        if (constSchema == null) {
+            return null;
+        }
+        String constBrand = resolveCanonicalBrandFqni(constSchema);
+        if (constBrand == null) {
+            return null; // Unadorned bootstrap scalar constants are universally permitted
+        }
+
+        MetadataMap metaMap = PsiTreeUtil.getParentOfType(metaEntry, MetadataMap.class, false);
+        if (metaMap == null) {
+            return null;
+        }
+        SchemaType enclosingSchema = metaMap.getParent() instanceof SchemaType st
+            ? st
+            : (metaMap.getParent() instanceof TypeDefinition td ? td.getSchemaType() : null);
+        if (enclosingSchema == null || enclosingSchema.getTypeKeyword() == null) {
+            return null; // Root constructor declarations accept any constant of matching primitive domain
+        }
+
+        String parentRawName = enclosingSchema.getTypeKeyword().getText().trim();
+        if (StvnVocabulary.isBaseScalarType(parentRawName)
+                || StvnVocabulary.COMPOSITE_CONSTRUCTOR_TYPES.contains(parentRawName)) {
+            return null;
+        }
+
+        Set<String> ancestorBrands = collectNominalAncestorLineageBrands(enclosingSchema);
+        if (ancestorBrands.contains(constBrand)) {
+            return null;
+        }
+
+        TypeDefinition ownerTypeDef = PsiTreeUtil.getParentOfType(metaMap, TypeDefinition.class, false);
+        String ownerLabel = (ownerTypeDef != null && ownerTypeDef.getTypeKeyword() != null)
+            ? ownerTypeDef.getTypeKeyword().getText().trim()
+            : StvnVocabulary.KEYWORD_TYPE;
+        String facetKw = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.extractFacetKeyword(metaEntry);
+        String rawMsg = "Incompatible nominal type (" + ownerLabel + "): constant '" + rawConstToken
+            + "' of nominal type '" + constBrand + "' is not in the nominal lineage of ancestor '"
+            + parentRawName + "' for facet '" + facetKw + "'";
+        return org.stvnadore.plugin.validation.StvnDiagnosticFormatter.formatCore(
+            rawMsg,
+            "E027",
+            DiagnosticBag.ERR_INCOMPATIBLE_NOMINAL_TYPE
+        );
+    }
+
+    private static Set<String> collectNominalAncestorLineageBrands(@Nullable SchemaType startSchema) {
+        Set<String> brands = new HashSet<>();
+        Set<TypeDefinition> visitedDefs = new HashSet<>();
+        SchemaType curr = startSchema;
+        while (curr != null && curr.getTypeKeyword() != null) {
+            var kw = curr.getTypeKeyword();
+            String rawName = kw.getText().trim();
+            if (StvnVocabulary.isBaseScalarType(rawName)
+                    || StvnVocabulary.COMPOSITE_CONSTRUCTOR_TYPES.contains(rawName)) {
+                break;
+            }
+            TypeDefinition td = StvnTypeReference.resolveTypeDefinitionAtContext(kw, rawName);
+            if (td == null || !visitedDefs.add(td)) {
+                break;
+            }
+            String brand = extractCanonicalTypeDefFqni(td);
+            if (brand != null) {
+                brands.add(brand);
+            }
+            curr = td.getSchemaType();
+        }
+        return brands;
     }
 
     private static boolean hasCompositeChildBrandMismatch(
@@ -5463,9 +5640,7 @@ public final class StvnTypeResolver {
         if (targetSchema == null || sourceSchema == null) {
             return false;
         }
-        var targetText = StvnSchemaFormatter.formatSchema(targetSchema);
-        var sourceText = StvnSchemaFormatter.formatSchema(sourceSchema);
-        return targetText.equals(sourceText);
+        return isSchemaStructurallyAssignableToSlot(sourceSchema, targetSchema);
     }
 
     /**
@@ -5481,7 +5656,8 @@ public final class StvnTypeResolver {
 
     /**
      * Collects assignable {@link ConstantDefinition}s that are lexically visible from {@code contextSite},
-     * excluding un-imported declarations inside sibling or private {@link PackageEnclosure} blocks.
+     * excluding un-imported declarations inside sibling or private {@link PackageEnclosure} blocks,
+     * Law-2-poisoned or circular constants, and Law-1 brand mismatches.
      *
      * @param contextSite  originating PSI element (or {@link PsiFile} for root-scope queries)
      * @param targetSchema expected target schema type
@@ -5495,6 +5671,9 @@ public final class StvnTypeResolver {
         if (file == null) {
             return List.of();
         }
+        ConstantDefinition selfConst = contextSite instanceof PsiFile
+            ? null
+            : PsiTreeUtil.getParentOfType(contextSite, ConstantDefinition.class, false);
         var enclosingPkg = contextSite instanceof PsiFile
             ? null
             : PsiTreeUtil.getParentOfType(contextSite, PackageEnclosure.class, false);
@@ -5505,13 +5684,115 @@ public final class StvnTypeResolver {
             : null;
         var list = new ArrayList<ConstantDefinition>();
         var seen = new HashSet<PsiElement>();
-        collectConstantsRecursive(file, targetSchema, activePkgPath, enclosingPkg, list, seen, new HashSet<>());
+        collectConstantsRecursive(
+            file,
+            constDef -> isConstantAssignableForCompletion(constDef, selfConst, targetSchema),
+            activePkgPath,
+            enclosingPkg,
+            list,
+            seen,
+            new HashSet<>()
+        );
         return list;
+    }
+
+    /**
+     * Collects lexically visible, healthy {@link ConstantDefinition}s permitted as the value argument
+     * of {@code metaEntry} under VOP Metadata Facet Bootstrap &amp; Derived Nominal Lineage rules.
+     *
+     * @param contextSite caret PSI element
+     * @param metaEntry   enclosing {@link MetadataEntry}
+     * @param expectedPrimitiveDomain expected underlying primitive domain ({@code :Int}, {@code :Float}, {@code :String}, {@code :Boolean})
+     * @return list of permitted constant definitions
+     */
+    public static List<ConstantDefinition> findMetadataFacetAssignableConstants(
+        PsiElement contextSite,
+        MetadataEntry metaEntry,
+        String expectedPrimitiveDomain
+    ) {
+        PsiFile file = contextSite instanceof PsiFile pf ? pf : contextSite.getContainingFile();
+        if (file == null || expectedPrimitiveDomain.isEmpty()) {
+            return List.of();
+        }
+        ConstantDefinition selfConst = contextSite instanceof PsiFile
+            ? null
+            : PsiTreeUtil.getParentOfType(contextSite, ConstantDefinition.class, false);
+        var enclosingPkg = contextSite instanceof PsiFile
+            ? null
+            : PsiTreeUtil.getParentOfType(contextSite, PackageEnclosure.class, false);
+        String activePkgPath = enclosingPkg != null
+                && !StvnPsiUtils.hasIllegalTrailingSlash(enclosingPkg)
+                && enclosingPkg.getPackagePath() != null
+            ? enclosingPkg.getPackagePath().getText().trim()
+            : null;
+        var list = new ArrayList<ConstantDefinition>();
+        var seen = new HashSet<PsiElement>();
+        collectConstantsRecursive(
+            file,
+            constDef -> isConstantPermittedInMetadataFacetCompletion(
+                constDef,
+                selfConst,
+                metaEntry,
+                expectedPrimitiveDomain
+            ),
+            activePkgPath,
+            enclosingPkg,
+            list,
+            seen,
+            new HashSet<>()
+        );
+        return list;
+    }
+
+    private static boolean isConstantAssignableForCompletion(
+        ConstantDefinition constDef,
+        @Nullable ConstantDefinition selfConst,
+        SchemaType targetSchema
+    ) {
+        if (constDef == selfConst || constDef.getSchemaType() == null) {
+            return false;
+        }
+        if (org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)
+                || isPoisonedConstantDefinition(constDef)) {
+            return false;
+        }
+        return isSchemaStructurallyAssignableToSlot(constDef.getSchemaType(), targetSchema);
+    }
+
+    private static boolean isConstantPermittedInMetadataFacetCompletion(
+        ConstantDefinition constDef,
+        @Nullable ConstantDefinition selfConst,
+        MetadataEntry metaEntry,
+        String expectedPrimitiveDomain
+    ) {
+        if (constDef == selfConst || constDef.getSchemaType() == null) {
+            return false;
+        }
+        if (org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)
+                || isPoisonedConstantDefinition(constDef)) {
+            return false;
+        }
+        SchemaType unwrapped = unwrapNominalSchemaChain(constDef.getSchemaType());
+        SchemaType inspect = unwrapped != null ? unwrapped : constDef.getSchemaType();
+        if (inspect.getSchemaConstructor() == null || inspect.getSchemaConstructor().getAtomicType() == null) {
+            return false;
+        }
+        String constPrim = inspect.getSchemaConstructor().getAtomicType().getText().trim();
+        boolean domainMatches = expectedPrimitiveDomain.equals(constPrim)
+            || (StvnVocabulary.TYPE_TIME_EPOCH.equals(expectedPrimitiveDomain)
+                && (StvnVocabulary.TYPE_INT.equals(constPrim) || StvnVocabulary.TYPE_TIME_EPOCH.equals(constPrim)))
+            || (StvnVocabulary.TYPE_DATE_TIME.equals(expectedPrimitiveDomain)
+                && (StvnVocabulary.TYPE_STRING.equals(constPrim) || StvnVocabulary.TYPE_DATE_TIME.equals(constPrim)));
+        if (!domainMatches) {
+            return false;
+        }
+        String constName = constDef.getValueKeyword() != null ? constDef.getValueKeyword().getText().trim() : "";
+        return verifyPurePsiMetadataBoundLineageCompatibility(metaEntry, constDef, constName) == null;
     }
 
     private static void collectConstantsRecursive(
         PsiFile file,
-        SchemaType targetSchema,
+        java.util.function.Predicate<ConstantDefinition> filter,
         @Nullable String activePkgPath,
         @Nullable PackageEnclosure activePkg,
         List<ConstantDefinition> list,
@@ -5537,8 +5818,7 @@ public final class StvnTypeResolver {
                     continue;
                 }
             }
-            var constSchema = constDef.getSchemaType();
-            if (constSchema != null && isSchemaAssignable(targetSchema, constSchema) && seenDefs.add(constDef)) {
+            if (filter.test(constDef) && seenDefs.add(constDef)) {
                 list.add(constDef);
             }
         }
@@ -5557,24 +5837,26 @@ public final class StvnTypeResolver {
                     continue;
                 }
                 String pkgPrefix = target.getText().trim();
+                String preludePkgRoot = StvnVocabulary.SIGIL_TYPIC + "org/stvnadore/prelude";
+                boolean isPreludePkg = preludePkgRoot.equals(pkgPrefix)
+                    || pkgPrefix.startsWith(preludePkgRoot + "/");
+                PsiFile searchRoot = isPreludePkg ? StvnPreludeBridge.getPreludeFile(file.getProject()) : file;
                 var aliasBlock = useElem.getUseAliasBlock();
                 if (aliasBlock != null) {
                     for (var alias : aliasBlock.getUseMapAliasList()) {
                         var vKws = alias.getValueKeywordList();
                         if (vKws.size() >= 2 && vKws.get(0) != null) {
                             String fqni = StvnConstantReference.buildPackageConstantFqni(pkgPrefix, vKws.get(0).getText());
-                            var resolved = StvnConstantReference.resolveConstantInFile(file, fqni, new HashSet<>(), false);
+                            var resolved = StvnConstantReference.resolveConstantInFile(searchRoot, fqni, new HashSet<>(), false);
                             var cd = StvnPsiUtils.resolveTargetConstantDefinition(resolved);
-                            if (cd != null && cd.getSchemaType() != null
-                                    && isSchemaAssignable(targetSchema, cd.getSchemaType())
-                                    && seenDefs.add(cd)) {
+                            if (cd != null && filter.test(cd) && seenDefs.add(cd)) {
                                 list.add(cd);
                             }
                         }
                     }
                 }
                 if (StvnPsiUtils.hasValidStripOption(useElem.getUseOptionsBlock())) {
-                    collectStrippedAssignableConstants(file, pkgPrefix, targetSchema, list, seenDefs, new HashSet<>());
+                    collectStrippedAssignableConstants(searchRoot, pkgPrefix, filter, list, seenDefs, new HashSet<>());
                 }
             }
         }
@@ -5588,7 +5870,7 @@ public final class StvnTypeResolver {
             if (strLit != null) {
                 var targetFile = StvnTypeReference.resolveIncludeFile(strLit);
                 if (targetFile != null) {
-                    collectConstantsRecursive(targetFile, targetSchema, activePkgPath, null, list, seenDefs, visited);
+                    collectConstantsRecursive(targetFile, filter, activePkgPath, null, list, seenDefs, visited);
                 }
             }
         }
@@ -5597,7 +5879,7 @@ public final class StvnTypeResolver {
     private static void collectStrippedAssignableConstants(
         PsiFile file,
         String pkgPrefix,
-        SchemaType targetSchema,
+        java.util.function.Predicate<ConstantDefinition> filter,
         List<ConstantDefinition> list,
         Set<PsiElement> seenDefs,
         Set<PsiFile> visited
@@ -5614,9 +5896,7 @@ public final class StvnTypeResolver {
             }
             for (var elem : pkg.getPackageElementList()) {
                 var cd = elem.getConstantDefinition();
-                if (cd != null && cd.getSchemaType() != null
-                        && isSchemaAssignable(targetSchema, cd.getSchemaType())
-                        && seenDefs.add(cd)) {
+                if (cd != null && filter.test(cd) && seenDefs.add(cd)) {
                     list.add(cd);
                 }
             }
@@ -5626,7 +5906,7 @@ public final class StvnTypeResolver {
             if (strLit != null) {
                 var targetFile = StvnTypeReference.resolveIncludeFile(strLit);
                 if (targetFile != null) {
-                    collectStrippedAssignableConstants(targetFile, pkgPrefix, targetSchema, list, seenDefs, visited);
+                    collectStrippedAssignableConstants(targetFile, pkgPrefix, filter, list, seenDefs, visited);
                 }
             }
         }

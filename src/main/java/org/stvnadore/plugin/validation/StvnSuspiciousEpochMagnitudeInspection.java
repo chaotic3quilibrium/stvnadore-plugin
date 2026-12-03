@@ -99,7 +99,8 @@ public final class StvnSuspiciousEpochMagnitudeInspection extends LocalInspectio
             @Override
             public void visitConstantDefinition(@NotNull ConstantDefinition constDef) {
                 super.visitConstantDefinition(constDef);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)) {
                     return;
                 }
                 ValueKeyword lhsKw = constDef.getValueKeyword();
@@ -176,7 +177,9 @@ public final class StvnSuspiciousEpochMagnitudeInspection extends LocalInspectio
                     return;
                 }
                 ConstantDefinition targetDef = resolveReferencedConstant(valueKeyword);
-                if (targetDef == null) {
+                if (targetDef == null
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(targetDef)
+                        || StvnTypeResolver.resolvePoisonedConstantStatus(targetDef) != null) {
                     return;
                 }
                 IntegerLiteral terminalLit = resolveTerminalIntegerLiteral(targetDef);

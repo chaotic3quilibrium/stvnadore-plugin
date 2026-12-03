@@ -655,12 +655,15 @@ public final class StvnGauntletV10Batch2PluginQuickFixParityTest extends BasePla
             myFixture.launchAction(remInline);
             assertTrue(myFixture.getFile().getText().contains(":InlineEnumFilterTrap :Enum[#QUEUED #ALIGNED]"));
 
-            // Fix 2: ConstantDefinition
+            // Fix 2: ConstantDefinition (Law 2 ERR_INLINE_CONST_SCHEMA_PROHIBITED)
             myFixture.doHighlighting();
             myFixture.getEditor().getCaretModel().moveToOffset(myFixture.getFile().getText().indexOf("#filterIncl [#ALIGNED]") + 3);
-            IntentionAction remConst = assertSingleIntentionWithDiffPreview("Remove '#filterIncl [#ALIGNED]' facet");
-            myFixture.launchAction(remConst);
-            assertTrue(myFixture.getFile().getText().contains("#CONST_FILTER_TRAP :LaserStage #ALIGNED"));
+            IntentionAction extractConstType = assertSingleIntentionWithDiffPreview("Extract nominal type ':ConstFilterTrap' in ':defs'");
+            myFixture.launchAction(extractConstType);
+            assertTrue(myFixture.getFile().getText().contains(":ConstFilterTrap   { #filterIncl [#ALIGNED] } :LaserStage")
+                || myFixture.getFile().getText().contains(":ConstFilterTrap { #filterIncl [#ALIGNED] } :LaserStage"));
+            assertTrue(myFixture.getFile().getText().contains("#CONST_FILTER_TRAP :ConstFilterTrap #ALIGNED")
+                || myFixture.getFile().getText().contains("#CONST_FILTER_TRAP :ConstFilterTrap"));
 
             // Fix 3: Non-:Enum :Int
             myFixture.doHighlighting();

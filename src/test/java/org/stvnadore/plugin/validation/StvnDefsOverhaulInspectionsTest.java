@@ -79,10 +79,11 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
             """
             {
               :defs {
-                #OVERFLOW { #size 8 } :Int 300
-                #VALID { #size 8 } :Int 100
+                :SignedByteVal { #size 8 } :Int
+                #OVERFLOW :SignedByteVal 300
+                #VALID :SignedByteVal 100
               }
-              :type { #size 8 } :Int
+              :type :SignedByteVal
               :body 100
             }
             """
@@ -93,7 +94,7 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
             .filter(h -> h.getDescription() != null && h.getDescription().contains("out of range"))
             .toList();
         assertTrue("Expected constant integer overflow error", errors.size() >= 1);
-        assertTrue(errors.stream().anyMatch(e -> e.getDescription().contains("Integer literal 300 out of range for { #size 8 } :Int [-128, 127]")));
+        assertTrue(errors.stream().anyMatch(e -> e.getDescription().contains("Integer literal 300 out of range for :SignedByteVal [-128, 127]")));
     }
 
     public void testFlatDocumentIncludeInspection() {

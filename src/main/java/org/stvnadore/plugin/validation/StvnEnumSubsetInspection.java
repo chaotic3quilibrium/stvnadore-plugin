@@ -70,7 +70,8 @@ public final class StvnEnumSubsetInspection extends LocalInspectionTool {
             @Override
             public void visitSchemaType(@NotNull SchemaType schemaType) {
                 super.visitSchemaType(schemaType);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(schemaType)) {
                     return;
                 }
                 if (schemaType.getParent() instanceof TypeDefinition
@@ -90,41 +91,14 @@ public final class StvnEnumSubsetInspection extends LocalInspectionTool {
             @Override
             public void visitConstantDefinition(@NotNull ConstantDefinition constDef) {
                 super.visitConstantDefinition(constDef);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)) {
-                    return;
-                }
-                var schemaType = constDef.getSchemaType();
-                var metaMap = constDef.getMetadataMap() != null
-                    ? constDef.getMetadataMap()
-                    : (schemaType != null ? schemaType.getMetadataMap() : null);
-                if (metaMap == null) return;
-
-                for (var entry : metaMap.getMetadataEntryList()) {
-                    var filter = entry.getMetadataFilter();
-                    if (filter != null) {
-                        var constName = constDef.getValueKeyword() != null
-                            ? constDef.getValueKeyword().getText()
-                            : StvnVocabulary.SIGIL_VALUE + "CONST";
-                        holder.registerProblem(
-                            filter,
-                            StvnDiagnosticFormatter.formatPlugin(
-                                "Constraint violation (" + constName + "): filter facets are not allowed on constants",
-                                StvnDiagnosticCodes.ERR_FILTER_ON_CONSTANT
-                            ),
-                            ProblemHighlightType.GENERIC_ERROR,
-                            StvnMetadataOrderInspection.appendReorderFixIfDisordered(
-                                entry,
-                                createRemoveFilterFacetFix(entry, PriorityAction.Priority.HIGH)
-                            )
-                        );
-                    }
-                }
+                // Law 2 prohibits inline filter facets on #CONST (governed by StvnMetadataFacetInspection E008).
             }
 
             @Override
             public void visitValue(@NotNull Value value) {
                 super.visitValue(value);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(value)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(value)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(value)) {
                     return;
                 }
                 if (PsiTreeUtil.getParentOfType(value, MetadataMap.class) != null) {

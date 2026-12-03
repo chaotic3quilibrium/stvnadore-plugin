@@ -160,11 +160,12 @@ public final class StvnCompletionTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                #DEFAULT_TIMEOUT :Int32 30
-                #MAX_RETRIES :Int32 5
+                :ChannelWidth { #size 32 } :Int
+                #DEFAULT_TIMEOUT :ChannelWidth 30
+                #MAX_RETRIES :ChannelWidth 5
                 #SERVICE_NAME :String "auth"
               }
-              :type :Tuple( :Int32 :String )
+              :type :Tuple( :ChannelWidth :String )
               :body (
                 <caret>
                 "auth"
@@ -520,8 +521,9 @@ public final class StvnCompletionTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :EitherTest :Either(:Int { #audited } :DateTime)
-                #START_TIME { #audited } :DateTime "2026-08-25T07:48:57+00:00[UTC]"
+                :AuditStamp { #audited } :DateTime
+                :EitherTest :Either(:Int :AuditStamp)
+                #START_TIME :AuditStamp "2026-08-25T07:48:57+00:00[UTC]"
               }
               :type :EitherTest
               :body <caret>

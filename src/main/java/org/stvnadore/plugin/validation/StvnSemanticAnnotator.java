@@ -45,7 +45,8 @@ public final class StvnSemanticAnnotator implements Annotator {
 
         // 1. Validate in-flight Rule G Union tag bounds without 32-bit integer truncation
         if (element instanceof ExplicitUnionValue explicitUnion
-                && !StvnMetaTemplateUtil.isInSecondaryRootSection(explicitUnion)) {
+                && !StvnMetaTemplateUtil.isInSecondaryRootSection(explicitUnion)
+                && !StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(explicitUnion)) {
             var prefixElem = explicitUnion.getUnionTagPrefix();
             var prefixText = prefixElem.getText().trim();
             if (prefixText.startsWith(StvnVocabulary.SIGIL_VALUE)) {
@@ -149,7 +150,9 @@ public final class StvnSemanticAnnotator implements Annotator {
             return false;
         }
         var explicitUnion = PsiTreeUtil.getParentOfType(leaf, ExplicitUnionValue.class, false);
-        if (explicitUnion == null || StvnMetaTemplateUtil.isInSecondaryRootSection(explicitUnion)) {
+        if (explicitUnion == null
+                || StvnMetaTemplateUtil.isInSecondaryRootSection(explicitUnion)
+                || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(explicitUnion)) {
             return false;
         }
         var sumType = resolveGoverningUnionSumType(explicitUnion);
@@ -170,7 +173,8 @@ public final class StvnSemanticAnnotator implements Annotator {
         var explicitUnion = PsiTreeUtil.getParentOfType(leaf, ExplicitUnionValue.class, false);
         if (explicitUnion == null
                 || explicitUnion.getTextRange().getStartOffset() != startOffset
-                || StvnMetaTemplateUtil.isInSecondaryRootSection(explicitUnion)) {
+                || StvnMetaTemplateUtil.isInSecondaryRootSection(explicitUnion)
+                || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(explicitUnion)) {
             return false;
         }
         var prefixText = explicitUnion.getUnionTagPrefix().getText().trim();

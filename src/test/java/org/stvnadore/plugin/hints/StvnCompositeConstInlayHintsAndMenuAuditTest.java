@@ -352,6 +352,7 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
                 :FixSeq :Seq( :Int )
                 :TagSet :Set( :String )
                 :RouteMap :Map( :String :Int )
+                :LabelFlagPair :Tuple( :String :Boolean )
                 :OptFix :Option( :FixTuple )
                 :InnerOption :Option( :RetryMillis )
                 :OuterOption :Option( :InnerOption )
@@ -361,7 +362,7 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
                 #CONST_SEQ :FixSeq [ 10 20 ]
                 #CONST_SET :TagSet [ "alpha" "beta" ]
                 #CONST_MAP :RouteMap { [ "k1" 1 ] }
-                #ANON_TUPLE :Tuple( :String :Boolean ) ( "anon" #TRUE )
+                #ANON_TUPLE :LabelFlagPair ( "anon" #TRUE )
                 #IRREDUCIBLE_DEF_NONE :OptFix #None
                 #INNER_DISPATCH :InnerOption #Some 250
                 #FALLBACK_DEFAULT :FallbackPort 8443
@@ -373,7 +374,7 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
                   :FixSeq
                   :TagSet
                   :RouteMap
-                  :Tuple( :String :Boolean )
+                  :LabelFlagPair
                   :OptFix
                   :OuterOption
                   :OptFix
@@ -417,7 +418,7 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
             ":FixSeq (-> :Seq)",
             ":TagSet (-> :Set)",
             ":RouteMap (-> :Map)",
-            ":Tuple( :String :Boolean )",
+            ":LabelFlagPair (-> :Tuple)",
             ":OptFix #None",
             ":OuterOption [#Some] (-> :InnerOption #Some (-> :RetryMillis -> :Int))",
             ":OptFix [#Some] (-> :FixTuple -> :Tuple)",
@@ -472,13 +473,15 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
                 :RetryCount { #unsigned #size 8 #minIncl 0 #maxExcl 10 } :Int
                 :BrokenStr { #size 16 } :String
                 :FixTuple :Tuple( :String :Int )
+                :FallbackPortSeq :Seq( :FallbackPort )
                 #SCALAR_INT :Int 42
-                #FALLBACK_SEQ :Seq( :FallbackPort ) [ 8443 ]
+                #FALLBACK_SEQ :FallbackPortSeq [ 8443 ]
                 #OVERFLOW_RAW :Int 99
                 :ErrMatrix :Tuple(
                   :FixTuple
                   :FixTuple
                   :Seq( :PrimaryPort )
+                  :RetryCount
                   :RetryCount
                   :BrokenStr
                 )
@@ -489,6 +492,7 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
                 #SCALAR_INT
                 #FALLBACK_SEQ
                 #OVERFLOW_RAW
+                99
                 "degraded_ok"
               )
             }
@@ -499,10 +503,12 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
         assertNull("E022 #DOES_NOT_EXIST must suppress inlay hint", errInlays.get(errSlots.get(0).getTextRange().getEndOffset()));
         assertNull("E028 #SCALAR_INT in :FixTuple must suppress inlay hint", errInlays.get(errSlots.get(1).getTextRange().getEndOffset()));
         assertNull("E027 #FALLBACK_SEQ in :Seq(:PrimaryPort) must suppress inlay hint", errInlays.get(errSlots.get(2).getTextRange().getEndOffset()));
-        assertEquals("E012 unbranded #OVERFLOW_RAW must recover slot hint",
-            ":RetryCount (-> :Int)", errInlays.get(errSlots.get(3).getTextRange().getEndOffset()));
+        assertNull("Law 1 E027 unbranded #OVERFLOW_RAW in :RetryCount must suppress inlay hint",
+            errInlays.get(errSlots.get(3).getTextRange().getEndOffset()));
+        assertEquals("E012 literal 99 in :RetryCount must recover slot hint",
+            ":RetryCount (-> :Int)", errInlays.get(errSlots.get(4).getTextRange().getEndOffset()));
         assertEquals("E008 degraded schema must retain degraded prefix hint",
-            "\u26A0 :BrokenStr (-> :String)", errInlays.get(errSlots.get(4).getTextRange().getEndOffset()));
+            "\u26A0 :BrokenStr (-> :String)", errInlays.get(errSlots.get(5).getTextRange().getEndOffset()));
     }
 
     public void testHealedStage10cAndStage12MenuProjectionsPostCanonicalizationInlaysAndNamespaceBrowser() throws Exception {

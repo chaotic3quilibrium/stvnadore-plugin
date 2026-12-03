@@ -6,11 +6,14 @@
 
 <p><b>Example (Range Violation):</b></p>
 <pre><code>:defs {
-  // Error: Integer literal 300 out of range for { #size 8 } :Int [-128, 127]
-  #MAX_VAL { #size 8 } :Int 300
+  :SignedByteMetric  { #size 8 }  :Int
+  :SingleFloatMetric { #size 32 } :Float
 
-  // Error: Float literal 3.5e38 out of range for { #size 32 } :Float [-3.4028235E+38, 3.4028235E+38]
-  #MAX_FLOAT { #size 32 } :Float 3.5e38
+  // Error: Integer literal 300 out of range for :SignedByteMetric [-128, 127]
+  #MAX_VAL :SignedByteMetric 300
+
+  // Error: Float literal 3.5e38 out of range for :SingleFloatMetric [-3.4028235E+38, 3.4028235E+38]
+  #MAX_FLOAT :SingleFloatMetric 3.5e38
 }
 </code></pre>
 </body>

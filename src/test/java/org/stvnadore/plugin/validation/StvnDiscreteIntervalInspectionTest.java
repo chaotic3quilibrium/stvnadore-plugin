@@ -286,8 +286,8 @@ public final class StvnDiscreteIntervalInspectionTest extends BasePlatformTestCa
         var constText = """
             {
               :defs {
-                #PORT_MIN_INCL { #unsigned #size 16 } :Int 1024
-                #PORT_MAX_EXCL { #unsigned #size 16 } :Int 4096
+                #PORT_MIN_INCL :Int 1024
+                #PORT_MAX_EXCL :Int 4096
                 :InvertedConstBounds { #minIncl #PORT_MAX_<caret>EXCL #maxExcl #PORT_MIN_INCL } :Int
               }
               :type :InvertedConstBounds

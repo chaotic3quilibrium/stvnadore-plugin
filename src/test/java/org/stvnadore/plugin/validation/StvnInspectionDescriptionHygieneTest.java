@@ -97,8 +97,20 @@ public final class StvnInspectionDescriptionHygieneTest extends TestCase {
             var htmlFiles = stream.filter(p -> p.toString().endsWith(".html")).sorted().toList();
             assertEquals("Expected 30 inspection HTML files", 30, htmlFiles.size());
 
+            var vopModifiedHtmlFiles = Set.of(
+                "StvnMetadataFacet.html",
+                "StvnConstantRange.html",
+                "StvnMetadataOrder.html",
+                "StvnMapCapacity.html",
+                "StvnSeqCapacity.html",
+                "StvnSetCapacity.html",
+                "StvnStringCapacity.html"
+            );
             for (var file : htmlFiles) {
                 var content = Files.readString(file, StandardCharsets.UTF_8);
+                if (vopModifiedHtmlFiles.contains(file.getFileName().toString()) && content.indexOf('\r') != -1) {
+                    violations.add(file.getFileName() + " -> contains CR (0x0D) byte; pure Unix LF required");
+                }
                 scanContentAgainstForbiddenPatterns(file.getFileName().toString(), content, violations);
                 scanForBareTripleQuotes(file.getFileName().toString(), content, violations);
 
@@ -107,8 +119,11 @@ public final class StvnInspectionDescriptionHygieneTest extends TestCase {
                         && !content.contains("prohibited")) {
                         violations.add(file.getFileName() + " -> lists #maxIncl on discrete :Int without prohibition");
                     }
-                    if (content.toLowerCase().contains("metadata facets are strictly prohibited on constant definitions")) {
-                        violations.add(file.getFileName() + " -> falsely prohibits metadata facets on #CONST definitions");
+                    if (!content.contains("ERR_INLINE_CONST_SCHEMA_PROHIBITED")) {
+                        violations.add(file.getFileName() + " -> must document VOP Law 2 ERR_INLINE_CONST_SCHEMA_PROHIBITED");
+                    }
+                    if (content.contains("#API_HOST {")) {
+                        violations.add(file.getFileName() + " -> contains prohibited Law 2 inline #CONST metadata example '#API_HOST {'");
                     }
                 }
             }

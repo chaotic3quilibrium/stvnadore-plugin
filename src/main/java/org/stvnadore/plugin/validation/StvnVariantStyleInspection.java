@@ -86,7 +86,8 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             @Override
             public void visitExplicitOptionValue(@NotNull ExplicitOptionValue o) {
                 super.visitExplicitOptionValue(o);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
                     return;
                 }
                 var coreVal = StvnSumTagRedundancyPsiBridge.resolveCoreOrConstantValue(o);
@@ -133,7 +134,8 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             @Override
             public void visitExplicitEitherValue(@NotNull ExplicitEitherValue o) {
                 super.visitExplicitEitherValue(o);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
                     return;
                 }
                 var coreVal = StvnSumTagRedundancyPsiBridge.resolveCoreOrConstantValue(o);
@@ -182,7 +184,8 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             @Override
             public void visitExplicitUnionValue(@NotNull ExplicitUnionValue o) {
                 super.visitExplicitUnionValue(o);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
                     return;
                 }
                 var coreVal = StvnSumTagRedundancyPsiBridge.resolveCoreOrConstantValue(o);
@@ -206,7 +209,8 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             @Override
             public void visitBooleanValue(@NotNull BooleanValue o) {
                 super.visitBooleanValue(o);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
                     return;
                 }
                 if (!state.enableFormDiscrepancyInspection) {

@@ -371,11 +371,12 @@ public final class StvnGauntletV8Batch3HoverAndSumTrajectoryTest extends BasePla
         assertTrue("Expected verified Exemplar Value \"BUS-00\":\n" + brandErrDoc,
             brandErrDoc.contains("<b>Exemplar Value:</b> <code>\"BUS-00\"</code>"));
 
-        // 6. E012 bound violation (#WIDE_UNBRANDED_PORT 60000 on :SubstationPort) -> In Violation + Exemplar Value 1024
+        // 6. Law 1 E027 unbranded constant mismatch (#WIDE_UNBRANDED_PORT :Int 60000 on :SubstationPort) -> In Violation + Exemplar Value 1024
         int boundErrOffset = modularBody.indexOf("#WIDE_UNBRANDED_PORT", bodyIdx) + 1;
         String boundErrDoc = getHoverDocAtOffset(boundErrOffset);
-        assertTrue("Expected In Violation on E012 bound violation:\n" + boundErrDoc,
-            boundErrDoc.contains(">In Violation</b>"));
+        assertTrue("Expected In Violation on Law 1 E027 unbranded constant:\n" + boundErrDoc,
+            boundErrDoc.contains(">In Violation</b>")
+                && boundErrDoc.contains("E027-ERR_INCOMPATIBLE_NOMINAL_TYPE"));
         assertTrue("Expected Exemplar Value 1024:\n" + boundErrDoc,
             boundErrDoc.contains("<b>Exemplar Value:</b> <code>1024</code>"));
 

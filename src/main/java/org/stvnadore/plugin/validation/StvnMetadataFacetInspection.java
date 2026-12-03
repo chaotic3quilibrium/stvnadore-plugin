@@ -27,6 +27,7 @@ import org.stvnadore.plugin.psi.StvnElementFactory;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
+import org.stvnadore.plugin.validation.quickfix.StvnConstantLaw2QuickFixSupport;
 import org.stvnadore.plugin.validation.quickfix.StvnFloatFacetQuickFixProvider;
 import org.stvnadore.plugin.validation.quickfix.StvnRemoveEmptyDirectiveStmtQuickFix;
 import org.stvnadore.psi.*;
@@ -347,7 +348,8 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
             @Override
             public void visitMetadataMap(@NotNull MetadataMap metaMap) {
                 super.visitMetadataMap(metaMap);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(metaMap)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(metaMap)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(metaMap)) {
                     return;
                 }
                 Set<String> seenFacets = new HashSet<>();
@@ -401,7 +403,8 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
             @Override
             public void visitSchemaType(@NotNull SchemaType schemaType) {
                 super.visitSchemaType(schemaType);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(schemaType)) {
                     return;
                 }
                 if (schemaType.getParent() instanceof ConstantDefinition
@@ -434,65 +437,44 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                 if (StvnMetaTemplateUtil.isInSecondaryRootSection(def)) {
                     return;
                 }
+                var schemaType = def.getSchemaType();
                 var metaMap = def.getMetadataMap();
-                if (metaMap != null) {
-                    if (isGenuinelyEmptyConstraintBlock(metaMap)) {
-                        holder.registerProblem(
-                            metaMap,
-                            StvnDiagnosticFormatter.formatPlugin(
-                                "Empty type constraint block is invalid; remove '{}' or specify valid constraint facets",
-                                StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK
-                            ),
-                            ProblemHighlightType.GENERIC_ERROR,
-                            new RemoveElementQuickFix("Remove empty type constraint block")
-                        );
-                    } else {
-                        for (var entry : metaMap.getMetadataEntryList()) {
-                            if (checkIncompleteTraitEntry(entry, holder)) {
-                                continue;
-                            }
-                            String facetName = extractFacetName(entry);
-                            if (facetName == null) continue;
-
-                            // Tier 5 Directives: Prohibited on constants
-                            if (entry.getMetadataDirective() != null || "strip".equals(facetName)) {
-                                holder.registerProblem(
-                                    entry,
-                                    StvnDiagnosticFormatter.formatPlugin(
-                                        "Directive facet '" + StvnVocabulary.FACET_KW_STRIP
-                                            + "' is not permitted on constant definitions; directive facets are valid strictly in "
-                                            + StvnVocabulary.KEYWORD_USE + " blocks",
-                                        StvnDiagnosticCodes.ERR_STRIP_ON_TYPE_DEF
-                                    ),
-                                    ProblemHighlightType.GENERIC_ERROR,
-                                    StvnMetadataOrderInspection.appendReorderFixIfDisordered(
-                                        entry,
-                                        new RemoveElementQuickFix("Remove invalid facet '#strip'", "Remove invalid facet")
-                                    )
-                                );
-                            }
-                            // Tier 2 Trait Overrides: Prohibited on constants
-                            else if ("equatable".equals(facetName) || "comparable".equals(facetName)) {
-                                holder.registerProblem(
-                                    entry,
-                                    StvnDiagnosticFormatter.formatPlugin(
-                                        "Trait overrides are not permitted on constants; permitted facets: [Definition, Bounds, Constraints]",
-                                        StvnDiagnosticCodes.ERR_METADATA_FACET_ON_CONSTANT
-                                    ),
-                                    ProblemHighlightType.GENERIC_ERROR,
-                                    StvnMetadataOrderInspection.appendReorderFixIfDisordered(
-                                        entry,
-                                        new RemoveElementQuickFix("Remove invalid facet '#" + facetName + "'", "Remove invalid facet")
-                                    )
-                                );
-                            }
-                        }
-                        // Validate permitted Definition (Tier 1), Bounds (Tier 3), and Constraint (Tier 4) facets
-                        if (def.getSchemaType() != null) {
-                            validateMetadataEntries(metaMap, def.getSchemaType(), holder, isOnTheFly);
-                        }
-                    }
+                if (metaMap != null
+                        && schemaType != null
+                        && isGenuinelyEmptyConstraintBlock(metaMap)
+                        && StvnConstantSchemaDisciplineUtil.isLaw2PermittedBaseIgnoringMetadata(schemaType)) {
+                    holder.registerProblem(
+                        metaMap,
+                        StvnDiagnosticFormatter.formatPlugin(
+                            "Empty type constraint block is invalid; remove '{}' or specify valid constraint facets",
+                            StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK
+                        ),
+                        ProblemHighlightType.GENERIC_ERROR,
+                        new RemoveElementQuickFix("Remove empty type constraint block")
+                    );
+                    return;
                 }
+                if (!StvnConstantSchemaDisciplineUtil.isGovernedLaw2Violation(def)) {
+                    return;
+                }
+                var valKw = def.getValueKeyword();
+                if (schemaType == null || valKw == null) {
+                    return;
+                }
+                String displayName = valKw.getText().trim();
+                String rawMsg = "Inline constant schema prohibited (" + displayName
+                    + "): extract a named '" + StvnVocabulary.SIGIL_TYPIC + "Type' declaration in '"
+                    + StvnVocabulary.KEYWORD_DEFS + "' or use unadorned '"
+                    + StvnVocabulary.TYPE_BOOLEAN + "', '"
+                    + StvnVocabulary.TYPE_INT + "', '"
+                    + StvnVocabulary.TYPE_FLOAT + "', or '"
+                    + StvnVocabulary.TYPE_STRING + "'";
+                holder.registerProblem(
+                    schemaType,
+                    StvnDiagnosticFormatter.formatCore(rawMsg, StvnDiagnosticCodes.ERR_INLINE_CONST_SCHEMA_PROHIBITED),
+                    ProblemHighlightType.GENERIC_ERROR,
+                    StvnConstantLaw2QuickFixSupport.createLaw2QuickFixes(def)
+                );
             }
 
             @Override

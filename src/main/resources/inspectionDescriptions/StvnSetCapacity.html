@@ -8,8 +8,8 @@
   <code>:Set(...)</code> constructors lacking explicit capacity facets (<code>PW001</code>) or specifying
   <code>#maxSize</code> above the configured threshold (default: 4,096 elements, <code>PW003</code>).
   Derived nominal aliases (<code>:ChildSet :ParentSet</code>) inherit locked Tier-1 bounds from their root constructor
-  and are not flagged. Immutable constant declarations (<code>#CONST :Set(:Int) [...]</code>) omit unadorned
-  warnings while still reporting <code>PW003</code> when explicit <code>#maxSize</code> exceeds the threshold.
+  and are not flagged. Under VOP Nominal Constant Schema Discipline (&sect; 3.8.2), <code>#CONST</code> declarations
+  reference nominal <code>:Type</code> schemas in <code>:defs</code> rather than inline <code>:Set(...)</code> constructors.
 </p>
 
 <p><b>QuickFix Resolution Protocol:</b></p>

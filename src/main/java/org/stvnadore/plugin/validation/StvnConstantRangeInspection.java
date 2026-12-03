@@ -46,7 +46,8 @@ public final class StvnConstantRangeInspection extends LocalInspectionTool {
         return new Visitor() {
             @Override
             public void visitConstantDefinition(@NotNull ConstantDefinition constDef) {
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)) {
                     return;
                 }
                 var schemaType = constDef.getSchemaType();

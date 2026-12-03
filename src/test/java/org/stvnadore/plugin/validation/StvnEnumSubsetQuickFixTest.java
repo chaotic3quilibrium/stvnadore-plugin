@@ -180,22 +180,16 @@ public final class StvnEnumSubsetQuickFixTest extends BasePlatformTestCase {
 
         assertEquals("Expected strictly 1 deduplicated E008 error on #TRAP_CONST_WITH_FILTER: " + errors,
             1, errors.size());
-        assertTrue(errors.get(0).getDescription().contains("E008-ERR_FILTER_ON_CONSTANT"));
+        assertTrue(errors.get(0).getDescription().contains("E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED"));
 
-        var actions = myFixture.filterAvailableIntentions("Remove '#filterIncl [#RED]' facet");
-        assertFalse("Expected \"Remove '#filterIncl [#RED]' facet\" quick-fix on constant filter", actions.isEmpty());
+        var actions = myFixture.filterAvailableIntentions("Extract nominal type ':TrapConstWithFilter' in ':defs'");
+        assertFalse("Expected \"Extract nominal type ':TrapConstWithFilter' in ':defs'\" quick-fix on constant filter", actions.isEmpty());
         myFixture.launchAction(actions.get(0));
 
-        myFixture.checkResult("""
-                {
-                  :defs {
-                    :Color :Enum [ #RED #GREEN #BLUE ]
-                    #TRAP_CONST_WITH_FILTER :Color #RED
-                  }
-                  :type :Color
-                  :body #RED
-                }
-                """);
+        String updated = myFixture.getFile().getText();
+        assertTrue("Expected extracted :TrapConstWithFilter declaration:\n" + updated,
+            updated.contains(":TrapConstWithFilter") && updated.contains("#filterIncl [#RED]") && updated.contains(":Color"));
+        assertTrue(updated.contains("#TRAP_CONST_WITH_FILTER :TrapConstWithFilter #RED"));
     }
 
     public void testStage5PoisonedEnumSubsetSuspendsBodySlots5And6WhileValidatingHealthySlots7And8WithE012() {
@@ -241,16 +235,17 @@ public final class StvnEnumSubsetQuickFixTest extends BasePlatformTestCase {
                 {
                   :defs {
                     :SettlementState :Enum [ #CREATED #AUTHORIZED #CAPTURED #SETTLED #VOIDED #REFUNDED ]
+                    :AltLifecycleState :Enum [ #CREATED #AUTHORIZED #CAPTURED #SETTLED #VOIDED #REFUNDED ]
                     :FinalizableState { #filterIncl [ #AUTHORIZED #CAPTURED #SETTLED ] } :SettlementState
                     :TrapConflictFilter { #filterIncl [ #CREATED #AUTHORIZED ] #filterExcl [ #AUTHORIZED ] } :SettlementState
                     #DEFAULT_FINAL_STATE :FinalizableState #AUTHORIZED
                     #TRAP_EXCLUDED_CONST :FinalizableState #CREATED
                     #TRAP_UNDECLARED_CONST :SettlementState #NOT_A_STATE
                     #BAD_BODY_CONST :SettlementState #CREATED
-                    #UNBRANDED_CREATED_CONST :Enum [ #CREATED #AUTHORIZED #CAPTURED #SETTLED #VOIDED #REFUNDED ] #CREATED
+                    #ALT_CREATED_CONST :AltLifecycleState #CREATED
                   }
                   :type :Tuple(:SettlementState :FinalizableState :FinalizableState :TrapConflictFilter :FinalizableState :FinalizableState)
-                  :body ( #NOT_A_STATE #VOIDED #DEFAULT_FINAL_STATE #REFUNDED #BAD_BODY_CONST #UNBRANDED_CREATED_CONST )
+                  :body ( #NOT_A_STATE #VOIDED #DEFAULT_FINAL_STATE #REFUNDED #BAD_BODY_CONST #ALT_CREATED_CONST )
                 }
                 """;
         myFixture.configureByText("safeguard2_3_enum_branding.stvn", text);
@@ -266,8 +261,7 @@ public final class StvnEnumSubsetQuickFixTest extends BasePlatformTestCase {
             errors.stream().noneMatch(h -> h.getStartOffset() == defaultConstInBody)
         );
 
-        // Safeguard 2: nominal #BAD_BODY_CONST surfaces E027, and unbranded #UNBRANDED_CREATED_CONST surfaces E012
-        // ("not permitted in enum subset") in StvnExternalAnnotator without being suppressed!
+        // Safeguard 2: nominal #BAD_BODY_CONST and #ALT_CREATED_CONST surface E027 in StvnExternalAnnotator without being suppressed!
         int badConstInBody = text.indexOf("#BAD_BODY_CONST", text.indexOf(":body"));
         var badConstErrors = errors.stream()
             .filter(h -> h.getStartOffset() == badConstInBody)
@@ -275,16 +269,16 @@ public final class StvnEnumSubsetQuickFixTest extends BasePlatformTestCase {
         assertEquals(1, badConstErrors.size());
         assertTrue(badConstErrors.get(0).getDescription().contains("[stvn-core:E027-ERR_INCOMPATIBLE_NOMINAL_TYPE]"));
 
-        int unbrandedConstInBody = text.indexOf("#UNBRANDED_CREATED_CONST", text.indexOf(":body"));
-        var unbrandedConstErrors = errors.stream()
-            .filter(h -> h.getStartOffset() == unbrandedConstInBody)
+        int altConstInBody = text.indexOf("#ALT_CREATED_CONST", text.indexOf(":body"));
+        var altConstErrors = errors.stream()
+            .filter(h -> h.getStartOffset() == altConstInBody)
             .toList();
         assertEquals(
-            "Safeguard 2: out-of-subset #UNBRANDED_CREATED_CONST reference in :body must surface [stvn-core:E028-ERR_TYPE_MISMATCH], found: " + unbrandedConstErrors,
+            "Safeguard 2: distinct-brand #ALT_CREATED_CONST reference in :body must surface [stvn-core:E027-ERR_INCOMPATIBLE_NOMINAL_TYPE], found: " + altConstErrors,
             1,
-            unbrandedConstErrors.size()
+            altConstErrors.size()
         );
-        assertTrue(unbrandedConstErrors.get(0).getDescription().contains("[stvn-core:E028-ERR_TYPE_MISMATCH]"));
+        assertTrue(altConstErrors.get(0).getDescription().contains("[stvn-core:E027-ERR_INCOMPATIBLE_NOMINAL_TYPE]"));
 
         // Direct Safeguard 2 verification on both E012 ("not permitted in enum subset") and E028 ("Invalid enum value for '")
         var syntheticE012Const = new org.stvnadore.core.StvnDiagnostic(

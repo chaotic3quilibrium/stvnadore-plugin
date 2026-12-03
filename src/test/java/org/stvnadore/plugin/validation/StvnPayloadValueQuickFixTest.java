@@ -205,7 +205,8 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         var constOverflowText = """
             {
               :defs {
-                #MAX_BYTE { #unsigned #size 8 #maxExcl 100 } :Int 2<caret>50
+                :MaxByteMetric { #unsigned #size 8 #maxExcl 100 } :Int
+                #MAX_BYTE :MaxByteMetric 2<caret>50
               }
               :type :Int
               :body 0
@@ -221,7 +222,7 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
             .orElse(null);
         assertNotNull("Expected \"Clamp value to maximum bound '99'\" on #CONST", constClampFix);
         myFixture.launchAction(constClampFix);
-        assertTrue(myFixture.getEditor().getDocument().getText().contains("#MAX_BYTE { #unsigned #size 8 #maxExcl 100 } :Int 99"));
+        assertTrue(myFixture.getEditor().getDocument().getText().contains("#MAX_BYTE :MaxByteMetric 99"));
     }
 
     public void testFloatSlotIntegerLiteralOffersAppendPointZeroAsFirstQuickFix() {
@@ -567,8 +568,8 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         var belowMinText = """
             {
               :defs {
-                #PORT_MIN_INCL { #unsigned #size 16 } :Int 1024
-                #PORT_MAX_EXCL { #unsigned #size 16 } :Int 4096
+                #PORT_MIN_INCL :Int 1024
+                #PORT_MAX_EXCL :Int 4096
                 :DynamicPortChannel {
                   #unsigned
                   #size 16
@@ -593,8 +594,8 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         var aboveMaxText = """
             {
               :defs {
-                #PORT_MIN_INCL { #unsigned #size 16 } :Int 1024
-                #PORT_MAX_EXCL { #unsigned #size 16 } :Int 4096
+                #PORT_MIN_INCL :Int 1024
+                #PORT_MAX_EXCL :Int 4096
                 :DynamicPortChannel {
                   #unsigned
                   #size 16
@@ -665,8 +666,8 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         var text = """
             {
               :defs {
-                #WINDOW_OPEN_ISO { #offset } :DateTime "2026-01-01T00:00:00Z"
-                #WINDOW_CLOSE_ISO { #offset } :DateTime "2027-01-01T00:00:00Z"
+                #WINDOW_OPEN_ISO :String "2026-01-01T00:00:00Z"
+                #WINDOW_CLOSE_ISO :String "2027-01-01T00:00:00Z"
                 :BoundedAuditWindow {
                   #offset
                   #minIncl #WINDOW_OPEN_ISO
@@ -698,8 +699,8 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         var text = """
             {
               :defs {
-                #EPOCH_2024_START_SEC { #s } :TimeEpoch 1704067200
-                #EPOCH_2025_END_SEC { #s } :TimeEpoch 1735689600
+                #EPOCH_2024_START_SEC :Int 1704067200
+                #EPOCH_2025_END_SEC :Int 1735689600
                 :BoundedEpochSec {
                   #s
                   #minIncl #EPOCH_2024_START_SEC

@@ -33,7 +33,8 @@ public final class StvnMapStructuralInspection extends LocalInspectionTool {
             @Override
             public void visitListLiteral(@NotNull ListLiteral listLiteral) {
                 super.visitListLiteral(listLiteral);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(listLiteral)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(listLiteral)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(listLiteral)) {
                     return;
                 }
                 var valueParent = PsiTreeUtil.getParentOfType(listLiteral, Value.class);

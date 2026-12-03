@@ -99,7 +99,8 @@ public final class StvnExcessiveExactFloatPrecisionInspection extends LocalInspe
             @Override
             public void visitMetadataEntry(@NotNull MetadataEntry entry) {
                 super.visitMetadataEntry(entry);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(entry)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(entry)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(entry)) {
                     return;
                 }
 

@@ -25,8 +25,9 @@ public final class StvnConstantRangeInspectionTest extends BasePlatformTestCase 
         var text = """
             {
               :defs {
-                #OVERFLOW { #size 32 } :Float 3.5e38
-                #VALID { #size 32 } :Float 3.4e38
+                :SingleFloatVal { #size 32 } :Float
+                #OVERFLOW :SingleFloatVal 3.5e38
+                #VALID :SingleFloatVal 3.4e38
               }
               :type :String
               :body "ok"
@@ -71,7 +72,8 @@ public final class StvnConstantRangeInspectionTest extends BasePlatformTestCase 
         var text = """
             {
               :defs {
-                #EXACT_HUGE { #exact } :Float 1.0e400
+                :ExactDecimalVal { #exact } :Float
+                #EXACT_HUGE :ExactDecimalVal 1.0e400
               }
               :type :String
               :body "ok"
@@ -122,8 +124,8 @@ public final class StvnConstantRangeInspectionTest extends BasePlatformTestCase 
         var text = """
             {
               :defs {
-                #PORT_MIN_INCL { #unsigned #size 16 } :Int 1024
-                #PORT_MAX_EXCL { #unsigned #size 16 } :Int 4096
+                #PORT_MIN_INCL :Int 1024
+                #PORT_MAX_EXCL :Int 4096
                 :DynamicPortChannel {
                   #unsigned
                   #size 16

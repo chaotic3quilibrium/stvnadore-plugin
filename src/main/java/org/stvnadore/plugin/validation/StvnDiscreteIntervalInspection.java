@@ -106,22 +106,14 @@ public final class StvnDiscreteIntervalInspection extends LocalInspectionTool {
             @Override
             public void visitConstantDefinition(@NotNull ConstantDefinition constDef) {
                 super.visitConstantDefinition(constDef);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(constDef)) {
-                    return;
-                }
-                var schemaType = constDef.getSchemaType();
-                var metaMap = constDef.getMetadataMap() != null
-                        ? constDef.getMetadataMap()
-                        : (schemaType != null ? schemaType.getMetadataMap() : null);
-                if (schemaType != null && metaMap != null) {
-                    validateIntervalBounds(schemaType, metaMap, holder, isOnTheFly);
-                }
+                // Law 2 prohibits inline metadata facets on #CONST (governed by StvnMetadataFacetInspection E008).
             }
 
             @Override
             public void visitSchemaType(@NotNull SchemaType schemaType) {
                 super.visitSchemaType(schemaType);
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(schemaType)) {
                     return;
                 }
                 if (schemaType.getParent() instanceof TypeDefinition

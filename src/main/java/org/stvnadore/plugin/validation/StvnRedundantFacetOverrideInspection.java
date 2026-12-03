@@ -65,7 +65,8 @@ public final class StvnRedundantFacetOverrideInspection extends LocalInspectionT
         return new Visitor() {
             @Override
             public void visitMetadataMap(@NotNull MetadataMap metaMap) {
-                if (StvnMetaTemplateUtil.isInSecondaryRootSection(metaMap)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(metaMap)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(metaMap)) {
                     return;
                 }
                 var entries = metaMap.getMetadataEntryList();

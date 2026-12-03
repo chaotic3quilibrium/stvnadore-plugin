@@ -93,7 +93,17 @@ public final class StvnMetadataCompletionContributor extends CompletionContribut
               return;
             }
 
+            // VOP Law 2: Suppress all metadata facet completions and auto-wrapping inside ConstantDefinition
+            if (isCaretAfterDeclaredConstantKeyword(position)
+                || (parameters.getOriginalPosition() != null
+                    && isCaretAfterDeclaredConstantKeyword(parameters.getOriginalPosition()))) {
+              return;
+            }
+
             var metaMap = PsiTreeUtil.getParentOfType(position, MetadataMap.class);
+            if (metaMap != null && isCaretInMetadataFacetValueSlot(position, metaMap)) {
+              return;
+            }
             boolean isAutoWrap = false;
             String targetBaseType = "";
             boolean isUnsigned = false;
@@ -617,6 +627,54 @@ public final class StvnMetadataCompletionContributor extends CompletionContribut
   }
 
   private record PreSchemaContext(String targetBaseType) {}
+
+  /**
+   * Returns {@code true} when {@code facetKw} is a metadata facet keyword requiring a value argument
+   * (rather than a standalone bare flag or enum variant filter list).
+   *
+   * @param facetKw metadata facet keyword token
+   * @return {@code true} if {@code facetKw} accepts a scalar or constant argument
+   */
+  public static boolean isValueTakingFacetKeyword(String facetKw) {
+    return StvnVocabulary.FACET_KW_SIZE.equals(facetKw)
+        || StvnVocabulary.FACET_KW_MIN_SIZE.equals(facetKw)
+        || StvnVocabulary.FACET_KW_MAX_SIZE.equals(facetKw)
+        || StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)
+        || StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw)
+        || StvnVocabulary.FACET_KW_MAX_INCL.equals(facetKw)
+        || StvnVocabulary.FACET_KW_MAX_EXCL.equals(facetKw)
+        || StvnVocabulary.FACET_KW_REGEX.equals(facetKw)
+        || StvnVocabulary.FACET_KW_PRESERVE_INDENT.equals(facetKw)
+        || StvnVocabulary.FACET_KW_EQUATABLE.equals(facetKw)
+        || StvnVocabulary.FACET_KW_COMPARABLE.equals(facetKw);
+  }
+
+  private static boolean isCaretAfterDeclaredConstantKeyword(PsiElement element) {
+    ConstantDefinition constDef = PsiTreeUtil.getParentOfType(element, ConstantDefinition.class, false);
+    if (constDef == null) {
+      return false;
+    }
+    var valKw = constDef.getValueKeyword();
+    return valKw != null
+        && !PsiTreeUtil.isAncestor(valKw, element, false)
+        && valKw.getTextRange().getEndOffset() <= element.getTextRange().getStartOffset();
+  }
+
+  private static boolean isCaretInMetadataFacetValueSlot(PsiElement position, MetadataMap metaMap) {
+    PsiElement anchor = position;
+    ValueKeyword enclosingValKw = PsiTreeUtil.getParentOfType(position, ValueKeyword.class, false);
+    if (enclosingValKw != null && PsiTreeUtil.isAncestor(metaMap, enclosingValKw, true)) {
+      anchor = enclosingValKw;
+    }
+    PsiElement prevLeaf = PsiTreeUtil.prevVisibleLeaf(anchor);
+    if (prevLeaf != null && PsiTreeUtil.isAncestor(metaMap, prevLeaf, true)) {
+      String prevText = prevLeaf.getText().trim();
+      if (isValueTakingFacetKeyword(prevText)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   private static @Nullable PreSchemaContext resolvePreSchemaContext(
       PsiElement position,
