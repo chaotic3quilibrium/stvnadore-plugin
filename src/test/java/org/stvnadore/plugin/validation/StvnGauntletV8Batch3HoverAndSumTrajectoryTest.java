@@ -538,10 +538,11 @@ public final class StvnGauntletV8Batch3HoverAndSumTrajectoryTest extends BasePla
             bareStep2Result.diagnostics().stream().anyMatch(d -> "E024".equals(d.canonicalCode().orElse(""))));
 
         // Clicking step 0 ([#Some]), step 1 ([#Right]), or step 2 ([#2]) on all-implicit "ACK-DEEP-07"
+        // inserts strictly the minimal sound subset (omitting redundant '#Some' on disjoint Option/Either/Union)!
         String[] expectedMaterialized = {
             "#Some \"ACK-DEEP-07\"",
-            "#Some #Right \"ACK-DEEP-07\"",
-            "#Some #Right #2 \"ACK-DEEP-07\""
+            "#Right \"ACK-DEEP-07\"",
+            "#Right #2 \"ACK-DEEP-07\""
         };
         for (int stepIdx = 0; stepIdx < expectedMaterialized.length; stepIdx++) {
             String initial = template.formatted("\"ACK-DEEP-07\"");
@@ -561,15 +562,15 @@ public final class StvnGauntletV8Batch3HoverAndSumTrajectoryTest extends BasePla
             assertCompilesWithZeroErrors(updated, "b302_click_" + stepIdx + ".stvn");
         }
 
-        // Mixed '#Right "ACK-DEEP-07"': clicking step 2 ([#2]) materializes '#Some ' at outer offset and '#2 ' at inner offset!
+        // Mixed '#Right "ACK-DEEP-07"': clicking step 2 ([#2]) materializes strictly '#2 ' without redundant '#Some '!
         var mixedFile = myFixture.configureByText("b302_mixed_click.stvn", template.formatted("#Right \"ACK-DEEP-07\""));
         var mixedBody = PsiTreeUtil.findChildOfType(mixedFile, BodyEntry.class);
         assertNotNull(mixedBody);
         assertNotNull(mixedBody.getValue());
         assertTrue(StvnInlayHintsCollector.materializeInferredSumStep(mixedBody.getValue(), 2));
         String mixedUpdated = myFixture.getFile().getText();
-        assertTrue("Expected ':body #Some #Right #2 \"ACK-DEEP-07\"', got:\n" + mixedUpdated,
-            mixedUpdated.contains(":body #Some #Right #2 \"ACK-DEEP-07\""));
+        assertTrue("Expected ':body #Right #2 \"ACK-DEEP-07\"', got:\n" + mixedUpdated,
+            mixedUpdated.contains(":body #Right #2 \"ACK-DEEP-07\""));
         assertCompilesWithZeroErrors(mixedUpdated, "b302_mixed_click.stvn");
     }
 

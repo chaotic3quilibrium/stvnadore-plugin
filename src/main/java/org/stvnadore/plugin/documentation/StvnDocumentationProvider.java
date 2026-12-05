@@ -191,54 +191,62 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return renderFenceDelimiterNavigationDoc(fenceTarget);
         }
 
-        if (isTriviaOrBadElement(element) || (originalElement != null && isTriviaOrBadElement(originalElement))) {
+        PsiElement effectiveOriginal = originalElement;
+        if (originalElement instanceof com.intellij.psi.PsiWhiteSpace
+                && element instanceof Value wsContainerVal
+                && resolveDegradedEnclosingBodyContainerForWhitespace(originalElement) == wsContainerVal) {
+            effectiveOriginal = null;
+        }
+
+        if (isTriviaOrBadElement(element) || (effectiveOriginal != null && isTriviaOrBadElement(effectiveOriginal))) {
             return null;
         }
 
         // 1. If originalElement resides within a metadata facet keyword, identity literal, kind value, or schema facet keyword/argument, render disjoint card
-        if (originalElement != null) {
-            var metaHoverTarget = resolveMetaHoverTarget(originalElement);
+        if (effectiveOriginal != null) {
+            var metaHoverTarget = resolveMetaHoverTarget(effectiveOriginal);
             if (metaHoverTarget != null) {
-                return buildTargetDocumentation(metaHoverTarget, originalElement);
+                return buildTargetDocumentation(metaHoverTarget, effectiveOriginal);
             }
-            var schemaFacetHoverTarget = resolveMetadataEntryHoverTarget(originalElement);
+            var schemaFacetHoverTarget = resolveMetadataEntryHoverTarget(effectiveOriginal);
             if (schemaFacetHoverTarget != null) {
-                return buildTargetDocumentation(schemaFacetHoverTarget, originalElement);
+                return buildTargetDocumentation(schemaFacetHoverTarget, effectiveOriginal);
             }
         }
 
         // 2. Direct facet / identity literal fallback
         var directMetaTarget = resolveMetaHoverTarget(element);
         if (directMetaTarget != null) {
-            return buildTargetDocumentation(directMetaTarget, originalElement);
+            return buildTargetDocumentation(directMetaTarget, effectiveOriginal);
         }
         var directSchemaFacetTarget = resolveMetadataEntryHoverTarget(element);
         if (directSchemaFacetTarget != null) {
-            return buildTargetDocumentation(directSchemaFacetTarget, originalElement);
+            return buildTargetDocumentation(directSchemaFacetTarget, effectiveOriginal);
         }
         if (element instanceof MetadataEntry || element instanceof MetadataValue || element instanceof VariantList) {
-            return buildTargetDocumentation(element, originalElement);
+            return buildTargetDocumentation(element, effectiveOriginal);
         }
-        if (isContainerDocumentationSuppressionTarget(element) || (originalElement != null && isContainerDocumentationSuppressionTarget(originalElement))) {
+        if (isContainerDocumentationSuppressionTarget(element)
+                || (effectiveOriginal != null && isContainerDocumentationSuppressionTarget(effectiveOriginal))) {
             return null;
         }
-        var target = getDocumentationElement(element, originalElement);
+        var target = getDocumentationElement(element, effectiveOriginal);
         if (target == null) {
             return null;
         }
 
-        var unqualifiedNotice = checkUnqualifiedPreludeReferenceNotice(target, element, originalElement);
+        var unqualifiedNotice = checkUnqualifiedPreludeReferenceNotice(target, element, effectiveOriginal);
         if (unqualifiedNotice != null) {
-            var renderedPreludeDoc = buildPreludeTypeDocumentation(target, element, originalElement);
+            var renderedPreludeDoc = buildPreludeTypeDocumentation(target, element, effectiveOriginal);
             return unqualifiedNotice + (renderedPreludeDoc != null ? renderedPreludeDoc : "");
         }
 
-        var baseDoc = buildTargetDocumentation(target, originalElement);
+        var baseDoc = buildTargetDocumentation(target, effectiveOriginal);
         if (baseDoc == null) {
             return null;
         }
 
-        var degradedInfo = extractDegradedSchemaInfo(target, originalElement);
+        var degradedInfo = extractDegradedSchemaInfo(target, effectiveOriginal);
         if (degradedInfo != null) {
             var detailsHtml = degradedInfo.fallbackBase() != null
                 ? """
@@ -1714,26 +1722,60 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (effectiveConstSchema == null) {
             return null;
         }
+        String topConstBrandId = resolveNominalBrandFqni(effectiveConstSchema);
+        String topSourceDesc = topConstBrandId != null
+            ? "constant '" + rawTokenText + "' of nominal type '" + topConstBrandId + "'"
+            : "unbranded constant '" + rawTokenText + "' of type '"
+                + StvnSchemaFormatter.formatCleanSchema(effectiveConstSchema) + "'";
+        return verifyPurePsiConstantNominalBrandCompatibilityRecursive(
+            effectiveConstSchema,
+            leafSchema,
+            topSourceDesc
+        );
+    }
+
+    private static @Nullable String verifyPurePsiConstantNominalBrandCompatibilityRecursive(
+        @Nullable SchemaType effectiveConstSchema,
+        SchemaType leafSchema,
+        String topSourceDesc
+    ) {
+        if (effectiveConstSchema == null) {
+            return null;
+        }
         String constBrandId = resolveNominalBrandFqni(effectiveConstSchema);
-        if (!doesSlotSchemaAcceptNominalBrand(leafSchema, constBrandId, new HashSet<>())) {
+        if (constBrandId != null) {
+            // Immediate Brand-Match Halt: once a branded nominal schema matches the slot or an unwrapped
+            // target sum branch, succeed immediately without unwrapping inner nominal sum structures.
+            if (doesSlotSchemaAcceptNominalBrand(leafSchema, constBrandId, new HashSet<>())) {
+                return null;
+            }
             String slotBrandId = resolveNominalBrandFqni(leafSchema);
             String tgtName = slotBrandId != null
                 ? slotBrandId
                 : StvnSchemaFormatter.formatCleanSchema(leafSchema);
-            String msg = constBrandId != null
-                ? "Incompatible nominal type: constant '" + rawTokenText
-                    + "' of nominal type '" + constBrandId
-                    + "' cannot be assigned to target nominal type '" + tgtName + "'"
-                : "Incompatible nominal type: unbranded constant '" + rawTokenText
-                    + "' of type '" + StvnSchemaFormatter.formatCleanSchema(effectiveConstSchema)
-                    + "' cannot be assigned to target nominal type '" + tgtName + "'";
+            String msg = "Incompatible nominal type: " + topSourceDesc
+                + " cannot be assigned to target nominal type '" + tgtName + "'";
             return StvnDiagnosticFormatter.formatCore(
                 msg,
                 "E027",
                 DiagnosticBag.ERR_INCOMPATIBLE_NOMINAL_TYPE
             );
         }
-        return verifyCompositeConstantChildBrands(effectiveConstSchema, leafSchema, rawTokenText, new HashSet<>());
+
+        if (!doesSlotSchemaAcceptNominalBrand(leafSchema, null, new HashSet<>())) {
+            String slotBrandId = resolveNominalBrandFqni(leafSchema);
+            String tgtName = slotBrandId != null
+                ? slotBrandId
+                : StvnSchemaFormatter.formatCleanSchema(leafSchema);
+            String msg = "Incompatible nominal type: " + topSourceDesc
+                + " cannot be assigned to target nominal type '" + tgtName + "'";
+            return StvnDiagnosticFormatter.formatCore(
+                msg,
+                "E027",
+                DiagnosticBag.ERR_INCOMPATIBLE_NOMINAL_TYPE
+            );
+        }
+        return verifyCompositeConstantChildBrands(effectiveConstSchema, leafSchema, topSourceDesc, new HashSet<>());
     }
 
     private static boolean doesSlotSchemaAcceptNominalBrand(
@@ -1778,9 +1820,13 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
     private static @Nullable String verifyCompositeConstantChildBrands(
         SchemaType srcSchema,
         SchemaType tgtSchema,
-        String rawTokenText,
+        String topSourceDesc,
         Set<String> visited
     ) {
+        String pairKey = srcSchema.getTextOffset() + "->" + tgtSchema.getTextOffset();
+        if (!visited.add(pairKey)) {
+            return null;
+        }
         SchemaType resolvedSrc = StvnTypeResolver.resolveNominalSchema(srcSchema);
         SchemaType effSrc = resolvedSrc != null ? resolvedSrc : srcSchema;
         SchemaType resolvedTgt = StvnTypeResolver.resolveNominalSchema(tgtSchema);
@@ -1795,15 +1841,15 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             var sum = tgtCtor.getSumType();
             var branches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
             if (isOptionSumType(sum) && !branches.isEmpty()) {
-                return verifyCompositeConstantChildBrands(srcSchema, branches.get(0), rawTokenText, visited);
+                return verifyCompositeConstantChildBrands(srcSchema, branches.get(0), topSourceDesc, visited);
             }
             if (isEitherSumType(sum) && branches.size() >= 2) {
-                return verifyCompositeConstantChildBrands(srcSchema, branches.get(1), rawTokenText, visited);
+                return verifyCompositeConstantChildBrands(srcSchema, branches.get(1), topSourceDesc, visited);
             }
             if (isUnionSumType(sum)) {
                 String firstErr = null;
                 for (var b : branches) {
-                    String err = verifyCompositeConstantChildBrands(srcSchema, b, rawTokenText, new HashSet<>(visited));
+                    String err = verifyCompositeConstantChildBrands(srcSchema, b, topSourceDesc, new HashSet<>(visited));
                     if (err == null) {
                         return null;
                     }
@@ -1819,7 +1865,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             var tSlots = tgtCtor.getProductType().getSchemaTypeList();
             int n = Math.min(sSlots.size(), tSlots.size());
             for (int i = 0; i < n; i++) {
-                String err = verifyPurePsiConstantNominalBrandCompatibility(sSlots.get(i), tSlots.get(i), rawTokenText);
+                String err = verifyPurePsiConstantNominalBrandCompatibilityRecursive(sSlots.get(i), tSlots.get(i), topSourceDesc);
                 if (err != null) return err;
             }
         } else if (srcCtor.getCollectionType() != null && tgtCtor.getCollectionType() != null) {
@@ -1827,7 +1873,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             var tArgs = tgtCtor.getCollectionType().getSchemaTypeList();
             int n = Math.min(sArgs.size(), tArgs.size());
             for (int i = 0; i < n; i++) {
-                String err = verifyPurePsiConstantNominalBrandCompatibility(sArgs.get(i), tArgs.get(i), rawTokenText);
+                String err = verifyPurePsiConstantNominalBrandCompatibilityRecursive(sArgs.get(i), tArgs.get(i), topSourceDesc);
                 if (err != null) return err;
             }
         } else if (srcCtor.getSumType() != null && tgtCtor.getSumType() != null) {
@@ -1835,7 +1881,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             var tBranches = PsiTreeUtil.getChildrenOfTypeAsList(tgtCtor.getSumType(), SchemaType.class);
             int n = Math.min(sBranches.size(), tBranches.size());
             for (int i = 0; i < n; i++) {
-                String err = verifyPurePsiConstantNominalBrandCompatibility(sBranches.get(i), tBranches.get(i), rawTokenText);
+                String err = verifyPurePsiConstantNominalBrandCompatibilityRecursive(sBranches.get(i), tBranches.get(i), topSourceDesc);
                 if (err != null) return err;
             }
         }
@@ -4094,6 +4140,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             @NotNull PsiFile file,
             @Nullable PsiElement contextElement,
             int targetOffset) {
+        if (contextElement instanceof com.intellij.psi.PsiWhiteSpace) {
+            return resolveDegradedEnclosingBodyContainerForWhitespace(contextElement);
+        }
         if (contextElement == null || isTriviaOrBadElement(contextElement)) {
             return null;
         }
@@ -4406,11 +4455,12 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         }
         var text = entry.getText().trim();
         var keyword = StvnMetadataOrderInspection.extractFacetKeyword(entry);
+        var headerFacetToken = !keyword.isEmpty() ? keyword : text;
         var specDesc = getFacetSpecificationDoc(keyword, entry);
         if (specDesc != null) {
-            return "<b>Metadata Facet:</b> <code>" + escapeHtmlBody(text) + "</code><br/><hr/>" + specDesc;
+            return "<b>Metadata Facet:</b> <code>" + escapeHtmlBody(headerFacetToken) + "</code><br/><hr/>" + specDesc;
         }
-        return "<b>Metadata Facet:</b> <code>" + escapeHtmlBody(text) + "</code>";
+        return "<b>Metadata Facet:</b> <code>" + escapeHtmlBody(headerFacetToken) + "</code>";
     }
 
     private static String renderMetadataFacetValueCard(MetadataValue metaVal) {
@@ -4694,7 +4744,14 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (targetContainer == null) {
             return false;
         }
-        return element == targetContainer.getFirstChild() || element == targetContainer.getLastChild();
+        if (element == targetContainer.getFirstChild() || element == targetContainer.getLastChild()) {
+            return true;
+        }
+        if (targetContainer instanceof MapLiteral && element.getParent() == targetContainer && element.getNode() != null) {
+            var elemType = element.getNode().getElementType();
+            return elemType == StvnTypes.LBRACK || elemType == StvnTypes.RBRACK;
+        }
+        return false;
     }
 
     private static @Nullable String buildRedundantFacetHoverDoc(MetadataEntry entry) {
@@ -6648,6 +6705,31 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 return curr;
             }
             curr = PsiTreeUtil.getParentOfType(curr, Value.class, true);
+        }
+        return null;
+    }
+
+    private static @Nullable Value resolveDegradedEnclosingBodyContainerForWhitespace(@Nullable PsiElement element) {
+        if (!(element instanceof com.intellij.psi.PsiWhiteSpace)) {
+            return null;
+        }
+        Value bodyVal = PsiTreeUtil.getParentOfType(element, Value.class, false);
+        if (bodyVal == null
+                || PsiTreeUtil.getParentOfType(bodyVal, BodyEntry.class) == null
+                || StvnMetaTemplateUtil.isInSecondaryRootSection(bodyVal)) {
+            return null;
+        }
+        Value ungroundedContainer = findEnclosingUngroundedContainerValue(bodyVal);
+        if (ungroundedContainer != null) {
+            return ungroundedContainer;
+        }
+        var info = StvnTypeResolver.resolveBaseTypeInfo(bodyVal);
+        if (info != null && info.getSchema() != null && isGoverningSchemaDegraded(bodyVal, info.getSchema())) {
+            return bodyVal;
+        }
+        Value degradedAncestor = findEnclosingDegradedBodyAncestor(bodyVal);
+        if (degradedAncestor != null) {
+            return degradedAncestor;
         }
         return null;
     }

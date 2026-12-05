@@ -126,6 +126,18 @@ intellijPlatform {
             "  <li><b>Canonical Formatting &amp; VOP Projections:</b> Column-aligned STVN 2.0.0 source formatting, Pretty/Compact IR canonicalization, hermetic <code>.stvn_d</code> / <code>.stvn</code> extraction, and zero-trust CAS repository publishing.</li>\n" +
             "</ul>")
         changeNotes.set("""
+            <h3>2.0.0 - 2026.12.04</h3>
+            <ul>
+              <li><b>Gauntlet v12 Consolidated Plugin Remediation (<code>Targets 1</code> through <code>7</code>):</b>
+                <ul>
+                  <li>Projected active-file 0-based Unicode Scalar Value (<code>USV</code>) compiler diagnostic spans into 0-based UTF-16 editor coordinates via <code>StvnSourceOffsets</code> while preserving cross-file <code>:include</code> string-literal pinning, and aligned <code>StvnSimpleStringHighlightingLexer</code>, escape hover cards, and escape scrutiny on <code>4</code>-code-point <code>\u</code> and surrogate-pair invalid escapes.</li>
+                  <li>Eliminated duplicate same-keyword <code>E009-ERR_MUTUALLY_EXCLUSIVE_FACETS</code> stacking across all <code>6</code> mutex groups in <code>Pass A</code> and <code>Pass B</code>, attached <b>Remove duplicate facet</b> in <code>Pass A</code>, and rendered keyword-only facet hover card headers.</li>
+                  <li>Added magnitude-aware <code>#s</code> / <code>#ms</code> / <code>#us</code> / <code>#ns</code> <code>:TimeEpoch</code> scale inference across scalar, radix, chained <code>#CONST</code>, and composite Law 2 nominal type reuse and extraction quick-fixes.</li>
+                  <li>Extended yellow <code>Degraded Schema Warning</code> hover cards across degraded <code>MapEntry</code> <code>[</code> / <code>]</code> brackets and interior container whitespace with balanced <code>PW006</code> notices, aligned <code>State B</code> pure-PSI nested nominal sum <code>#CONST</code> brand checks with <code>State A</code>, and refined clickable <code>[#Tag]</code> inlay materialization to insert the minimal sound tag subset without redundant outer tags.</li>
+                  <li>Upgraded <code>STVN Available Packages</code> with a flush-left 3-row header, <code>Alt+W</code> external workspace module toggling, <code>0</code>-symbol <code>:package</code> exclusion, unbracketed <code>Origin</code> labels, untruncated <code>Exported Symbols</code> filtering, a default-locked <code>Symbols</code> count column, and shared <code>Alt+R</code> / <code>Ctrl+Alt+R</code> + <code>Alt+Shift+R</code> water-filling window fitting across both STVN popups.</li>
+                </ul>
+              </li>
+            </ul>
             <h3>2.0.0 - 2026.12.02</h3>
             <ul>
               <li><b>VOP Nominal <code>#CONST</code> Discipline (Law 1 Symmetric Brand Partition &amp; Law 2 Nominal <code>#CONST</code> Schema Discipline):</b>
@@ -735,6 +747,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnGauntletV11Batch4PluginRemediationTest*.class")
     exclude("**/StvnConfirmationGuardedCollapseTest*.class")
     exclude("**/StvnVopNominalConstDisciplinePluginTest*.class")
+    exclude("**/StvnGauntletV12ConsolidatedPluginRemediationTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

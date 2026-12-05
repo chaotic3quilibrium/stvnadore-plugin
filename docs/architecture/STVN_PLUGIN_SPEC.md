@@ -762,6 +762,32 @@ flowchart LR
     Law1Check --> Law1Fix["E027 + Multi-File Probe Rebrand or Inline Value"]
 ```
 
+### 4.48 Gauntlet v12 Consolidated Plugin Remediation (`Targets 1` through `7`)
+- **USV-to-UTF-16 Diagnostic Coordinate Projection & Astral Escape Lexing (`Target 1`):**
+  - `StvnCompiledDocumentCache` (`projectActiveDiagnosticsToUtf16` and `projectCompilationResultToUtf16`) projects active-file 0-based Unicode Scalar Value (`USV`) `[startOffset, endOffset)` diagnostic ranges from `StvnCompiler` into 0-based UTF-16 `Document` / `PsiFile` coordinates via `StvnSourceOffsets.fromSource(activeSourceText)` (`O(1)` fast path when `hasAstralCodePoints() == false`; `O(log K)` binary search when supplementary scalars `> U+FFFF` are present), while keeping cross-file `isDiagnosticFromIncludedFile` diagnostics untouched so `StvnExternalAnnotator` pins them cleanly to `IncludeElement.getStringLiteral()`.
+  - `StvnExternalAnnotator.doAnnotate`, `StvnSumTagRedundancyPsiBridge.resolvePreviewSafeSnapshot`, and `ChangeBaseTypeToPrimitiveQuickFix` route through projected UTF-16 compilation snapshots.
+  - `StvnSimpleStringHighlightingLexer`, `StvnStringEscapeHoverSupport`, and `StvnStringEscapeScrutinyInspection` scan malformed `\u` sequences across `4` Unicode code points (`[i, i + 7)` on `"\u12🔬4"`) and consume full non-forbidden surrogate pairs on invalid backslash escapes (`[i, i + 3)` on `"\🔬"`), while stopping at `backslashPos + 1` before line breaks, unpaired surrogates, or `StvnStringCharacterPolicy.isForbiddenRawSourceCodePoint` scalars (`U+200B`, etc.).
+- **Duplicate Same-Keyword Mutex Deconfliction & Facet Hover Header Hygiene (`Target 2`):**
+  - `StvnDiscreteIntervalInspection`, `StvnTemporalModeInspection`, `StvnEnumSubsetInspection`, and `StvnMetadataFacetInspection` track seen facet keywords per `MetadataMap` so duplicate same-keyword facets (`#minIncl` + `#minIncl`, `#ms` + `#ms`, `#offset` + `#offset`, `#filterIncl` + `#filterIncl`, `#size` + `#size`, `#exact` + `#exact`) emit strictly `1` `E008-ERR_DUPLICATE_METADATA_FACET` with `0` cascading `E009-ERR_MUTUALLY_EXCLUSIVE_FACETS` across both `Pass A` and `Pass B`, attach `Remove duplicate facet` in `Pass A` (`StvnExternalAnnotator`), and render keyword-only `<b>#facet</b>` headers in `StvnDocumentationProvider.renderMetadataEntryFacetCard`.
+- **Magnitude-Aware Law 2 `:TimeEpoch` Scale Synthesis (`Target 3`):**
+  - `StvnTimeEpochFormatter.inferScaleForTicks(BigInteger)` and `StvnConstantLaw2QuickFixSupport` inspect scalar, radix, negative, sum-wrapped, chained `#CONST`, and composite `:TimeEpoch` literals across `[#s, #ms, #us, #ns]` (`10`-digit seconds -> `#s`, `13`-digit -> `#ms`, `16`-digit -> `#us`, `19`-digit and `> 64-bit` -> `#ns`, `0` and `-1` -> `#ms` fallback) so both **Use existing nominal type ':Type'** (`Fix A`) and **Extract nominal type ':Type' in ':defs'** (`Fix B`) synthesize scale-matched nominal types without triggering `PW003-WARN_SUSPICIOUS_EPOCH_MAGNITUDE`.
+- **Degraded Container Delimiter & Interior Whitespace Hover Totality & Balanced `PW006` (`Target 4`):**
+  - `StvnDocumentationProvider` recognizes `LBRACK`/`RBRACK` (`MapEntry`) and interior `WHITE_SPACE` inside degraded `:body` containers (`resolveDegradedEnclosingBodyContainerForWhitespace`) so hovering any offset of `{["Q09" 99]}` renders the yellow `Degraded Schema Warning` card while healthy container whitespace continues returning `null`, and `StvnExternalAnnotator` / `StvnDegradedSchemaInspection` balance `PW006` parentheses (`(underlying base ':Map') — payload evaluation is suspended`).
+- **Pure-PSI `State B` Nested Nominal Sum `#CONST` Brand Compatibility (`Target 5`):**
+  - `StvnDocumentationProvider.verifyPurePsiConstantNominalBrandCompatibility` and `StvnTypeResolver.hasSchemaNominalBrandMismatch` halt immediately upon verifying top-level symmetric brand acceptance via `doesSlotSchemaAcceptSymmetricBrand(tgtSchema, constBrand, ...)` without false-positive recursive descent into inner scalar brands, while preserving top-level expected brand names on genuine mismatches.
+- **Minimal Sound Single-Tag Inlay Click Materialization (`Target 6`):**
+  - `StvnInlayHintsCollector.resolveMinimalSoundStepsToMaterialize` computes the minimal same-family capture closure (`Option` / `Either` / `Union`) for the clicked `[#Tag]` step and probes candidate compilation via `StvnCompiledDocumentCache.probeCompileCandidateText`, inserting strictly the clicked tag (`["W7X_01" #Right 8500]`) whenever outer heterogenous sum steps remain unambiguous (`0` redundant outer `#Some` tags) while escalating cleanly to outer steps (`#Some #Some 42`) when required for soundness.
+- **Spreadsheet-Grade `STVN Available Packages` Popup & Shared Water-Fill Shortcut Parity (`Target 7`):**
+  - `StvnPopupTableSupport` centralizes flush-left 3-row popup headers, type-anywhere `SearchTextField` routing (with `0` `TableSpeedSearch` floating bubbles and `Alt` mnemonic leak guards), parameterized `StvnNamespaceColumnManager` column locking and `StvnCellTextEllipsizer` truncation, Two-Layer `StvnColumnWaterFillSolver` window fitting, and dual `Alt+R` + `Ctrl+Alt+R` (`2`-stage right-size / fit) + `Alt+Shift+R` (`1`-step fit) shortcuts across both `StvnNamespaceBrowserPopup` and `StvnUsePackageLocatorPopup` (`STVN Available Packages`, featuring `Alt+W` external workspace module toggling defaulting to `true` on modular units and `false` on hermetic units, `0`-symbol `:package` exclusion, unbracketed `Origin` labels, untruncated `Exported Symbols` filtering, and a default-locked `Symbols` count column).
+
+```mermaid
+flowchart LR
+    CoreDiag["StvnCompiler 0-Based USV Diagnostics"] --> Offsets["StvnSourceOffsets UTF-16 Projection (Active File Only)"]
+    Offsets --> Deconflict["Pass A and Pass B Duplicate-Keyword Mutex Deconfliction"]
+    Deconflict --> InlayHover["Minimal Sound Inlay Click + Degraded Hover + State B Sum Brand"]
+    InlayHover --> Popups["Shared StvnPopupTableSupport Water-Fill + Alt+R / Ctrl+Alt+R / Alt+W"]
+```
+
 ---
 
 ## 5. Benchmarking & Quality Assurance Gates

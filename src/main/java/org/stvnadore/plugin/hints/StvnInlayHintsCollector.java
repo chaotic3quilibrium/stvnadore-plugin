@@ -15,7 +15,12 @@ import com.intellij.psi.SmartPsiElementPointer;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.stvnadore.core.StvnCompilationResult;
+import org.stvnadore.core.StvnDiagnostic;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.core.ir.StvnDocument;
+import org.stvnadore.core.ir.StvnValue;
+import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
 import org.stvnadore.plugin.settings.AliasExpansionMode;
@@ -26,10 +31,12 @@ import org.stvnadore.psi.TypeDefinition;
 import org.stvnadore.psi.Value;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -163,10 +170,10 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
                 ));
             }
             final int targetStepIndex = tagSeg.stepIndex();
-            String prefixPreview = buildPrefixInsertionPreview(sumSteps, targetStepIndex);
+            String minimalPreview = buildMinimalInsertionPreview(sumSteps, targetStepIndex);
             InlayPresentation tagTextPres = getFactory().text(expectedBadge);
             InlayPresentation withTip = getFactory().withTooltip(
-                "Click to insert explicit '" + prefixPreview.trim() + "'",
+                "Click to insert explicit '" + minimalPreview.trim() + "'",
                 tagTextPres
             );
             InlayPresentation clickableTag = getFactory().referenceOnHover(
@@ -321,9 +328,14 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
     }
 
     /**
-     * Materializes all unmaterialized inferred sum-constructor prefix tags in {@code [0, inclusiveStepIndex]}
-     * for {@code valueElement} in descending document offset order so the resulting STVN payload compiles
-     * with zero {@code E024} or {@code E023} inference diagnostics.
+     * Materializes the minimal sound subset of unmaterialized inferred sum-constructor tags in
+     * {@code [0, inclusiveStepIndex]} for {@code valueElement} in descending document offset order so:
+     * <ol>
+     *   <li>same-family outer sum steps ({@code Option}, {@code Either}, or {@code Union}) cannot
+     *       capture step {@code inclusiveStepIndex}'s explicit tag; and</li>
+     *   <li>the resulting STVN payload compiles with zero slot errors ({@code E024} / {@code E023})
+     *       and preserves the exact lowered {@link StvnValue} without inserting redundant outer tags.</li>
+     * </ol>
      *
      * @param valueElement       the target {@code :body} {@link Value} element
      * @param inclusiveStepIndex 0-based index of the clicked step within {@link StvnTypeResolver#resolveSumTrajectorySteps(Value)}
@@ -346,13 +358,8 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
             return false;
         }
         int limit = Math.min(inclusiveStepIndex, steps.size() - 1);
-        Map<Integer, List<String>> tokensByOffset = new LinkedHashMap<>();
-        for (int i = 0; i <= limit; i++) {
-            var step = steps.get(i);
-            if (step.inferred()) {
-                tokensByOffset.computeIfAbsent(step.anchorStartOffset(), k -> new ArrayList<>()).add(step.insertToken());
-            }
-        }
+        BitSet selectedSteps = resolveMinimalSoundStepsToMaterialize(valueElement, file, steps, limit);
+        Map<Integer, List<String>> tokensByOffset = buildTokensByOffset(steps, selectedSteps, limit);
         if (tokensByOffset.isEmpty()) {
             return false;
         }
@@ -378,6 +385,192 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
         return true;
     }
 
+    private enum SumConstructorFamily {
+        OPTION,
+        EITHER,
+        UNION;
+
+        static @Nullable SumConstructorFamily fromInsertToken(String token) {
+            return switch (token) {
+                case StvnVocabulary.VAL_SOME, StvnVocabulary.VAL_SOME_SHORT,
+                     StvnVocabulary.VAL_NONE, StvnVocabulary.VAL_NONE_SHORT -> OPTION;
+                case StvnVocabulary.VAL_LEFT, StvnVocabulary.VAL_LEFT_SHORT,
+                     StvnVocabulary.VAL_RIGHT, StvnVocabulary.VAL_RIGHT_SHORT -> EITHER;
+                default -> token.startsWith(StvnVocabulary.SIGIL_VALUE)
+                        && token.length() > 1
+                        && Character.isDigit(token.charAt(1))
+                    ? UNION
+                    : null;
+            };
+        }
+    }
+
+    private static BitSet resolveMinimalSoundStepsToMaterialize(
+        Value valueElement,
+        PsiFile file,
+        List<StvnTypeResolver.SumTrajectoryStep> steps,
+        int limit
+    ) {
+        BitSet seed = new BitSet(limit + 1);
+        if (steps.get(limit).inferred()) {
+            seed.set(limit);
+        } else {
+            for (int i = limit; i >= 0; i--) {
+                if (steps.get(i).inferred()) {
+                    seed.set(i);
+                    break;
+                }
+            }
+        }
+        if (seed.isEmpty()) {
+            return seed;
+        }
+
+        BitSet candidate = computeSameFamilyCaptureClosure(steps, seed, limit);
+        String sourceText = file.getText();
+        StvnCompiledDocumentCache.CompiledSnapshot origSnapshot = StvnCompiledDocumentCache.getSnapshot(file);
+        boolean cleanStateA = origSnapshot.payload().isPresent()
+            && origSnapshot.diagnostics().stream()
+                .noneMatch(d -> d.severity() == StvnDiagnostic.DiagnosticSeverity.ERROR);
+        int origSlotStart = valueElement.getTextRange().getStartOffset();
+        int origSlotEnd = valueElement.getTextRange().getEndOffset();
+
+        if (isCandidateMaterializationSound(
+            file,
+            sourceText,
+            steps,
+            candidate,
+            limit,
+            origSnapshot,
+            cleanStateA,
+            origSlotStart,
+            origSlotEnd
+        )) {
+            return candidate;
+        }
+
+        for (int j = limit - 1; j >= 0; j--) {
+            if (!steps.get(j).inferred() || candidate.get(j)) {
+                continue;
+            }
+            seed.set(j);
+            candidate = computeSameFamilyCaptureClosure(steps, seed, limit);
+            if (isCandidateMaterializationSound(
+                file,
+                sourceText,
+                steps,
+                candidate,
+                limit,
+                origSnapshot,
+                cleanStateA,
+                origSlotStart,
+                origSlotEnd
+            )) {
+                return candidate;
+            }
+        }
+        return candidate;
+    }
+
+    private static BitSet computeSameFamilyCaptureClosure(
+        List<StvnTypeResolver.SumTrajectoryStep> steps,
+        BitSet seed,
+        int limit
+    ) {
+        BitSet closure = (BitSet) seed.clone();
+        for (int j = limit - 1; j >= 0; j--) {
+            if (!steps.get(j).inferred() || closure.get(j)) {
+                continue;
+            }
+            SumConstructorFamily outerFamily = SumConstructorFamily.fromInsertToken(steps.get(j).insertToken());
+            if (outerFamily == null) {
+                continue;
+            }
+            for (int m = j + 1; m <= limit; m++) {
+                if (closure.get(m)) {
+                    SumConstructorFamily innerFamily = SumConstructorFamily.fromInsertToken(steps.get(m).insertToken());
+                    if (outerFamily == innerFamily) {
+                        closure.set(j);
+                        break;
+                    }
+                }
+            }
+        }
+        return closure;
+    }
+
+    private static boolean isCandidateMaterializationSound(
+        PsiFile file,
+        String sourceText,
+        List<StvnTypeResolver.SumTrajectoryStep> steps,
+        BitSet candidate,
+        int limit,
+        StvnCompiledDocumentCache.CompiledSnapshot origSnapshot,
+        boolean cleanStateA,
+        int origSlotStart,
+        int origSlotEnd
+    ) {
+        Map<Integer, List<String>> tokensByOffset = buildTokensByOffset(steps, candidate, limit);
+        if (tokensByOffset.isEmpty()) {
+            return true;
+        }
+        List<Map.Entry<Integer, List<String>>> reverseEdits = new ArrayList<>(tokensByOffset.entrySet());
+        reverseEdits.sort(Comparator.comparingInt((Map.Entry<Integer, List<String>> e) -> e.getKey()).reversed());
+
+        StringBuilder sb = new StringBuilder(sourceText);
+        int insertedDelta = 0;
+        int minEditOffset = origSlotStart;
+        for (var entry : reverseEdits) {
+            int off = entry.getKey();
+            if (off < 0 || off > sb.length()) {
+                return false;
+            }
+            String ins = String.join(" ", entry.getValue()) + " ";
+            sb.insert(off, ins);
+            insertedDelta += ins.length();
+            if (off < minEditOffset) {
+                minEditOffset = off;
+            }
+        }
+
+        String candidateText = sb.toString();
+        StvnCompilationResult<StvnDocument> probe = StvnCompiledDocumentCache.probeCompileCandidateText(file, candidateText);
+
+        if (cleanStateA) {
+            if (probe.hasErrors() || probe.document().isEmpty()) {
+                return false;
+            }
+            StvnValue candPayload = probe.document().get().payload().orElse(null);
+            return Objects.equals(origSnapshot.payload().orElse(null), candPayload);
+        }
+
+        int shiftedEnd = origSlotEnd + insertedDelta;
+        for (StvnDiagnostic diag : probe.diagnostics()) {
+            if (diag.severity() == StvnDiagnostic.DiagnosticSeverity.ERROR
+                    && diag.startOffset() >= 0
+                    && diag.startOffset() < shiftedEnd
+                    && diag.endOffset() > minEditOffset) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<Integer, List<String>> buildTokensByOffset(
+        List<StvnTypeResolver.SumTrajectoryStep> steps,
+        BitSet selectedSteps,
+        int limit
+    ) {
+        Map<Integer, List<String>> tokensByOffset = new LinkedHashMap<>();
+        for (int i = 0; i <= limit && i < steps.size(); i++) {
+            if (selectedSteps.get(i) && steps.get(i).inferred()) {
+                var step = steps.get(i);
+                tokensByOffset.computeIfAbsent(step.anchorStartOffset(), k -> new ArrayList<>()).add(step.insertToken());
+            }
+        }
+        return tokensByOffset;
+    }
+
     private @NotNull InlayPresentation createTypeSegmentPresentation(
         @NotNull String segmentText,
         @Nullable PsiElement targetElement
@@ -394,14 +587,22 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
         });
     }
 
-    private static String buildPrefixInsertionPreview(
+    private static String buildMinimalInsertionPreview(
         List<StvnTypeResolver.SumTrajectoryStep> steps,
         int inclusiveStepIndex
     ) {
-        List<String> tokens = new ArrayList<>();
+        if (steps.isEmpty() || inclusiveStepIndex < 0) {
+            return "";
+        }
         int limit = Math.min(inclusiveStepIndex, steps.size() - 1);
+        BitSet seed = new BitSet(limit + 1);
+        if (steps.get(limit).inferred()) {
+            seed.set(limit);
+        }
+        BitSet closure = computeSameFamilyCaptureClosure(steps, seed, limit);
+        List<String> tokens = new ArrayList<>();
         for (int i = 0; i <= limit; i++) {
-            if (steps.get(i).inferred()) {
+            if (closure.get(i) && steps.get(i).inferred()) {
                 tokens.add(steps.get(i).insertToken());
             }
         }

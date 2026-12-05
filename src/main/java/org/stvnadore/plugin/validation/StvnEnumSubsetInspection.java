@@ -196,9 +196,16 @@ public final class StvnEnumSubsetInspection extends LocalInspectionTool {
     ) {
         var entries = metaMap.getMetadataEntryList();
         var filterEntries = new ArrayList<MetadataFilter>();
+        Set<String> seenFilterKeywords = new HashSet<>();
         for (var entry : entries) {
-            if (entry.getMetadataFilter() != null) {
-                filterEntries.add(entry.getMetadataFilter());
+            var filter = entry.getMetadataFilter();
+            if (filter != null) {
+                String fKw = filter.getNode().findChildByType(StvnTypes.KW_FILTER_INCL) != null
+                    ? StvnVocabulary.FACET_KW_FILTER_INCL
+                    : StvnVocabulary.FACET_KW_FILTER_EXCL;
+                if (seenFilterKeywords.add(fKw)) {
+                    filterEntries.add(filter);
+                }
             }
         }
         if (filterEntries.isEmpty()) {

@@ -239,6 +239,72 @@ public final class StvnSimpleStringHighlightingLexerTest extends BasePlatformTes
         }
     }
 
+    public void testAstralEscapeCodePointBoundariesAndForbiddenScalarGuards() {
+        var lexer = new StvnSyntaxHighlighter().getHighlightingLexer();
+        String microscope = "\uD83D\uDD2C"; // U+1F52C
+
+        // 1. "\🔬" -> 3-UTF-16-char INVALID_CHARACTER_ESCAPE_TOKEN [1, 4) (zero low-surrogate tear)
+        assertEquals(
+            List.of(
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\""),
+                new TokenSlice(StringEscapesTokenTypes.INVALID_CHARACTER_ESCAPE_TOKEN, "\\" + microscope),
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "x\"")
+            ),
+            tokenizeStrictMonotonic(lexer, "\"\\" + microscope + "x\"")
+        );
+
+        // 2. backslash-u + "12🔬4" -> 7-UTF-16-char INVALID_UNICODE_ESCAPE_TOKEN [1, 8) (4 code points)
+        assertEquals(
+            List.of(
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\""),
+                new TokenSlice(StringEscapesTokenTypes.INVALID_UNICODE_ESCAPE_TOKEN, "\\u12" + microscope + "4"),
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "z\"")
+            ),
+            tokenizeStrictMonotonic(lexer, "\"\\u12" + microscope + "4z\"")
+        );
+
+        // 3. backslash-u + "123🔬" -> 7-UTF-16-char INVALID_UNICODE_ESCAPE_TOKEN [1, 8)
+        assertEquals(
+            List.of(
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\""),
+                new TokenSlice(StringEscapesTokenTypes.INVALID_UNICODE_ESCAPE_TOKEN, "\\u123" + microscope),
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\"")
+            ),
+            tokenizeStrictMonotonic(lexer, "\"\\u123" + microscope + "\"")
+        );
+
+        // 4. Safeguard 1: backslash + raw U+200B stops at [1, 2) before forbidden raw scalar U+200B
+        assertEquals(
+            List.of(
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\""),
+                new TokenSlice(StringEscapesTokenTypes.INVALID_CHARACTER_ESCAPE_TOKEN, "\\"),
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\u200B\"")
+            ),
+            tokenizeStrictMonotonic(lexer, "\"\\\u200B\"")
+        );
+
+        // 5. Safeguard 1: backslash-u + "12" + raw U+200B + "4" stops at [1, 5) before forbidden U+200B
+        assertEquals(
+            List.of(
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\""),
+                new TokenSlice(StringEscapesTokenTypes.INVALID_UNICODE_ESCAPE_TOKEN, "\\u12"),
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\u200B4\"")
+            ),
+            tokenizeStrictMonotonic(lexer, "\"\\u12\u200B4\"")
+        );
+
+        // 6. Unpaired high surrogate after backslash stops at [1, 2)
+        var subLexer = new StvnSimpleStringHighlightingLexer();
+        assertEquals(
+            List.of(
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\""),
+                new TokenSlice(StringEscapesTokenTypes.INVALID_CHARACTER_ESCAPE_TOKEN, "\\"),
+                new TokenSlice(StvnTypes.LITERAL_STRING_SIMPLE, "\uD83Dx\"")
+            ),
+            tokenizeStrictMonotonic(subLexer, "\"\\\uD83Dx\"")
+        );
+    }
+
     private static List<TokenSlice> tokenizeStrictMonotonic(Lexer lexer, String source) {
         var out = new ArrayList<TokenSlice>();
         lexer.start(source);

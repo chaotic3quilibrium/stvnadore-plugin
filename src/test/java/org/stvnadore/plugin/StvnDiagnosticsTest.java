@@ -7,6 +7,7 @@ import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.stvnadore.core.StvnSourceOffsets;
 import org.stvnadore.plugin.actions.StvnSchemaSkeletonIntentionAction;
 import org.stvnadore.plugin.validation.StvnDiagnosticFormatter;
 import org.stvnadore.plugin.validation.StvnMapAutoHealerQuickFix;
@@ -5336,7 +5337,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .toList();
         assertEquals("Expected exactly 1 WARNING on :type", 1, typeWarnings.size());
         assertNotNull(typeWarnings.get(0).getDescription());
-        assertTrue(typeWarnings.get(0).getDescription().contains("underlying base ':String' \u2014 payload evaluation is suspended"));
+        assertTrue(typeWarnings.get(0).getDescription().contains("underlying base ':String') \u2014 payload evaluation is suspended"));
 
         var text = myFixture.getEditor().getDocument().getText();
         var typeOffset = text.lastIndexOf(":BrokenRegex");
@@ -6943,22 +6944,25 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertFalse("Contract expectations must not be empty for " + fileName, expectations.isEmpty());
 
         myFixture.configureByFile(relativeFixturePath);
+        var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
         var highlights = myFixture.doHighlighting();
         assertZeroRawCompilerJargon(highlights, fileName);
 
         for (var exp : expectations) {
+            var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
             boolean expectsWarning = "#WARNING".equals(exp.severityTag());
             var matched = highlights.stream()
                 .filter(h -> expectsWarning
                     ? (h.getSeverity() == HighlightSeverity.WARNING || h.getSeverity() == HighlightSeverity.WEAK_WARNING)
                     : h.getSeverity() == HighlightSeverity.ERROR)
-                .filter(h -> h.getStartOffset() == exp.startOffset() && h.getEndOffset() == exp.endOffset())
+                .filter(h -> h.getStartOffset() == utf16Span.startOffset() && h.getEndOffset() == utf16Span.endOffset())
                 .filter(h -> h.getDescription() != null
                     && (h.getDescription().contains(exp.messageSubstring())
                         || h.getDescription().contains(exp.symbolicId())
                         || h.getDescription().contains(":" + exp.canonicalCode() + "-")))
                 .findFirst();
-            assertTrue("Missing coordinate-pinned highlight at [" + exp.startOffset() + ", " + exp.endOffset() + "] for "
+            assertTrue("Missing coordinate-pinned highlight at UTF-16 [" + utf16Span.startOffset() + ", "
+                + utf16Span.endOffset() + "] (USV [" + exp.startOffset() + ", " + exp.endOffset() + "]) for "
                 + exp.canonicalCode() + "/" + exp.symbolicId() + " ('" + exp.messageSubstring() + "') in " + fileName
                 + "; actual=" + highlights, matched.isPresent());
         }
@@ -7183,6 +7187,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
             var relativePath = Paths.get(getTestDataPath()).relativize(fixturePath).toString().replace('\\', '/');
             myFixture.configureByFile(relativePath);
+            var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
             var highlights = myFixture.doHighlighting();
             assertZeroRawCompilerJargon(highlights, fileName);
 
@@ -7197,16 +7202,17 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                 expectations.size(), warnings.size());
 
             for (var exp : expectations) {
+                var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
                 String expectedTag = "[stvn-core:" + exp.canonicalCode() + "-" + exp.symbolicId() + "]";
                 boolean matched = warnings.stream().anyMatch(h ->
-                    h.getStartOffset() == exp.startOffset()
-                        && h.getEndOffset() == exp.endOffset()
+                    h.getStartOffset() == utf16Span.startOffset()
+                        && h.getEndOffset() == utf16Span.endOffset()
                         && h.getDescription() != null
                         && h.getDescription().contains(expectedTag)
                         && h.getDescription().contains(exp.messageSubstring())
                 );
-                assertTrue("Pass A missing exact warning [" + expectedTag + "] at [" + exp.startOffset() + ", "
-                    + exp.endOffset() + ") in " + fileName + ". Actual warnings: " + warnings, matched);
+                assertTrue("Pass A missing exact warning [" + expectedTag + "] at UTF-16 [" + utf16Span.startOffset()
+                    + ", " + utf16Span.endOffset() + ") in " + fileName + ". Actual warnings: " + warnings, matched);
             }
         }
         assertEquals("Expected 61 total warning contract rows across the 7 sidecars", 61, totalContractRows);
@@ -7228,6 +7234,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
                 var relativePath = Paths.get(getTestDataPath()).relativize(fixturePath).toString().replace('\\', '/');
                 myFixture.configureByFile(relativePath);
+                var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
                 var highlights = myFixture.doHighlighting();
                 assertZeroRawCompilerJargon(highlights, fileName);
 
@@ -7257,16 +7264,18 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                     + fileName + ": " + contractWarnings, expectations.size(), contractWarnings.size());
 
                 for (var exp : expectations) {
+                    var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
                     String expectedTag = "[stvn-plugin:" + exp.canonicalCode() + "-" + exp.symbolicId() + "]";
                     boolean matched = contractWarnings.stream().anyMatch(h ->
-                        h.getStartOffset() == exp.startOffset()
-                            && h.getEndOffset() == exp.endOffset()
+                        h.getStartOffset() == utf16Span.startOffset()
+                            && h.getEndOffset() == utf16Span.endOffset()
                             && h.getDescription() != null
                             && h.getDescription().contains(expectedTag)
                             && h.getDescription().contains(exp.messageSubstring())
                     );
-                    assertTrue("Pass B missing exact warning [" + expectedTag + "] at [" + exp.startOffset() + ", "
-                        + exp.endOffset() + ") in " + fileName + ". Actual warnings: " + contractWarnings, matched);
+                    assertTrue("Pass B missing exact warning [" + expectedTag + "] at UTF-16 ["
+                        + utf16Span.startOffset() + ", " + utf16Span.endOffset() + ") in " + fileName
+                        + ". Actual warnings: " + contractWarnings, matched);
                 }
             }
         } finally {
@@ -7294,6 +7303,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                 target.expectedErrors(), expectations.size());
 
             myFixture.configureByFile(target.relativePath());
+            var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
             var highlights = myFixture.doHighlighting();
             assertZeroRawCompilerJargon(highlights, target.relativePath());
 
@@ -7304,15 +7314,16 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                 target.expectedErrors(), errors.size());
 
             for (var exp : expectations) {
+                var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
                 boolean matched = errors.stream().anyMatch(h ->
-                    h.getStartOffset() == exp.startOffset()
-                        && h.getEndOffset() == exp.endOffset()
+                    h.getStartOffset() == utf16Span.startOffset()
+                        && h.getEndOffset() == utf16Span.endOffset()
                         && h.getDescription() != null
                         && h.getDescription().contains(exp.messageSubstring())
                 );
                 assertTrue("Pass A missing exact ERROR [" + exp.canonicalCode() + " / " + exp.symbolicId()
-                    + "] at [" + exp.startOffset() + ", " + exp.endOffset() + ") in " + target.relativePath()
-                    + ". Actual errors: " + errors, matched);
+                    + "] at UTF-16 [" + utf16Span.startOffset() + ", " + utf16Span.endOffset() + ") in "
+                    + target.relativePath() + ". Actual errors: " + errors, matched);
             }
         }
 
@@ -7332,6 +7343,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                 var expectations = parseErrorContract(contractPath, fixturePath.getFileName().toString());
 
                 myFixture.configureByFile(target.relativePath());
+                var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
                 var highlights = myFixture.doHighlighting();
                 assertZeroRawCompilerJargon(highlights, target.relativePath());
 
@@ -7365,15 +7377,71 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                     + target.relativePath() + ", got: " + specWarnings, specWarnings.isEmpty());
 
                 for (var exp : expectations) {
+                    var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
                     boolean matched = errors.stream().anyMatch(h ->
-                        h.getStartOffset() == exp.startOffset()
-                            && h.getEndOffset() == exp.endOffset()
+                        h.getStartOffset() == utf16Span.startOffset()
+                            && h.getEndOffset() == utf16Span.endOffset()
                             && h.getDescription() != null
                             && h.getDescription().contains(exp.messageSubstring())
                     );
                     assertTrue("Pass B missing exact ERROR [" + exp.canonicalCode() + " / " + exp.symbolicId()
-                        + "] at [" + exp.startOffset() + ", " + exp.endOffset() + ") in " + target.relativePath()
-                        + ". Actual errors: " + errors, matched);
+                        + "] at UTF-16 [" + utf16Span.startOffset() + ", " + utf16Span.endOffset() + ") in "
+                        + target.relativePath() + ". Actual errors: " + errors, matched);
+                }
+            }
+        } finally {
+            myFixture.disableInspections(allStvnInspections);
+        }
+    }
+
+    public void testGauntletV12AstralOffsetsAndDuplicateMutexContractsPassAAndPassB() throws Exception {
+        record FixtureExpectedCount(String relativePath, int expectedErrors) {}
+        var targets = java.util.List.of(
+            new FixtureExpectedCount("syntax/invalid/structure/astral_comment_section_order_and_bare_boolean.stvn", 3),
+            new FixtureExpectedCount("syntax/invalid/strings/astral_scalar_pass1_pass2_pass3_and_intra_token_escapes.stvn", 8),
+            new FixtureExpectedCount("syntax/invalid/facets/duplicate_same_keyword_across_mutex_groups.stvn", 11)
+        );
+
+        // Pass A: 0 local inspections enabled
+        for (var target : targets) {
+            assertDiagnosticContract(target.relativePath());
+            var errors = myFixture.doHighlighting().stream()
+                .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+                .toList();
+            assertEquals("Pass A (0 inspections) exact ERROR count mismatch in " + target.relativePath() + ": " + errors,
+                target.expectedErrors(), errors.size());
+        }
+
+        // Pass B: All 30 STVN local inspections enabled — verify zero secondary mutex stacking or duplicates
+        var allStvnInspections = com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+            .filter(ep -> "STVN".equals(ep.language))
+            .map(ep -> (com.intellij.codeInspection.LocalInspectionTool) ep.instantiateTool())
+            .toArray(com.intellij.codeInspection.LocalInspectionTool[]::new);
+        assertEquals("Expected all 30 STVN local inspections registered in plugin.xml", 30, allStvnInspections.length);
+        myFixture.enableInspections(allStvnInspections);
+        try {
+            var tagPattern = Pattern.compile("\\[(stvn-core|stvn-plugin):([A-Z0-9_-]+)\\]");
+            for (var target : targets) {
+                assertDiagnosticContract(target.relativePath());
+                var highlights = myFixture.doHighlighting();
+                var errors = highlights.stream()
+                    .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+                    .toList();
+                assertEquals("Pass B (30 inspections) exact ERROR count mismatch in " + target.relativePath() + ": " + errors,
+                    target.expectedErrors(), errors.size());
+
+                var seenKeys = new java.util.HashSet<String>();
+                for (var h : highlights) {
+                    var desc = h.getDescription();
+                    if (desc == null) continue;
+                    assertFalse("Zero ERR_MUTUALLY_EXCLUSIVE_FACETS stacking allowed on " + target.relativePath()
+                        + ": " + desc, desc.contains("ERR_MUTUALLY_EXCLUSIVE_FACETS"));
+                    var m = tagPattern.matcher(desc);
+                    if (m.find()) {
+                        String key = h.getStartOffset() + ":" + h.getEndOffset() + ":" + m.group(2);
+                        assertTrue("Duplicate diagnostic at " + key + " in " + target.relativePath() + ": " + desc,
+                            seenKeys.add(key));
+                    }
                 }
             }
         } finally {

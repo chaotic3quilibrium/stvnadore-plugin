@@ -219,7 +219,12 @@ public final class StvnExternalAnnotator
                 var config = info.systemMode()
                     ? new StvnParserConfig(false, StvnParserConfig.DEFAULT_MAX_DIAGNOSTICS, true)
                     : StvnParserConfig.DEFAULT;
-                var compilationResult = StvnCompiler.compileToResult(info.text(), resolvedPath, config);
+                var compilationResult = StvnCompiledDocumentCache.projectCompilationResultToUtf16(
+                    info.text(),
+                    activeNormalizedPath,
+                    null,
+                    StvnCompiler.compileToResult(info.text(), resolvedPath, config)
+                );
                 var diags = new ArrayList<>(compilationResult.diagnostics());
                 if (layer1Diag != null) {
                     boolean alreadyEmitted = diags.stream().anyMatch(d ->
@@ -1285,6 +1290,22 @@ public final class StvnExternalAnnotator
                     }
                 }
 
+                // Pass A duplicate metadata facet removal quick-fix (E008-ERR_DUPLICATE_METADATA_FACET)
+                if (DiagnosticBag.ERR_DUPLICATE_METADATA_FACET.equals(diagnosticId)
+                        || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(
+                            diagnosticId,
+                            StvnDiagnosticCodes.ERR_DUPLICATE_METADATA_FACET
+                        )
+                        || rawMessage.contains(": Duplicate facet '")) {
+                    var dupFacetLeaf = file.findElementAt(range.getStartOffset());
+                    var dupFacetEntry = RemoveRedundantFacetQuickFix.resolveMetadataEntry(dupFacetLeaf);
+                    if (dupFacetEntry != null) {
+                        annotationBuilder = annotationBuilder.withFix(
+                            new RemoveRedundantFacetQuickFix(dupFacetEntry, "", "Remove duplicate facet")
+                        );
+                    }
+                }
+
                 // Pass A :String '#size <N>' cardinality quick-fixes (ERR_STRING_CARDINALITY_PROHIBITED)
                 if (DiagnosticBag.ERR_STRING_CARDINALITY_PROHIBITED.equals(diagnosticId)
                         || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(
@@ -1689,7 +1710,7 @@ public final class StvnExternalAnnotator
                         ? "Schema '" + aliasName
                             + "' has constraint errors at definition site in "
                             + StvnVocabulary.KEYWORD_DEFS
-                            + " (underlying base '" + fallbackBase + "' \u2014 payload evaluation is suspended)"
+                            + " (underlying base '" + fallbackBase + "') \u2014 payload evaluation is suspended"
                         : "Schema '" + aliasName
                             + "' does not resolve to a base type in "
                             + StvnVocabulary.KEYWORD_DEFS
@@ -1981,21 +2002,7 @@ public final class StvnExternalAnnotator
         StvnDiagnostic diag,
         String activeNormalizedPath
     ) {
-        if (diag.sourcePath().isEmpty()) {
-            return false;
-        }
-        String diagPath = diag.sourcePath().get();
-        if (!activeNormalizedPath.isEmpty()) {
-            return !diagPath.equals(activeNormalizedPath);
-        }
-        var virtualFile = file.getVirtualFile();
-        if (virtualFile == null) {
-            return false;
-        }
-        String vfPath = StvnSchemaFlattener.normalizePath(virtualFile.getPath());
-        String strippedVf = vfPath.replaceFirst("^/+", "");
-        return !diagPath.equals(vfPath)
-            && (strippedVf.isEmpty() || !diagPath.endsWith("/" + strippedVf));
+        return StvnCompiledDocumentCache.isDiagnosticFromIncludedFile(file, diag, activeNormalizedPath);
     }
 
     private record IncludeNode(

@@ -20,6 +20,8 @@ import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.psi.*;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Validates STVN 2.0.0 temporal mode and scale facet requirements.
@@ -116,10 +118,14 @@ public final class StvnTemporalModeInspection extends LocalInspectionTool {
             var scaleEntries = new ArrayList<MetadataEntry>();
             var scaleKeywords = new ArrayList<String>();
             if (metaMap != null) {
+                Set<String> seenScales = new HashSet<>();
                 for (var e : metaMap.getMetadataEntryList()) {
                     if (KeepOnlyTemporalFacetQuickFix.isScaleEntry(e)) {
-                        scaleEntries.add(e);
-                        scaleKeywords.add(KeepOnlyTemporalFacetQuickFix.extractTemporalKeyword(e));
+                        String kw = KeepOnlyTemporalFacetQuickFix.extractTemporalKeyword(e);
+                        if (seenScales.add(kw)) {
+                            scaleEntries.add(e);
+                            scaleKeywords.add(kw);
+                        }
                     }
                 }
             }
@@ -173,10 +179,14 @@ public final class StvnTemporalModeInspection extends LocalInspectionTool {
             var modeEntries = new ArrayList<MetadataEntry>();
             var modeKeywords = new ArrayList<String>();
             if (metaMap != null) {
+                Set<String> seenModes = new HashSet<>();
                 for (var e : metaMap.getMetadataEntryList()) {
                     if (KeepOnlyTemporalFacetQuickFix.isModeEntry(e)) {
-                        modeEntries.add(e);
-                        modeKeywords.add(KeepOnlyTemporalFacetQuickFix.extractTemporalKeyword(e));
+                        String kw = KeepOnlyTemporalFacetQuickFix.extractTemporalKeyword(e);
+                        if (seenModes.add(kw)) {
+                            modeEntries.add(e);
+                            modeKeywords.add(kw);
+                        }
                     }
                 }
             }

@@ -35,6 +35,7 @@ import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
+import javax.swing.table.TableModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.Component;
 import java.awt.FontMetrics;
@@ -45,6 +46,7 @@ import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -67,7 +69,30 @@ public final class StvnNamespaceColumnManager {
     private static final int CELL_HORIZONTAL_INSET_PX = 8;
     private static final int INITIAL_TARGET_VIEWPORT_WIDTH_PX = 900;
 
+    /**
+     * Parameterized column layout and tooltip configuration for spreadsheet-grade STVN popups.
+     *
+     * @param compactRightLockedColumnIndex model index of the default-locked right-aligned numeric count/depth column
+     * @param stretchUnlockedColumnIndex    model index of the primary wide unlocked column absorbing spare initial viewport width
+     * @param targetInitialViewportWidthPx  target unscaled initial viewport width in pixels
+     * @param initialUnlockedUnscaledWidths initial unscaled widths for unlocked columns prior to content measurement
+     * @param contentCapUnscaledWidths      unscaled cap widths during initial content measurement
+     * @param contentFloorUnscaledWidths    unscaled floor widths during initial content measurement
+     * @param headerTooltipProvider         function returning a header tooltip for a given {@code modelCol}, or {@code null}
+     */
+    public record ColumnSchemaConfig(
+        int compactRightLockedColumnIndex,
+        int stretchUnlockedColumnIndex,
+        int targetInitialViewportWidthPx,
+        int[] initialUnlockedUnscaledWidths,
+        int[] contentCapUnscaledWidths,
+        int[] contentFloorUnscaledWidths,
+        IntFunction<@Nullable String> headerTooltipProvider
+    ) {
+    }
+
     private final JBTable table;
+    private final ColumnSchemaConfig schemaConfig;
     private final StvnDividerGuardedRowSorter rowSorter;
     private final TableCellRenderer delegateHeaderRenderer;
     private final StvnNamespaceCellRenderer cellRenderer;
@@ -84,9 +109,43 @@ public final class StvnNamespaceColumnManager {
     private IntSupplier preservedSuffixLengthSupplier = () -> StvnCellTextEllipsizer.DEFAULT_SUFFIX_CODE_POINTS;
 
     StvnNamespaceColumnManager(JBTable table, JBScrollPane scrollPane, StvnNamespaceTableModel tableModel) {
+        this(
+            table,
+            scrollPane,
+            tableModel,
+            new ColumnSchemaConfig(
+                StvnNamespaceTableModel.COL_USE_DEPTH,
+                StvnNamespaceTableModel.COL_RESOLVED_TYPE,
+                INITIAL_TARGET_VIEWPORT_WIDTH_PX,
+                new int[]{175, 160, 200, 270},
+                new int[]{230, 210, 250, 420},
+                new int[]{150, 140, 175, 250},
+                modelCol -> null
+            )
+        );
+    }
+
+    /**
+     * Constructs a parameterized spreadsheet column manager for {@code table}, {@code scrollPane}, and {@code tableModel}.
+     *
+     * @param table        target {@link JBTable}
+     * @param scrollPane   enclosing {@link JBScrollPane}
+     * @param tableModel   backing {@link TableModel}
+     * @param schemaConfig column schema configuration
+     */
+    public StvnNamespaceColumnManager(
+        JBTable table,
+        JBScrollPane scrollPane,
+        TableModel tableModel,
+        ColumnSchemaConfig schemaConfig
+    ) {
         this.table = table;
+        this.schemaConfig = schemaConfig;
         this.lockedByModelColumn = new boolean[tableModel.getColumnCount()];
-        this.lockedByModelColumn[StvnNamespaceTableModel.COL_USE_DEPTH] = true;
+        int compactIdx = schemaConfig.compactRightLockedColumnIndex();
+        if (compactIdx >= 0 && compactIdx < this.lockedByModelColumn.length) {
+            this.lockedByModelColumn[compactIdx] = true;
+        }
 
         Icon rawLock = AllIcons.Ide.Readonly;
         float scaleFactor = rawLock.getIconWidth() > 0
@@ -116,8 +175,10 @@ public final class StvnNamespaceColumnManager {
         table.setDefaultRenderer(Integer.class, this.cellRenderer);
         table.setAutoCreateColumnsFromModel(false);
 
-        int useDepthViewCol = table.convertColumnIndexToView(StvnNamespaceTableModel.COL_USE_DEPTH);
-        this.exactUseDepthHeaderWidth = computeExactUseDepthHeaderWidth(useDepthViewCol);
+        int compactViewCol = compactIdx >= 0 ? table.convertColumnIndexToView(compactIdx) : -1;
+        this.exactUseDepthHeaderWidth = compactViewCol >= 0
+            ? computeExactUseDepthHeaderWidth(compactViewCol)
+            : 0;
 
         initializeDefaultColumnWidths();
         installHeaderDividerAndContextMenuListeners(header);
@@ -127,7 +188,13 @@ public final class StvnNamespaceColumnManager {
         this.activeScopeSupplier = activeScopeSupplier;
     }
 
-    void setEllipsisSettingsSuppliers(
+    /**
+     * Configures dynamic cell-ellipsis settings suppliers.
+     *
+     * @param ellipsisModeSupplier          supplier returning {@link NamespaceEllipsisMode}
+     * @param preservedSuffixLengthSupplier supplier returning preserved trailing suffix length in code points
+     */
+    public void setEllipsisSettingsSuppliers(
         Supplier<NamespaceEllipsisMode> ellipsisModeSupplier,
         IntSupplier preservedSuffixLengthSupplier
     ) {
@@ -135,15 +202,31 @@ public final class StvnNamespaceColumnManager {
         this.preservedSuffixLengthSupplier = preservedSuffixLengthSupplier;
     }
 
-    int getExactUseDepthHeaderWidth() {
+    /**
+     * Returns the exact pixel width computed for the default-locked compact numeric column header.
+     *
+     * @return exact locked header pixel width
+     */
+    public int getExactUseDepthHeaderWidth() {
         return exactUseDepthHeaderWidth;
     }
 
-    StvnDividerGuardedRowSorter getRowSorter() {
+    /**
+     * Returns the divider-guarded row sorter attached to {@code table}.
+     *
+     * @return divider-guarded row sorter
+     */
+    public StvnDividerGuardedRowSorter getRowSorter() {
         return rowSorter;
     }
 
-    boolean isModelColumnLocked(int modelCol) {
+    /**
+     * Returns whether {@code modelCol} currently has its width locked.
+     *
+     * @param modelCol model column index
+     * @return {@code true} if locked
+     */
+    public boolean isModelColumnLocked(int modelCol) {
         return modelCol >= 0 && modelCol < lockedByModelColumn.length && lockedByModelColumn[modelCol];
     }
 
@@ -221,7 +304,13 @@ public final class StvnNamespaceColumnManager {
         return Math.max(table.getPreferredSize().width, Math.max(summedWidths, cm.getTotalColumnWidth()));
     }
 
-    void setViewColumnLocked(int viewCol, boolean locked) {
+    /**
+     * Locks or unlocks {@code viewCol} at its current pixel width.
+     *
+     * @param viewCol view column index
+     * @param locked  {@code true} to lock width; {@code false} to unlock
+     */
+    public void setViewColumnLocked(int viewCol, boolean locked) {
         if (viewCol < 0 || viewCol >= table.getColumnCount()) {
             return;
         }
@@ -240,7 +329,13 @@ public final class StvnNamespaceColumnManager {
         refreshTableAndHeaderLayout();
     }
 
-    boolean rightSizeViewColumnIfUnlocked(int viewCol) {
+    /**
+     * Right-sizes {@code viewCol} to its unconstrained header and cell content width when unlocked.
+     *
+     * @param viewCol view column index
+     * @return {@code true} if {@code viewCol} was unlocked and right-sized
+     */
+    public boolean rightSizeViewColumnIfUnlocked(int viewCol) {
         if (viewCol < 0 || viewCol >= table.getColumnCount() || isViewColumnLocked(viewCol)) {
             return false;
         }
@@ -317,23 +412,17 @@ public final class StvnNamespaceColumnManager {
         }
     }
 
-    void applyInitialContentWidthsIfUnmodified() {
+    /**
+     * Applies initial bounded content widths once on the first non-empty table load unless the user
+     * has already customized column widths.
+     */
+    public void applyInitialContentWidthsIfUnmodified() {
         if (userCustomizedWidths || initialContentWidthsApplied || table.getRowCount() == 0) {
             return;
         }
         initialContentWidthsApplied = true;
-        int[] caps = {
-            JBUI.scale(230),
-            JBUI.scale(210),
-            JBUI.scale(250),
-            JBUI.scale(420)
-        };
-        int[] floors = {
-            JBUI.scale(150),
-            JBUI.scale(140),
-            JBUI.scale(175),
-            JBUI.scale(250)
-        };
+        int[] unscaledCaps = schemaConfig.contentCapUnscaledWidths();
+        int[] unscaledFloors = schemaConfig.contentFloorUnscaledWidths();
         int totalAssigned = 0;
         TableColumnModel cm = table.getColumnModel();
         for (int viewCol = 0; viewCol < cm.getColumnCount(); viewCol++) {
@@ -344,26 +433,31 @@ public final class StvnNamespaceColumnManager {
                 continue;
             }
             int rightSized = computeRightSizedWidth(viewCol);
-            int idx = Math.min(modelCol, caps.length - 1);
-            int initialW = Math.max(floors[idx], Math.min(caps[idx], rightSized));
+            int cap = JBUI.scale(unscaledCaps[Math.min(modelCol, unscaledCaps.length - 1)]);
+            int floor = JBUI.scale(unscaledFloors[Math.min(modelCol, unscaledFloors.length - 1)]);
+            int initialW = Math.max(floor, Math.min(cap, rightSized));
             col.setPreferredWidth(initialW);
             col.setWidth(initialW);
             totalAssigned += initialW;
         }
-        int targetViewport = JBUI.scale(INITIAL_TARGET_VIEWPORT_WIDTH_PX);
-        int resolvedTypeViewCol = table.convertColumnIndexToView(StvnNamespaceTableModel.COL_RESOLVED_TYPE);
+        int targetViewport = JBUI.scale(schemaConfig.targetInitialViewportWidthPx());
+        int stretchModelCol = schemaConfig.stretchUnlockedColumnIndex();
+        int stretchViewCol = stretchModelCol >= 0 ? table.convertColumnIndexToView(stretchModelCol) : -1;
         if (totalAssigned < targetViewport
-                && resolvedTypeViewCol >= 0
-                && !isModelColumnLocked(StvnNamespaceTableModel.COL_RESOLVED_TYPE)) {
-            TableColumn resolvedCol = cm.getColumn(resolvedTypeViewCol);
-            int expanded = resolvedCol.getWidth() + (targetViewport - totalAssigned);
-            resolvedCol.setPreferredWidth(expanded);
-            resolvedCol.setWidth(expanded);
+                && stretchViewCol >= 0
+                && !isModelColumnLocked(stretchModelCol)) {
+            TableColumn stretchCol = cm.getColumn(stretchViewCol);
+            int expanded = stretchCol.getWidth() + (targetViewport - totalAssigned);
+            stretchCol.setPreferredWidth(expanded);
+            stretchCol.setWidth(expanded);
         }
         refreshTableAndHeaderLayout();
     }
 
-    void markInitialSnapshotComplete() {
+    /**
+     * Marks initial content width calculation complete.
+     */
+    public void markInitialSnapshotComplete() {
         this.initialContentWidthsApplied = true;
     }
 
@@ -387,7 +481,13 @@ public final class StvnNamespaceColumnManager {
         return bestCol;
     }
 
-    int computeRightSizedWidth(int viewCol) {
+    /**
+     * Computes the unconstrained right-sized pixel width for {@code viewCol}.
+     *
+     * @param viewCol view column index
+     * @return unconstrained right-sized column width in pixels
+     */
+    public int computeRightSizedWidth(int viewCol) {
         int modelCol = table.convertColumnIndexToModel(viewCol);
         int headerReq = measureHeaderWidth(viewCol, isModelColumnLocked(modelCol), true);
         int maxCellReq = 0;
@@ -408,6 +508,33 @@ public final class StvnNamespaceColumnManager {
     }
 
     /**
+     * Resolves the custom header tooltip at {@code headerPoint} using {@link ColumnSchemaConfig#headerTooltipProvider()}.
+     *
+     * @param headerPoint point in {@link JTableHeader} coordinates
+     * @return localized STE header tooltip, or {@code null}
+     */
+    public @Nullable String resolveHeaderTooltip(Point headerPoint) {
+        JTableHeader header = table.getTableHeader();
+        if (header == null) {
+            return null;
+        }
+        int viewCol = header.columnAtPoint(headerPoint);
+        if (viewCol < 0 || viewCol >= table.getColumnCount()) {
+            return null;
+        }
+        int modelCol = table.convertColumnIndexToModel(viewCol);
+        String configured = schemaConfig.headerTooltipProvider().apply(modelCol);
+        if (configured != null) {
+            return configured;
+        }
+        if (modelCol == schemaConfig.compactRightLockedColumnIndex()
+                && modelCol == StvnNamespaceTableModel.COL_USE_DEPTH) {
+            return resolveUseDepthHeaderTooltip(activeScopeSupplier.get());
+        }
+        return null;
+    }
+
+    /**
      * Resolves the dynamic scope-aware header tooltip when hovering the {@code Use Depth} column
      * header ({@link StvnNamespaceTableModel#COL_USE_DEPTH}), returning {@code null} for all other headers.
      *
@@ -425,6 +552,10 @@ public final class StvnNamespaceColumnManager {
             return null;
         }
         int modelCol = table.convertColumnIndexToModel(viewCol);
+        String configured = schemaConfig.headerTooltipProvider().apply(modelCol);
+        if (configured != null) {
+            return configured;
+        }
         if (modelCol != StvnNamespaceTableModel.COL_USE_DEPTH) {
             return null;
         }
@@ -478,7 +609,13 @@ public final class StvnNamespaceColumnManager {
         return menu;
     }
 
-    @Nullable String resolveTruncatedCellTooltip(MouseEvent e) {
+    /**
+     * Resolves the full-text hover tooltip when hovering an ellipsized table cell.
+     *
+     * @param e mouse event in {@link JBTable} coordinates
+     * @return full untruncated cell string if truncated, or {@code null}
+     */
+    public @Nullable String resolveTruncatedCellTooltip(MouseEvent e) {
         Point p = e.getPoint();
         int row = table.rowAtPoint(p);
         int col = table.columnAtPoint(p);
@@ -491,21 +628,29 @@ public final class StvnNamespaceColumnManager {
     }
 
     private void initializeDefaultColumnWidths() {
-        int wName = JBUI.scale(175);
-        int wSource = JBUI.scale(160);
-        int wUpstream = JBUI.scale(200);
-        int targetTotal = JBUI.scale(INITIAL_TARGET_VIEWPORT_WIDTH_PX);
-        int wResolved = Math.max(
-            JBUI.scale(270),
-            targetTotal - (wName + wSource + wUpstream + exactUseDepthHeaderWidth)
-        );
-        int[] initialUnlocked = {wName, wSource, wUpstream, wResolved};
+        int[] unscaled = schemaConfig.initialUnlockedUnscaledWidths();
+        int targetTotal = JBUI.scale(schemaConfig.targetInitialViewportWidthPx());
+        int stretchModelCol = schemaConfig.stretchUnlockedColumnIndex();
+        int nonStretchSum = exactUseDepthHeaderWidth;
+        int[] initialUnlocked = new int[unscaled.length];
+        for (int i = 0; i < unscaled.length; i++) {
+            initialUnlocked[i] = JBUI.scale(unscaled[i]);
+            if (i != stretchModelCol) {
+                nonStretchSum += initialUnlocked[i];
+            }
+        }
+        if (stretchModelCol >= 0 && stretchModelCol < initialUnlocked.length) {
+            initialUnlocked[stretchModelCol] = Math.max(
+                initialUnlocked[stretchModelCol],
+                targetTotal - nonStretchSum
+            );
+        }
 
         TableColumnModel cm = table.getColumnModel();
         for (int viewCol = 0; viewCol < cm.getColumnCount(); viewCol++) {
             int modelCol = table.convertColumnIndexToModel(viewCol);
             TableColumn col = cm.getColumn(viewCol);
-            if (modelCol == StvnNamespaceTableModel.COL_USE_DEPTH) {
+            if (modelCol == schemaConfig.compactRightLockedColumnIndex()) {
                 applyLockedWidth(col, exactUseDepthHeaderWidth);
             } else {
                 int floor = computeMinHeaderFloorWidth(viewCol);
@@ -606,9 +751,9 @@ public final class StvnNamespaceColumnManager {
             table, headerValue, false, false, -1, viewCol
         );
         int modelCol = table.convertColumnIndexToModel(viewCol);
-        boolean isUseDepth = modelCol == StvnNamespaceTableModel.COL_USE_DEPTH;
+        boolean isCompactRight = modelCol == schemaConfig.compactRightLockedColumnIndex();
         Icon sortReserve = includeSortReserve ? createSortReserveIcon() : null;
-        configureHeaderComponent(comp, isUseDepth, includeLockIcon, sortReserve);
+        configureHeaderComponent(comp, isCompactRight, includeLockIcon, sortReserve);
         return comp.getPreferredSize().width + JBUI.scale(HEADER_ANTI_CLIP_GUARD_PX);
     }
 
@@ -721,18 +866,36 @@ public final class StvnNamespaceColumnManager {
         table.repaint();
     }
 
-    static final class StvnDividerGuardedRowSorter extends TableRowSorter<StvnNamespaceTableModel> {
+    /**
+     * Table row sorter that suppresses sort-order toggles while double-clicking or dragging a header divider.
+     */
+    public static final class StvnDividerGuardedRowSorter extends TableRowSorter<TableModel> {
         private boolean suppressSortToggle;
 
-        StvnDividerGuardedRowSorter(StvnNamespaceTableModel model) {
+        /**
+         * Constructs a divider-guarded row sorter for {@code model}.
+         *
+         * @param model backing table model
+         */
+        public StvnDividerGuardedRowSorter(TableModel model) {
             super(model);
         }
 
-        boolean isSuppressSortToggle() {
+        /**
+         * Returns whether sort-order toggles are currently suppressed due to divider interaction.
+         *
+         * @return {@code true} if suppressed
+         */
+        public boolean isSuppressSortToggle() {
             return suppressSortToggle;
         }
 
-        void setSuppressSortToggle(boolean suppressSortToggle) {
+        /**
+         * Enables or disables sort-order toggle suppression.
+         *
+         * @param suppressSortToggle {@code true} to suppress sort toggles
+         */
+        public void setSuppressSortToggle(boolean suppressSortToggle) {
             this.suppressSortToggle = suppressSortToggle;
         }
 
@@ -759,11 +922,20 @@ public final class StvnNamespaceColumnManager {
                 tbl, value, isSelected, hasFocus, row, column
             );
             int modelCol = tbl.convertColumnIndexToModel(column);
-            boolean isUseDepth = modelCol == StvnNamespaceTableModel.COL_USE_DEPTH;
+            boolean isCompactRight = modelCol == schemaConfig.compactRightLockedColumnIndex();
             Icon sortIcon = comp instanceof JLabel label ? label.getIcon() : null;
-            configureHeaderComponent(comp, isUseDepth, isModelColumnLocked(modelCol), sortIcon);
+            configureHeaderComponent(comp, isCompactRight, isModelColumnLocked(modelCol), sortIcon);
             if (comp instanceof JComponent jc) {
-                jc.setToolTipText(isUseDepth ? resolveUseDepthHeaderTooltip(activeScopeSupplier.get()) : null);
+                String configuredTooltip = schemaConfig.headerTooltipProvider().apply(modelCol);
+                if (configuredTooltip != null) {
+                    jc.setToolTipText(configuredTooltip);
+                } else {
+                    jc.setToolTipText(
+                        (isCompactRight && modelCol == StvnNamespaceTableModel.COL_USE_DEPTH)
+                            ? resolveUseDepthHeaderTooltip(activeScopeSupplier.get())
+                            : null
+                    );
+                }
             }
             return comp;
         }
@@ -782,7 +954,9 @@ public final class StvnNamespaceColumnManager {
             Component comp = super.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
             int modelCol = tbl.convertColumnIndexToModel(column);
             setHorizontalAlignment(
-                modelCol == StvnNamespaceTableModel.COL_USE_DEPTH ? SwingConstants.RIGHT : SwingConstants.LEFT
+                modelCol == schemaConfig.compactRightLockedColumnIndex()
+                    ? SwingConstants.RIGHT
+                    : SwingConstants.LEFT
             );
             setBorder(JBUI.Borders.empty(0, CELL_HORIZONTAL_INSET_PX));
 
@@ -823,7 +997,14 @@ public final class StvnNamespaceColumnManager {
         }
     }
 
-    record DualHeaderIcon(Icon left, int gap, Icon right) implements Icon {
+    /**
+     * Side-by-side header icon pairing a column lock badge with an active sort indicator.
+     *
+     * @param left  leading icon
+     * @param gap   horizontal pixel gap
+     * @param right trailing icon
+     */
+    public record DualHeaderIcon(Icon left, int gap, Icon right) implements Icon {
         @Override
         public void paintIcon(Component c, Graphics g, int x, int y) {
             int totalH = getIconHeight();

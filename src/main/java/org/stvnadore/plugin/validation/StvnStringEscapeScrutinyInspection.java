@@ -20,6 +20,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnStringCharacterPolicy;
+import org.stvnadore.plugin.StvnSimpleStringHighlightingLexer;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.psi.StvnTypes;
 import org.stvnadore.psi.Visitor;
@@ -207,7 +208,7 @@ public final class StvnStringEscapeScrutinyInspection extends LocalInspectionToo
                         i += 6;
                     }
                 }
-                default -> i += 2;
+                default -> i = StvnSimpleStringHighlightingLexer.computeInvalidCharacterEscapeEnd(text, i, contentEnd);
             }
         }
     }
@@ -253,7 +254,7 @@ public final class StvnStringEscapeScrutinyInspection extends LocalInspectionToo
                 int unit = parseFourHexDigits(text, i + 2, contentEnd);
                 i = (unit >= 0) ? (i + 6) : advancePastMalformedUnicodeEscape(text, i, contentEnd);
             } else {
-                i += 2;
+                i = StvnSimpleStringHighlightingLexer.computeInvalidCharacterEscapeEnd(text, i, contentEnd);
             }
         }
         return offsets;
@@ -287,13 +288,7 @@ public final class StvnStringEscapeScrutinyInspection extends LocalInspectionToo
     }
 
     private static int advancePastMalformedUnicodeEscape(String text, int backslashPos, int limit) {
-        int cursor = backslashPos + 2;
-        int scanned = 0;
-        while (cursor < limit && scanned < 4 && Character.digit(text.charAt(cursor), 16) >= 0) {
-            cursor++;
-            scanned++;
-        }
-        return cursor;
+        return StvnSimpleStringHighlightingLexer.advanceMalformedUnicodeEscape(text, backslashPos, limit);
     }
 
     private static void replaceLeafLiteralText(Project project, PsiElement element, String updatedLiteralText) {

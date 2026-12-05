@@ -10,14 +10,25 @@ import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnCompiler;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.ir.StvnSchema;
+import org.stvnadore.plugin.documentation.StvnTimeEpochFormatter;
+import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.psi.StvnSchemaFormatter;
+import org.stvnadore.plugin.reference.StvnConstantReference;
 import org.stvnadore.plugin.reference.StvnTypeReference;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
+import org.stvnadore.plugin.settings.StvnSettings;
 import org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil;
 import org.stvnadore.plugin.validation.StvnMetadataOrderInspection;
+import org.stvnadore.psi.CollectionValue;
 import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.DefsElement;
 import org.stvnadore.psi.DefsEntry;
+import org.stvnadore.psi.ExplicitEitherValue;
+import org.stvnadore.psi.ExplicitOptionValue;
+import org.stvnadore.psi.ExplicitUnionValue;
+import org.stvnadore.psi.IntegerLiteral;
+import org.stvnadore.psi.ListLiteral;
+import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.MetadataEntry;
 import org.stvnadore.psi.MetadataMap;
 import org.stvnadore.psi.PackageElement;
@@ -26,10 +37,13 @@ import org.stvnadore.psi.SchemaConstructor;
 import org.stvnadore.psi.SchemaType;
 import org.stvnadore.psi.StringLiteral;
 import org.stvnadore.psi.StvnTypes;
+import org.stvnadore.psi.TupleLiteral;
 import org.stvnadore.psi.TypeDefinition;
 import org.stvnadore.psi.UseMapAlias;
 import org.stvnadore.psi.Value;
+import org.stvnadore.psi.ValueKeyword;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -138,7 +152,10 @@ public final class StvnConstantLaw2QuickFixSupport {
             SchemaType constSchema
     ) {
         String targetCanonical = normalizeCanonicalSchemaForMatch(constSchema);
-        if (targetCanonical.isEmpty()) {
+        String synthesizedCanonical = normalizeShortBooleanFacetValues(
+            buildExtractedNominalSchemaText(constSchema, constDef.getValue())
+        );
+        if (targetCanonical.isEmpty() && synthesizedCanonical.isEmpty()) {
             return null;
         }
 
@@ -166,7 +183,9 @@ public final class StvnConstantLaw2QuickFixSupport {
                 continue;
             }
             String candidateCanonical = normalizeCanonicalSchemaForMatch(td.getSchemaType());
-            if (targetCanonical.equals(candidateCanonical) || isRedundantFacetDuplicateOfNominalType(constSchema, td)) {
+            if ((!targetCanonical.isEmpty() && targetCanonical.equals(candidateCanonical))
+                    || (!synthesizedCanonical.isEmpty() && synthesizedCanonical.equals(candidateCanonical))
+                    || isRedundantFacetDuplicateOfNominalType(constSchema, td)) {
                 return tdName;
             }
         }
@@ -266,7 +285,7 @@ public final class StvnConstantLaw2QuickFixSupport {
                 String atomicText = ctor.getAtomicType().getText().trim();
                 bodyText = atomicText;
                 if (StvnVocabulary.TYPE_TIME_EPOCH.equals(atomicText) && !hasAnyTemporalScaleFacet(facets)) {
-                    String scaleKw = StvnVocabulary.FACET_KW_SCALE_MS;
+                    String scaleKw = inferTimeEpochScaleFacetKeyword(rhsValue);
                     facets.add(new FacetTokenPair(
                         StvnMetadataOrderInspection.getFacetRank(scaleKw),
                         scaleKw,
@@ -281,7 +300,7 @@ public final class StvnConstantLaw2QuickFixSupport {
                     ));
                 }
             } else {
-                bodyText = formatConstructorForExtraction(ctor);
+                bodyText = formatConstructorForExtraction(ctor, rhsValue);
             }
         } else {
             bodyText = StvnSchemaFormatter.formatCompactCanonicalPsiSchema(schemaType);
@@ -301,25 +320,32 @@ public final class StvnConstantLaw2QuickFixSupport {
         return (metaPrefix + " " + bodyText).trim();
     }
 
-    private static String formatConstructorForExtraction(SchemaConstructor ctor) {
+    private static String formatConstructorForExtraction(SchemaConstructor ctor, @Nullable Value rhsValue) {
         var sum = ctor.getSumType();
         if (sum != null) {
             if (sum.getNode().findChildByType(StvnTypes.KW_OPTION) != null) {
+                List<SchemaType> children = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
+                Value innerVal = unwrapOptionChildValue(rhsValue);
                 return formatExtractedParenthesizedCtor(
                     StvnVocabulary.TYPE_OPTION,
-                    PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class)
+                    children,
+                    children.size() == 1 ? List.of(innerVal != null ? List.of(innerVal) : List.of()) : List.of()
                 );
             }
             if (sum.getNode().findChildByType(StvnTypes.KW_EITHER) != null) {
+                List<SchemaType> children = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
                 return formatExtractedParenthesizedCtor(
                     StvnVocabulary.TYPE_EITHER,
-                    PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class)
+                    children,
+                    alignEitherChildValues(children.size(), rhsValue)
                 );
             }
             if (sum.getNode().findChildByType(StvnTypes.KW_UNION) != null) {
+                List<SchemaType> children = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
                 return formatExtractedParenthesizedCtor(
                     StvnVocabulary.TYPE_UNION,
-                    PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class)
+                    children,
+                    alignUnionChildValues(children.size(), rhsValue)
                 );
             }
             if (sum.getNode().findChildByType(StvnTypes.KW_ENUM) != null) {
@@ -328,29 +354,315 @@ public final class StvnConstantLaw2QuickFixSupport {
         }
         var prod = ctor.getProductType();
         if (prod != null) {
-            return formatExtractedParenthesizedCtor(StvnVocabulary.TYPE_TUPLE, prod.getSchemaTypeList());
+            List<SchemaType> children = prod.getSchemaTypeList();
+            return formatExtractedParenthesizedCtor(
+                StvnVocabulary.TYPE_TUPLE,
+                children,
+                alignTupleChildValues(children.size(), rhsValue)
+            );
         }
         var coll = ctor.getCollectionType();
         if (coll != null) {
             var first = coll.getFirstChild();
             String collName = first != null ? first.getText().trim() : StvnVocabulary.TYPE_SEQ;
-            return formatExtractedParenthesizedCtor(collName, coll.getSchemaTypeList());
+            List<SchemaType> children = coll.getSchemaTypeList();
+            return formatExtractedParenthesizedCtor(
+                collName,
+                children,
+                alignCollectionChildValues(collName, children.size(), rhsValue)
+            );
         }
         return StvnSchemaFormatter.formatCompactCanonicalPsiSchema(ctor);
     }
 
-    private static String formatExtractedParenthesizedCtor(String ctorName, List<SchemaType> children) {
+    private static String formatExtractedParenthesizedCtor(
+            String ctorName,
+            List<SchemaType> children,
+            List<List<Value>> alignedSamples
+    ) {
         if (children.isEmpty()) {
             return ctorName + StvnVocabulary.DELIM_OPEN_PAREN + StvnVocabulary.DELIM_CLOSE_PAREN;
         }
         List<String> formatted = new ArrayList<>(children.size());
-        for (SchemaType child : children) {
-            formatted.add(formatSchemaTypeForExtraction(child, null));
+        for (int i = 0; i < children.size(); i++) {
+            List<Value> samples = i < alignedSamples.size() ? alignedSamples.get(i) : List.of();
+            formatted.add(formatSchemaTypeForExtractionSamples(children.get(i), samples));
         }
         return ctorName
             + StvnVocabulary.DELIM_OPEN_PAREN
             + String.join(" ", formatted)
             + StvnVocabulary.DELIM_CLOSE_PAREN;
+    }
+
+    private static String formatSchemaTypeForExtractionSamples(SchemaType schemaType, List<Value> sampleValues) {
+        if (sampleValues.isEmpty()) {
+            return formatSchemaTypeForExtraction(schemaType, null);
+        }
+        if (sampleValues.size() == 1) {
+            return formatSchemaTypeForExtraction(schemaType, sampleValues.get(0));
+        }
+        SchemaConstructor ctor = schemaType.getSchemaConstructor();
+        if (ctor != null && ctor.getAtomicType() != null
+                && StvnVocabulary.TYPE_TIME_EPOCH.equals(ctor.getAtomicType().getText().trim())) {
+            MetadataMap metaMap = schemaType.getMetadataMap();
+            List<FacetTokenPair> facets = new ArrayList<>();
+            if (metaMap != null && !metaMap.getMetadataEntryList().isEmpty()) {
+                for (MetadataEntry entry : metaMap.getMetadataEntryList()) {
+                    String kw = StvnMetadataOrderInspection.extractFacetKeyword(entry);
+                    String formatted = StvnSchemaFormatter.formatSanitizedMetadataEntry(entry, true);
+                    if (!formatted.isEmpty()) {
+                        facets.add(new FacetTokenPair(StvnMetadataOrderInspection.getFacetRank(kw), kw, formatted));
+                    }
+                }
+            }
+            if (!hasAnyTemporalScaleFacet(facets)) {
+                String scaleKw = inferTimeEpochScaleFromSamples(sampleValues);
+                facets.add(new FacetTokenPair(
+                    StvnMetadataOrderInspection.getFacetRank(scaleKw),
+                    scaleKw,
+                    scaleKw
+                ));
+            }
+            facets.sort(Comparator.comparingInt(FacetTokenPair::rank));
+            List<String> orderedTexts = new ArrayList<>(facets.size());
+            for (FacetTokenPair pair : facets) {
+                orderedTexts.add(pair.formattedText());
+            }
+            return StvnVocabulary.DELIM_OPEN_BRACE + " "
+                + String.join(" ", orderedTexts)
+                + " " + StvnVocabulary.DELIM_CLOSE_BRACE + " " + StvnVocabulary.TYPE_TIME_EPOCH;
+        }
+        return formatSchemaTypeForExtraction(schemaType, sampleValues.get(0));
+    }
+
+    private static @Nullable Value unwrapOptionChildValue(@Nullable Value rhsValue) {
+        if (rhsValue == null) {
+            return null;
+        }
+        ExplicitOptionValue opt = rhsValue.getExplicitOptionValue();
+        if (opt != null) {
+            if (opt.getNoneLiteral() != null || opt.getNoneShortLiteral() != null) {
+                return null;
+            }
+            return opt.getValue();
+        }
+        return rhsValue;
+    }
+
+    private static List<List<Value>> alignEitherChildValues(int arity, @Nullable Value rhsValue) {
+        if (arity < 2 || rhsValue == null) {
+            return List.of();
+        }
+        ExplicitEitherValue either = rhsValue.getExplicitEitherValue();
+        if (either != null) {
+            boolean isLeft = either.getLeftLiteral() != null || either.getLeftShortLiteral() != null;
+            return isLeft
+                ? List.of(List.of(either.getValue()), List.of())
+                : List.of(List.of(), List.of(either.getValue()));
+        }
+        return List.of(List.of(), List.of(rhsValue));
+    }
+
+    private static List<List<Value>> alignUnionChildValues(int arity, @Nullable Value rhsValue) {
+        if (arity <= 0 || rhsValue == null) {
+            return List.of();
+        }
+        List<List<Value>> out = new ArrayList<>(arity);
+        for (int i = 0; i < arity; i++) {
+            out.add(List.of());
+        }
+        ExplicitUnionValue unionVal = rhsValue.getExplicitUnionValue();
+        if (unionVal != null && unionVal.getValue() != null) {
+            String tag = unionVal.getUnionTagPrefix().getText().trim();
+            if (tag.startsWith(StvnVocabulary.SIGIL_VALUE) && tag.length() > 1) {
+                var idxOpt = StvnPsiLiteralEvaluator.parseBigInteger(tag.substring(1));
+                if (idxOpt.isPresent()) {
+                    int oneBased = idxOpt.get().intValue();
+                    if (oneBased >= 1 && oneBased <= arity) {
+                        out.set(oneBased - 1, List.of(unionVal.getValue()));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<List<Value>> alignTupleChildValues(int arity, @Nullable Value rhsValue) {
+        if (arity <= 0 || rhsValue == null || rhsValue.getCollectionValue() == null) {
+            return List.of();
+        }
+        TupleLiteral tup = rhsValue.getCollectionValue().getTupleLiteral();
+        if (tup == null) {
+            return List.of();
+        }
+        List<Value> elems = tup.getValueList();
+        List<List<Value>> out = new ArrayList<>(arity);
+        for (int i = 0; i < arity; i++) {
+            out.add(i < elems.size() ? List.of(elems.get(i)) : List.of());
+        }
+        return out;
+    }
+
+    private static List<List<Value>> alignCollectionChildValues(
+            String collName,
+            int arity,
+            @Nullable Value rhsValue
+    ) {
+        if (arity <= 0 || rhsValue == null) {
+            return List.of();
+        }
+        CollectionValue collVal = rhsValue.getCollectionValue();
+        if (collVal == null) {
+            return List.of();
+        }
+        if (StvnVocabulary.TYPE_MAP.equals(collName)) {
+            MapLiteral mapLit = collVal.getMapLiteral();
+            if (mapLit == null || arity < 2) {
+                return List.of();
+            }
+            List<Value> kv = mapLit.getValueList();
+            List<Value> keys = new ArrayList<>();
+            List<Value> vals = new ArrayList<>();
+            for (int i = 0; i + 1 < kv.size(); i += 2) {
+                keys.add(kv.get(i));
+                vals.add(kv.get(i + 1));
+            }
+            return List.of(keys, vals);
+        }
+        ListLiteral listLit = collVal.getListLiteral();
+        if (listLit == null) {
+            return List.of();
+        }
+        return List.of(listLit.getValueList());
+    }
+
+    private static String inferTimeEpochScaleFacetKeyword(@Nullable Value rhsValue) {
+        if (rhsValue == null) {
+            return StvnVocabulary.FACET_KW_SCALE_MS;
+        }
+        return inferTimeEpochScaleFromSamples(List.of(rhsValue));
+    }
+
+    private static String inferTimeEpochScaleFromSamples(List<Value> samples) {
+        List<BigInteger> ticksList = new ArrayList<>();
+        for (Value sample : samples) {
+            collectEvaluatedTicks(sample, ticksList, new HashSet<>(), 0);
+        }
+        if (ticksList.isEmpty()) {
+            return StvnVocabulary.FACET_KW_SCALE_MS;
+        }
+        BigInteger i64Min = BigInteger.valueOf(Long.MIN_VALUE);
+        BigInteger i64Max = BigInteger.valueOf(Long.MAX_VALUE);
+        for (BigInteger t : ticksList) {
+            if (t.compareTo(i64Min) < 0 || t.compareTo(i64Max) > 0) {
+                return StvnVocabulary.FACET_KW_SCALE_NS;
+            }
+        }
+        boolean allZero = true;
+        for (BigInteger t : ticksList) {
+            if (t.signum() != 0) {
+                allZero = false;
+                break;
+            }
+        }
+        if (allZero) {
+            return StvnVocabulary.FACET_KW_SCALE_MS;
+        }
+        List<String> scales = List.of(
+            StvnVocabulary.FACET_KW_SCALE_S,
+            StvnVocabulary.FACET_KW_SCALE_MS,
+            StvnVocabulary.FACET_KW_SCALE_US,
+            StvnVocabulary.FACET_KW_SCALE_NS
+        );
+        for (String scale : scales) {
+            boolean allClean = true;
+            for (BigInteger t : ticksList) {
+                if (t.signum() == 0) {
+                    continue;
+                }
+                var res = StvnTimeEpochFormatter.format(
+                    t.toString(10),
+                    scale,
+                    StvnSettings.TimeEpochHourFormat.HOUR_24
+                );
+                if (res.isMagnitudeMismatch() || res.isCivilWindowViolation()) {
+                    allClean = false;
+                    break;
+                }
+            }
+            if (allClean) {
+                return scale;
+            }
+        }
+        for (BigInteger t : ticksList) {
+            if (t.signum() != 0) {
+                return StvnTimeEpochFormatter.inferScaleForTicks(t);
+            }
+        }
+        return StvnVocabulary.FACET_KW_SCALE_MS;
+    }
+
+    private static void collectEvaluatedTicks(
+            @Nullable Value val,
+            List<BigInteger> sink,
+            Set<ConstantDefinition> visitedConsts,
+            int depth
+    ) {
+        if (val == null || depth > 16) {
+            return;
+        }
+        IntegerLiteral intLit = val.getIntegerLiteral();
+        if (intLit != null) {
+            StvnPsiLiteralEvaluator.parseBigInteger(intLit.getText().trim()).ifPresent(sink::add);
+            return;
+        }
+        ValueKeyword valKw = val.getValueKeyword();
+        if (valKw != null) {
+            ConstantDefinition targetConst = resolveTargetConstantDefinition(valKw);
+            if (targetConst != null && visitedConsts.add(targetConst)) {
+                collectEvaluatedTicks(targetConst.getValue(), sink, visitedConsts, depth + 1);
+            }
+            return;
+        }
+        if (val.getExplicitOptionValue() != null) {
+            collectEvaluatedTicks(val.getExplicitOptionValue().getValue(), sink, visitedConsts, depth + 1);
+            return;
+        }
+        if (val.getExplicitEitherValue() != null) {
+            collectEvaluatedTicks(val.getExplicitEitherValue().getValue(), sink, visitedConsts, depth + 1);
+            return;
+        }
+        if (val.getExplicitUnionValue() != null) {
+            collectEvaluatedTicks(val.getExplicitUnionValue().getValue(), sink, visitedConsts, depth + 1);
+            return;
+        }
+        if (val.getCollectionValue() != null && val.getCollectionValue().getListLiteral() != null) {
+            for (Value elem : val.getCollectionValue().getListLiteral().getValueList()) {
+                collectEvaluatedTicks(elem, sink, visitedConsts, depth + 1);
+            }
+        }
+    }
+
+    private static @Nullable ConstantDefinition resolveTargetConstantDefinition(ValueKeyword valKw) {
+        PsiElement current = new StvnConstantReference(valKw).resolve();
+        for (int hop = 0; hop < 4 && current != null; hop++) {
+            if (current instanceof ConstantDefinition cd) {
+                return cd;
+            }
+            if (current.getParent() instanceof ConstantDefinition cd) {
+                return cd;
+            }
+            if (current.getParent() instanceof UseMapAlias alias && !alias.getValueKeywordList().isEmpty()) {
+                ValueKeyword upstreamKw = alias.getValueKeywordList().get(0);
+                if (upstreamKw == current) {
+                    break;
+                }
+                current = new StvnConstantReference(upstreamKw).resolve();
+                continue;
+            }
+            break;
+        }
+        return null;
     }
 
     private static boolean hasAnyTemporalScaleFacet(List<FacetTokenPair> facets) {

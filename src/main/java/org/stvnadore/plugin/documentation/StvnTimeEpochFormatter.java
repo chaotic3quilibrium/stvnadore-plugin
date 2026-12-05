@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -290,6 +291,47 @@ public final class StvnTimeEpochFormatter {
         }
         sb.append('Z');
         return sb.toString();
+    }
+
+    private static final BigInteger SIGNED_INT64_MIN = BigInteger.valueOf(Long.MIN_VALUE);
+    private static final BigInteger SIGNED_INT64_MAX = BigInteger.valueOf(Long.MAX_VALUE);
+    private static final List<String> CANDIDATE_EPOCH_SCALES = List.of(
+        StvnVocabulary.FACET_KW_SCALE_S,
+        StvnVocabulary.FACET_KW_SCALE_MS,
+        StvnVocabulary.FACET_KW_SCALE_US,
+        StvnVocabulary.FACET_KW_SCALE_NS
+    );
+
+    /**
+     * Infers the canonical {@code :TimeEpoch} scale flag ({@code #s}, {@code #ms}, {@code #us}, or
+     * {@code #ns}) for an integer tick value such that {@link #format} emits zero magnitude-mismatch
+     * or civil-window warnings and respects signed 64-bit vs. 128-bit {@code :TimeEpoch} widths.
+     *
+     * @param ticks evaluated integer tick count
+     * @return inferred scale keyword (defaults to {@code #ms} for zero or unclassified near-zero values)
+     */
+    public static String inferScaleForTicks(BigInteger ticks) {
+        if (ticks.compareTo(SIGNED_INT64_MIN) < 0 || ticks.compareTo(SIGNED_INT64_MAX) > 0) {
+            return StvnVocabulary.FACET_KW_SCALE_NS;
+        }
+        if (ticks.signum() == 0) {
+            return StvnVocabulary.FACET_KW_SCALE_MS;
+        }
+        String decimalTicks = ticks.toString(10);
+        for (String scale : CANDIDATE_EPOCH_SCALES) {
+            EpochFormatResult res = format(decimalTicks, scale, StvnSettings.TimeEpochHourFormat.HOUR_24);
+            if (!res.isMagnitudeMismatch() && !res.isCivilWindowViolation()) {
+                return scale;
+            }
+        }
+        for (String scale : CANDIDATE_EPOCH_SCALES) {
+            EpochFormatResult res = format(decimalTicks, scale, StvnSettings.TimeEpochHourFormat.HOUR_24);
+            if (!res.isMagnitudeMismatch()) {
+                return scale;
+            }
+        }
+        String byDigits = detectScaleBand(ticks.abs().toString(10).length());
+        return byDigits != null ? byDigits : StvnVocabulary.FACET_KW_SCALE_MS;
     }
 
     /**

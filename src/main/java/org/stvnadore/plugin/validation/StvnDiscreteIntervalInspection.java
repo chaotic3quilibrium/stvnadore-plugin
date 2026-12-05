@@ -173,8 +173,13 @@ public final class StvnDiscreteIntervalInspection extends LocalInspectionTool {
         String maxStr = null;
 
         List<MetadataEntry> entries = metaMap.getMetadataEntryList();
+        var seenFacetKeywords = new java.util.HashSet<String>();
         for (int idx = 0; idx < entries.size(); idx++) {
             var entry = entries.get(idx);
+            String entryKw = StvnMetadataOrderInspection.extractFacetKeyword(entry);
+            if (!entryKw.isEmpty() && !seenFacetKeywords.add(entryKw)) {
+                continue;
+            }
             var entryText = entry.getText();
             var rawVal = entry.getMetadataValue() != null ? entry.getMetadataValue().getText().trim() : null;
             if (entryText.startsWith(StvnVocabulary.FACET_KW_MAX_INCL)
@@ -619,8 +624,13 @@ public final class StvnDiscreteIntervalInspection extends LocalInspectionTool {
         String maxStr = null;
 
         List<MetadataEntry> entries = metaMap.getMetadataEntryList();
+        var seenFacetKeywords = new java.util.HashSet<String>();
         for (int idx = 0; idx < entries.size(); idx++) {
             var entry = entries.get(idx);
+            String entryKw = StvnMetadataOrderInspection.extractFacetKeyword(entry);
+            if (!entryKw.isEmpty() && !seenFacetKeywords.add(entryKw)) {
+                continue;
+            }
             var text = entry.getText();
             if (text.startsWith(StvnVocabulary.FACET_KW_MAX_INCL)
                     || entry.getNode().findChildByType(StvnTypes.KW_MAX_INCL) != null) {
@@ -779,8 +789,13 @@ public final class StvnDiscreteIntervalInspection extends LocalInspectionTool {
         int lowerIdx = -1;
         int upperIdx = -1;
         List<MetadataEntry> entries = metaMap.getMetadataEntryList();
+        var seenFacetKeywords = new java.util.HashSet<String>();
         for (int idx = 0; idx < entries.size(); idx++) {
             var entry = entries.get(idx);
+            String entryKw = StvnMetadataOrderInspection.extractFacetKeyword(entry);
+            if (!entryKw.isEmpty() && !seenFacetKeywords.add(entryKw)) {
+                continue;
+            }
             var text = entry.getText();
             if (cardinalityBounds) {
                 if (text.startsWith(StvnVocabulary.FACET_KW_MIN_SIZE)

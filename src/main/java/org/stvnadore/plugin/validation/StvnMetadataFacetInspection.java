@@ -352,15 +352,20 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                         || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(metaMap)) {
                     return;
                 }
+                String ownerLabel = resolveDuplicateFacetOwnerLabel(metaMap);
                 Set<String> seenFacets = new HashSet<>();
                 for (var entry : metaMap.getMetadataEntryList()) {
                     String facetName = extractFacetName(entry);
                     if (facetName == null || facetName.isEmpty()) continue;
-                    if (!seenFacets.add(facetName)) {
+                    String facetToken = facetName.startsWith(StvnVocabulary.SIGIL_VALUE)
+                        ? facetName
+                        : StvnVocabulary.SIGIL_VALUE + facetName;
+                    if (!seenFacets.add(facetToken)) {
                         holder.registerProblem(
                             entry,
                             StvnDiagnosticFormatter.formatPlugin(
-                                "Duplicate facet '#" + facetName + "' is prohibited",
+                                "Metadata violation (" + ownerLabel + "): Duplicate facet '" + facetToken
+                                    + "' is prohibited; each facet may appear at most once per metadata block",
                                 StvnDiagnosticCodes.ERR_DUPLICATE_METADATA_FACET
                             ),
                             ProblemHighlightType.GENERIC_ERROR,
@@ -648,8 +653,13 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
             boolean isOnTheFly
     ) {
         // Validate directive facets (#strip) first, which are strictly prohibited on type declarations regardless of base type (Spec § 4.8.4)
+        boolean seenStripDirective = false;
         for (var entry : metaMap.getMetadataEntryList()) {
             if (entry.getMetadataDirective() != null) {
+                if (seenStripDirective) {
+                    continue;
+                }
+                seenStripDirective = true;
                 if (schemaType != null && schemaType.getParent() instanceof ConstantDefinition) {
                     continue; // Handled by visitConstantDefinition
                 }
@@ -766,6 +776,7 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
             }
         }
 
+        Set<String> seenValidatedFacets = new HashSet<>();
         for (var entry : metaMap.getMetadataEntryList()) {
             if ((entry.getMetadataTrait() != null && entry.getMetadataTrait().getMetadataValue() == null)
                     || (entry.getMetadataBool() != null && entry.getMetadataBool().getMetadataValue() == null)) {
@@ -793,6 +804,14 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                 continue;
             }
 
+            String facetName = extractFacetName(entry);
+            String kwTag = facetName != null
+                ? (facetName.startsWith(StvnVocabulary.SIGIL_VALUE) ? facetName : StvnVocabulary.SIGIL_VALUE + facetName)
+                : entry.getText().trim();
+            if (facetName != null && !seenValidatedFacets.add(kwTag)) {
+                continue;
+            }
+
             // Target B Deconfliction: Yield to StvnStringCardinalityInspection on :String with #size
             if (isString && hasToken(entry, TokenSet.create(StvnTypes.KW_SIZE))) {
                 if (StvnDiagnosticAnnotatorMapping.isInspectionActive(entry.getContainingFile(), "StvnStringCardinality")) {
@@ -800,8 +819,6 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                 }
             }
 
-            String facetName = extractFacetName(entry);
-            String kwTag = facetName != null ? StvnVocabulary.SIGIL_VALUE + facetName : entry.getText().trim();
             var inapplicableFix = new RemoveRedundantFacetQuickFix(entry, kwTag, "Remove inapplicable facet");
             LocalQuickFix[] inapplicableFixes = StvnMetadataOrderInspection.appendReorderFixIfDisordered(
                 entry,
@@ -1084,6 +1101,25 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
             }
         }
         return false;
+    }
+
+    private static String resolveDuplicateFacetOwnerLabel(MetadataMap metaMap) {
+        var typeDef = PsiTreeUtil.getParentOfType(metaMap, TypeDefinition.class);
+        if (typeDef != null && typeDef.getTypeDefTarget() != null) {
+            return typeDef.getTypeDefTarget().getText().trim();
+        }
+        var constDef = PsiTreeUtil.getParentOfType(metaMap, ConstantDefinition.class);
+        if (constDef != null && constDef.getValueKeyword() != null) {
+            return constDef.getValueKeyword().getText().trim();
+        }
+        if (PsiTreeUtil.getParentOfType(metaMap, TypeEntry.class) != null) {
+            return "<" + StvnVocabulary.KEYWORD_TYPE + ">";
+        }
+        SchemaType enclosingSchema = PsiTreeUtil.getParentOfType(metaMap, SchemaType.class);
+        String baseType = enclosingSchema != null
+            ? StvnMetadataFacetAllowlist.resolveUnderlyingBaseType(enclosingSchema, new HashSet<>())
+            : null;
+        return baseType != null ? baseType : "<" + StvnVocabulary.KEYWORD_TYPE + ">";
     }
 
     private static String resolveOwnerLabel(MetadataMap metaMap, String fallbackBaseType) {

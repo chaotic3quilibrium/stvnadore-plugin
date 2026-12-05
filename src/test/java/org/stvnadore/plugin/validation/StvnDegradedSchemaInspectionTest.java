@@ -49,7 +49,7 @@ public final class StvnDegradedSchemaInspectionTest extends BasePlatformTestCase
 
         assertEquals("Exactly 1 weak warning expected on body payload when enabled", 1, weakWarnings.size());
         assertTrue(weakWarnings.get(0).getDescription().contains(
-            "Value bound to degraded schema ':BrokenRegex' (underlying base ':String' \u2014 payload evaluation is suspended)"
+            "Value bound to degraded schema ':BrokenRegex' (underlying base ':String') \u2014 payload evaluation is suspended"
         ));
         
         var text = myFixture.getEditor().getDocument().getText();
@@ -105,7 +105,7 @@ public final class StvnDegradedSchemaInspectionTest extends BasePlatformTestCase
         assertNotNull("Literal 1.23 must receive degraded warning", warning123);
         assertNotNull(warning123.getDescription());
         assertTrue(warning123.getDescription().contains(
-            "Value bound to degraded schema ':FloatExactAToExact' (underlying base ':Float' \u2014 payload evaluation is suspended)"
+            "Value bound to degraded schema ':FloatExactAToExact' (underlying base ':Float') \u2014 payload evaluation is suspended"
         ));
 
         // Assert -4.56 has degraded schema warning for :FloatExactATo32
@@ -117,7 +117,7 @@ public final class StvnDegradedSchemaInspectionTest extends BasePlatformTestCase
         assertNotNull("Literal -4.56 must receive degraded warning", warningNeg456);
         assertNotNull(warningNeg456.getDescription());
         assertTrue(warningNeg456.getDescription().contains(
-            "Value bound to degraded schema ':FloatExactATo32' (underlying base ':Float' \u2014 payload evaluation is suspended)"
+            "Value bound to degraded schema ':FloatExactATo32' (underlying base ':Float') \u2014 payload evaluation is suspended"
         ));
     }
 
@@ -227,7 +227,7 @@ public final class StvnDegradedSchemaInspectionTest extends BasePlatformTestCase
             assertTrue(
                 "Expected Option D grounded suspension wording, got: " + warn.getDescription(),
                 warn.getDescription().contains(
-                    "Value bound to degraded schema ':TrapIntMinExcl' (underlying base ':Int' \u2014 payload evaluation is suspended)"
+                    "Value bound to degraded schema ':TrapIntMinExcl' (underlying base ':Int') \u2014 payload evaluation is suspended"
                 )
             );
         }
@@ -260,7 +260,7 @@ public final class StvnDegradedSchemaInspectionTest extends BasePlatformTestCase
         assertNotNull(desc);
         assertTrue(
             "PW006 must report clean underlying base ':Enum' without raw variant list noise, got: " + desc,
-            desc.contains("Value bound to degraded schema ':TrapConflictFilter' (underlying base ':Enum' \u2014 payload evaluation is suspended)")
+            desc.contains("Value bound to degraded schema ':TrapConflictFilter' (underlying base ':Enum') \u2014 payload evaluation is suspended")
         );
         assertFalse("PW006 must not leak raw enum variant list into underlying base label: " + desc, desc.contains("[ #CREATED"));
     }

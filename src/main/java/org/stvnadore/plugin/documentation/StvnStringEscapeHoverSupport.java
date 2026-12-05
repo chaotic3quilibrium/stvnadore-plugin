@@ -452,8 +452,9 @@ public final class StvnStringEscapeHoverSupport {
                     }
                 }
                 default -> {
-                    units.add(new DecodedUnit(i, i + 2, esc, true, false));
-                    i += 2;
+                    int badEnd = computeInvalidCharacterEscapeEnd(text, i, contentEnd);
+                    units.add(new DecodedUnit(i, badEnd, esc, true, false));
+                    i = badEnd;
                 }
             }
         }
@@ -499,14 +500,81 @@ public final class StvnStringEscapeHoverSupport {
         return val;
     }
 
-    private static int advanceMalformedUnicode(String text, int backslashPos, int limit) {
-        int cursor = backslashPos + 2;
-        int scanned = 0;
-        while (cursor < limit && scanned < 4 && Character.digit(text.charAt(cursor), 16) >= 0) {
-            cursor++;
-            scanned++;
+    /**
+     * Computes the exclusive UTF-16 end offset of an invalid character escape starting at
+     * {@code backslashPos}, consuming a full valid non-forbidden UTF-16 surrogate pair while stopping
+     * at {@code backslashPos + 1} before line breaks, unpaired surrogates, or forbidden raw scalars.
+     *
+     * @param seq          source character sequence
+     * @param backslashPos UTF-16 offset of {@code '\\'}
+     * @param limit        exclusive end bound of the string interior
+     * @return exclusive UTF-16 end offset of the invalid character escape token
+     */
+    public static int computeInvalidCharacterEscapeEnd(CharSequence seq, int backslashPos, int limit) {
+        if (backslashPos + 1 >= limit) {
+            return limit;
         }
-        return cursor;
+        char esc = seq.charAt(backslashPos + 1);
+        if (esc == '\r' || esc == '\n') {
+            return backslashPos + 1;
+        }
+        if (Character.isHighSurrogate(esc)) {
+            if (backslashPos + 2 < limit && Character.isLowSurrogate(seq.charAt(backslashPos + 2))) {
+                int cp = Character.toCodePoint(esc, seq.charAt(backslashPos + 2));
+                return StvnStringCharacterPolicy.isForbiddenRawSourceCodePoint(cp)
+                    ? backslashPos + 1
+                    : backslashPos + 3;
+            }
+            return backslashPos + 1;
+        }
+        if (Character.isLowSurrogate(esc) || StvnStringCharacterPolicy.isForbiddenRawSourceCodePoint(esc)) {
+            return backslashPos + 1;
+        }
+        return backslashPos + 2;
+    }
+
+    /**
+     * Advances past a malformed {@code \u005Cu...} escape starting at {@code backslashPos} by scanning up
+     * to 4 Unicode code points while stopping before string delimiters, backslashes, line breaks, tabs,
+     * unpaired surrogates, or forbidden raw scalars.
+     *
+     * @param seq          source character sequence
+     * @param backslashPos UTF-16 offset of {@code '\\'}
+     * @param limit        exclusive end bound of the string interior
+     * @return exclusive UTF-16 end offset of the malformed {@code \u005Cu...} escape
+     */
+    public static int advanceMalformedUnicodeEscape(CharSequence seq, int backslashPos, int limit) {
+        int i = Math.min(backslashPos + 2, limit);
+        int codePointsRead = 0;
+        while (codePointsRead < 4 && i < limit) {
+            char ch = seq.charAt(i);
+            if (ch == '\\' || ch == '"' || ch == '\r' || ch == '\n' || ch == '\t') {
+                break;
+            }
+            if (Character.isHighSurrogate(ch)) {
+                if (i + 1 < limit && Character.isLowSurrogate(seq.charAt(i + 1))) {
+                    int cp = Character.toCodePoint(ch, seq.charAt(i + 1));
+                    if (StvnStringCharacterPolicy.isForbiddenRawSourceCodePoint(cp)) {
+                        break;
+                    }
+                    i += 2;
+                    codePointsRead++;
+                } else {
+                    break;
+                }
+            } else if (Character.isLowSurrogate(ch)
+                    || StvnStringCharacterPolicy.isForbiddenRawSourceCodePoint(ch)) {
+                break;
+            } else {
+                i++;
+                codePointsRead++;
+            }
+        }
+        return i;
+    }
+
+    private static int advanceMalformedUnicode(String text, int backslashPos, int limit) {
+        return advanceMalformedUnicodeEscape(text, backslashPos, limit);
     }
 
     private static String escapeHtml(String input) {

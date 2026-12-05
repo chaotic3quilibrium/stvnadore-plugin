@@ -1085,7 +1085,7 @@ public final class StvnDocumentationProviderTest extends BasePlatformTestCase {
         assertFalse("Capability-restoring trait override must NOT trigger Warning W003 hover banner:\n" + doc,
                 doc.contains("Warning W003: Redundant Metadata Facet"));
         assertTrue("Must display standard metadata facet documentation for #equatable:\n" + doc,
-                doc.contains("<b>Metadata Facet:</b> <code>#equatable #TRUE</code>"));
+                doc.contains("<b>Metadata Facet:</b> <code>#equatable</code>"));
     }
 
     public void testRedundantTraitOverrideOnCompositeRendersW003WithoutScalarPrimitiveJargon() {

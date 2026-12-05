@@ -11,9 +11,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.stvnadore.core.StvnCompiler;
 import org.stvnadore.core.StvnDiagnostic;
-import org.stvnadore.core.StvnParserConfig;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
 import org.stvnadore.plugin.psi.StvnElementFactory;
@@ -230,12 +228,7 @@ public final class ChangeBaseTypeToPrimitiveQuickFix extends LocalQuickFixAndInt
                 ? metaRange.getEndOffset()
                 : metaRange.getEndOffset() + delta;
 
-        var virtualFile = file.getOriginalFile().getVirtualFile();
-        String resolvedPath = virtualFile != null
-                ? StvnCompiledDocumentCache.resolvePhysicalPath(virtualFile, file.getProject(), candidateText)
-                : file.getName();
-
-        var result = StvnCompiler.compileToResult(candidateText, resolvedPath, StvnParserConfig.DEFAULT);
+        var result = StvnCompiledDocumentCache.probeCompileCandidateText(file, candidateText);
         for (StvnDiagnostic d : result.diagnostics()) {
             if (d.severity() == StvnDiagnostic.DiagnosticSeverity.ERROR) {
                 if (d.startOffset() < shiftedMetaEnd && d.endOffset() > shiftedMetaStart) {

@@ -277,105 +277,15 @@ public final class StvnNamespaceBrowserPopup {
             if (!analysisFuture.isDone() || analysisFuture.isCompletedExceptionally()) {
                 return;
             }
-            PopupWindowBridge bridge = popupWindowBridgeRef.get();
-            if (bridge == null) {
-                return;
-            }
-            Rectangle currentBounds = bridge.getCurrentBounds();
-            if (currentBounds == null) {
-                return;
-            }
-            Point anchor = new Point(
-                currentBounds.x + Math.max(0, currentBounds.width / 2),
-                currentBounds.y + Math.max(0, currentBounds.height / 2)
+            StvnPopupTableSupport.fitPopupWindowToRowsAndColumns(
+                popupWindowBridgeRef.get(),
+                panel,
+                northPanel,
+                null,
+                scrollPane,
+                table,
+                columnManager
             );
-            Rectangle usableScreenRect = bridge.getUsableScreenBounds(anchor);
-            if (columnManager.hasAnyUnlockedColumn()) {
-                int maxColsBudget = computeMaxColumnsViewportBudget(currentBounds, usableScreenRect);
-                columnManager.fitUnlockedColumnsToBudget(maxColsBudget);
-            }
-            Rectangle fittedBounds = computeFittedPopupBounds(currentBounds, usableScreenRect);
-
-            Dimension panelSizeBefore = panel.getSize();
-            JViewport viewport = scrollPane.getViewport();
-            Dimension extentBefore = viewport != null ? viewport.getExtentSize() : new Dimension();
-
-            bridge.applyBounds(fittedBounds);
-            validatePopupHierarchy();
-
-            if (viewport != null) {
-                Dimension extentAfter = viewport.getExtentSize();
-                boolean hierarchyResponded = scrollPane.isShowing()
-                    || !panel.getSize().equals(panelSizeBefore)
-                    || !extentAfter.equals(extentBefore);
-                if (hierarchyResponded && extentAfter.width > 0 && extentAfter.height > 0) {
-                    int margin = JBUI.scale(SCREEN_FIT_MARGIN_PX);
-                    int availX = usableScreenRect.x + margin;
-                    int availY = usableScreenRect.y + margin;
-                    int availW = Math.max(JBUI.scale(MIN_POPUP_WIDTH_PX), usableScreenRect.width - 2 * margin);
-                    int availH = Math.max(JBUI.scale(MIN_POPUP_HEIGHT_PX), usableScreenRect.height - 2 * margin);
-
-                    int requiredColsWidth = columnManager.computeTotalColumnsWidth();
-                    int requiredRowsHeight = computeRequiredRowsHeight();
-                    int scrollChromeW = computeScrollChromeWidth();
-                    int vBarReserve = computeVerticalScrollBarReserve();
-
-                    boolean verticalScrollActive = requiredRowsHeight > extentAfter.height;
-                    boolean usesOverlayVerticalScrollBar = scrollPane.getWidth() > 0
-                        && extentAfter.width >= scrollPane.getWidth() - scrollChromeW - 2;
-                    int requiredEffectiveViewportWidth = (verticalScrollActive && usesOverlayVerticalScrollBar)
-                        ? requiredColsWidth + vBarReserve
-                        : requiredColsWidth;
-
-                    int shortfallW = requiredEffectiveViewportWidth - extentAfter.width;
-                    int shortfallH = requiredRowsHeight - extentAfter.height;
-
-                    boolean growW = shortfallW > 0 && fittedBounds.width < availW;
-                    boolean growH = shortfallH > 0 && fittedBounds.height < availH;
-                    if (growW || growH) {
-                        int cushion = JBUI.scale(CLOSED_LOOP_SHORTFALL_CUSHION_PX);
-                        int correctedWidth = growW
-                            ? Math.min(availW, fittedBounds.width + shortfallW + cushion)
-                            : fittedBounds.width;
-                        int correctedHeight = growH
-                            ? Math.min(availH, fittedBounds.height + shortfallH + cushion)
-                            : fittedBounds.height;
-                        Rectangle correctedBounds = clampPopupOrigin(
-                            fittedBounds.x,
-                            fittedBounds.y,
-                            correctedWidth,
-                            correctedHeight,
-                            availX,
-                            availY,
-                            availW,
-                            availH
-                        );
-                        if (!correctedBounds.equals(fittedBounds)) {
-                            bridge.applyBounds(correctedBounds);
-                            validatePopupHierarchy();
-                        }
-                    }
-
-                    Dimension finalExtent = viewport.getExtentSize();
-                    boolean finalVerticalScroll = requiredRowsHeight > finalExtent.height;
-                    boolean finalOverlayVBar = scrollPane.getWidth() > 0
-                        && finalExtent.width >= scrollPane.getWidth() - scrollChromeW - 2;
-                    int exactViewportColsBudget = finalExtent.width
-                        - ((finalVerticalScroll && finalOverlayVBar) ? vBarReserve : 0)
-                        - JBUI.scale(CLOSED_LOOP_SHORTFALL_CUSHION_PX);
-                    if (columnManager.hasAnyUnlockedColumn()
-                            && exactViewportColsBudget > 0
-                            && columnManager.computeTotalColumnsWidth() > exactViewportColsBudget) {
-                        columnManager.fitUnlockedColumnsToBudget(exactViewportColsBudget);
-                        validatePopupHierarchy();
-                    }
-                }
-            }
-
-            panel.revalidate();
-            panel.repaint();
-            table.revalidate();
-            table.repaint();
         }
 
         /**
@@ -388,187 +298,32 @@ public final class StvnNamespaceBrowserPopup {
          * @return clamped and origin-shifted target popup bounds
          */
         public Rectangle computeFittedPopupBounds(Rectangle currentPopupBounds, Rectangle usableScreenRect) {
-            int margin = JBUI.scale(SCREEN_FIT_MARGIN_PX);
-            int availX = usableScreenRect.x + margin;
-            int availY = usableScreenRect.y + margin;
-            int availW = Math.max(JBUI.scale(MIN_POPUP_WIDTH_PX), usableScreenRect.width - 2 * margin);
-            int availH = Math.max(JBUI.scale(MIN_POPUP_HEIGHT_PX), usableScreenRect.height - 2 * margin);
-
-            int outerWidthOverhead = computeOuterWidthOverhead(currentPopupBounds);
-            int outerAndHeaderHeightOverhead = computeOuterAndHeaderHeightOverhead(currentPopupBounds);
-            int scrollChromeW = computeScrollChromeWidth();
-            int scrollChromeH = computeScrollChromeHeight();
-
-            int colHeaderHeight = computeColumnHeaderHeight();
-            int rowsHeight = computeRequiredRowsHeight();
-            int columnsWidth = columnManager.computeTotalColumnsWidth();
-            int safetyCushion = JBUI.scale(HIDPI_VIEWPORT_SAFETY_CUSHION_PX);
-
-            int vBarReserve = computeVerticalScrollBarReserve();
-            int hBarReserve = computeHorizontalScrollBarReserve();
-
-            int baseIdealWidth = outerWidthOverhead + scrollChromeW + columnsWidth + safetyCushion;
-            int baseIdealHeight = outerAndHeaderHeightOverhead + scrollChromeH + colHeaderHeight + rowsHeight + safetyCushion;
-
-            boolean needsVerticalScroll = baseIdealHeight > availH;
-            int idealWidthWithVScroll = baseIdealWidth + (needsVerticalScroll ? vBarReserve : 0);
-            boolean needsHorizontalScroll = idealWidthWithVScroll > availW;
-            int idealHeightWithHScroll = baseIdealHeight + (needsHorizontalScroll ? hBarReserve : 0);
-            if (!needsVerticalScroll && idealHeightWithHScroll > availH) {
-                idealWidthWithVScroll = baseIdealWidth + vBarReserve;
-            }
-
-            int northPrefWidth = northPanel.getPreferredSize().width + outerWidthOverhead;
-            int minFloorWidth = Math.min(availW, Math.max(JBUI.scale(MIN_POPUP_WIDTH_PX), northPrefWidth));
-            int minFloorHeight = Math.min(availH, JBUI.scale(MIN_POPUP_HEIGHT_PX));
-
-            int targetWidth = Math.max(minFloorWidth, Math.min(availW, idealWidthWithVScroll));
-            int targetHeight = Math.max(minFloorHeight, Math.min(availH, idealHeightWithHScroll));
-
-            return clampPopupOrigin(
-                currentPopupBounds.x,
-                currentPopupBounds.y,
-                targetWidth,
-                targetHeight,
-                availX,
-                availY,
-                availW,
-                availH
+            return StvnPopupTableSupport.computeFittedPopupBounds(
+                panel,
+                northPanel,
+                null,
+                scrollPane,
+                table,
+                columnManager,
+                currentPopupBounds,
+                usableScreenRect
             );
         }
 
         int computeMaxColumnsViewportBudget(Rectangle currentPopupBounds, Rectangle usableScreenRect) {
-            int margin = JBUI.scale(SCREEN_FIT_MARGIN_PX);
-            int availW = Math.max(JBUI.scale(MIN_POPUP_WIDTH_PX), usableScreenRect.width - 2 * margin);
-            int availH = Math.max(JBUI.scale(MIN_POPUP_HEIGHT_PX), usableScreenRect.height - 2 * margin);
-            int outerWidthOverhead = computeOuterWidthOverhead(currentPopupBounds);
-            int outerAndHeaderHeightOverhead = computeOuterAndHeaderHeightOverhead(currentPopupBounds);
-            int scrollChromeW = computeScrollChromeWidth();
-            int scrollChromeH = computeScrollChromeHeight();
-            int colHeaderHeight = computeColumnHeaderHeight();
-            int rowsHeight = computeRequiredRowsHeight();
-            int safetyCushion = JBUI.scale(HIDPI_VIEWPORT_SAFETY_CUSHION_PX);
-            int vBarReserve = computeVerticalScrollBarReserve();
-            int baseIdealHeight = outerAndHeaderHeightOverhead + scrollChromeH + colHeaderHeight + rowsHeight + safetyCushion;
-            boolean needsVerticalScroll = baseIdealHeight > availH;
-            return availW - outerWidthOverhead - scrollChromeW - safetyCushion
-                - (needsVerticalScroll ? vBarReserve : 0);
-        }
-
-        private int computeColumnHeaderHeight() {
-            JViewport colHeaderViewport = scrollPane.getColumnHeader();
-            JTableHeader tableHeader = table.getTableHeader();
-            return Math.max(
-                colHeaderViewport != null ? colHeaderViewport.getHeight() : 0,
-                tableHeader != null ? Math.max(tableHeader.getHeight(), tableHeader.getPreferredSize().height) : 0
-            );
-        }
-
-        private int computeOuterWidthOverhead(Rectangle currentPopupBounds) {
-            Insets panelInsets = panel.getInsets();
-            int fallbackChromeW = panelInsets != null ? panelInsets.left + panelInsets.right : 0;
-            if (scrollPane.getWidth() > 0
-                    && (scrollPane.isShowing()
-                        || currentPopupBounds.width >= Math.max(panel.getWidth(), scrollPane.getWidth()))) {
-                return Math.max(fallbackChromeW, currentPopupBounds.width - scrollPane.getWidth());
-            }
-            return fallbackChromeW;
-        }
-
-        private int computeOuterAndHeaderHeightOverhead(Rectangle currentPopupBounds) {
-            Insets panelInsets = panel.getInsets();
-            int panelChromeH = panelInsets != null ? panelInsets.top + panelInsets.bottom : 0;
-            int borderGapY = panel.getLayout() instanceof BorderLayout bl ? bl.getVgap() : JBUI.scale(6);
-            int northHeight = Math.max(northPanel.getHeight(), northPanel.getPreferredSize().height);
-            int fallbackChromeH = northHeight + borderGapY + panelChromeH;
-            if (scrollPane.getHeight() > 0
-                    && (scrollPane.isShowing()
-                        || currentPopupBounds.height >= Math.max(panel.getHeight(), scrollPane.getHeight()))) {
-                return Math.max(fallbackChromeH, currentPopupBounds.height - scrollPane.getHeight());
-            }
-            return fallbackChromeH;
-        }
-
-        private int computeScrollChromeWidth() {
-            Insets scrollInsets = scrollPane.getInsets();
-            Border vpBorder = scrollPane.getViewportBorder();
-            Insets vpInsets = vpBorder != null ? vpBorder.getBorderInsets(scrollPane) : null;
-            return (scrollInsets != null ? scrollInsets.left + scrollInsets.right : 0)
-                + (vpInsets != null ? vpInsets.left + vpInsets.right : 0);
-        }
-
-        private int computeScrollChromeHeight() {
-            Insets scrollInsets = scrollPane.getInsets();
-            Border vpBorder = scrollPane.getViewportBorder();
-            Insets vpInsets = vpBorder != null ? vpBorder.getBorderInsets(scrollPane) : null;
-            return (scrollInsets != null ? scrollInsets.top + scrollInsets.bottom : 0)
-                + (vpInsets != null ? vpInsets.top + vpInsets.bottom : 0);
-        }
-
-        private int computeVerticalScrollBarReserve() {
-            JScrollBar vBar = scrollPane.getVerticalScrollBar();
-            return Math.max(
-                JBUI.scale(DEFAULT_SCROLLBAR_RESERVE_PX),
-                vBar != null ? Math.max(vBar.getWidth(), vBar.getPreferredSize().width) : 0
-            );
-        }
-
-        private int computeHorizontalScrollBarReserve() {
-            JScrollBar hBar = scrollPane.getHorizontalScrollBar();
-            return Math.max(
-                JBUI.scale(DEFAULT_SCROLLBAR_RESERVE_PX),
-                hBar != null ? Math.max(hBar.getHeight(), hBar.getPreferredSize().height) : 0
+            return StvnPopupTableSupport.computeMaxColumnsViewportBudget(
+                panel,
+                northPanel,
+                null,
+                scrollPane,
+                table,
+                currentPopupBounds,
+                usableScreenRect
             );
         }
 
         int computeRequiredRowsHeight() {
-            int rowCount = table.getRowCount();
-            if (rowCount <= 0) {
-                return 0;
-            }
-            int rowHeight = Math.max(1, table.getRowHeight());
-            Rectangle lastRowRect = table.getCellRect(rowCount - 1, 0, true);
-            int lastRowBottom = lastRowRect.y + lastRowRect.height;
-            return Math.max(table.getPreferredSize().height, Math.max(rowCount * rowHeight, lastRowBottom));
-        }
-
-        private void validatePopupHierarchy() {
-            Window ancestorWindow = SwingUtilities.getWindowAncestor(panel);
-            if (ancestorWindow != null) {
-                ancestorWindow.validate();
-            } else {
-                panel.validate();
-            }
-            scrollPane.validate();
-        }
-
-        private static Rectangle clampPopupOrigin(
-            int currentX,
-            int currentY,
-            int targetWidth,
-            int targetHeight,
-            int availX,
-            int availY,
-            int availW,
-            int availH
-        ) {
-            int targetX = currentX;
-            int targetY = currentY;
-            int maxAllowedX = availX + availW - targetWidth;
-            int maxAllowedY = availY + availH - targetHeight;
-            if (targetX > maxAllowedX) {
-                targetX = maxAllowedX;
-            }
-            if (targetX < availX) {
-                targetX = availX;
-            }
-            if (targetY > maxAllowedY) {
-                targetY = maxAllowedY;
-            }
-            if (targetY < availY) {
-                targetY = availY;
-            }
-            return new Rectangle(targetX, targetY, targetWidth, targetHeight);
+            return StvnPopupTableSupport.computeRequiredRowsHeight(table);
         }
 
         /**
@@ -891,27 +646,33 @@ public final class StvnNamespaceBrowserPopup {
             showPreludeCheckBox.doClick(0);
         };
 
-        AnAction filterFocusAction = registerFilterFocusShortcut(panel, parentDisposable, filterField);
-        AnAction togglePreludeAction = registerPopupKeyShortcut(
+        AnAction filterFocusAction = StvnPopupTableSupport.registerFilterFocusShortcuts(
             panel,
             parentDisposable,
-            PRELUDE_TOGGLE_KEYSTROKE,
+            "stvn.browser.filter.focus",
+            filterField
+        );
+        AnAction togglePreludeAction = StvnPopupTableSupport.registerPopupKeyShortcuts(
+            panel,
+            parentDisposable,
             "stvn.browser.prelude.toggle",
-            togglePreludeRunnable
+            togglePreludeRunnable,
+            PRELUDE_TOGGLE_KEYSTROKE
         );
-        AnAction rightSizeAllUnlockedAction = registerPopupKeyShortcut(
+        AnAction rightSizeAllUnlockedAction = StvnPopupTableSupport.registerPopupKeyShortcuts(
             panel,
             parentDisposable,
-            KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.ALT_DOWN_MASK),
             "stvn.browser.columns.rightSizeAllUnlocked",
-            progressiveAltRRunnable
+            progressiveAltRRunnable,
+            StvnPopupTableSupport.ALT_R_KEYSTROKE,
+            StvnPopupTableSupport.CTRL_ALT_R_KEYSTROKE
         );
-        AnAction fitWindowToContentAction = registerPopupKeyShortcut(
+        AnAction fitWindowToContentAction = StvnPopupTableSupport.registerPopupKeyShortcuts(
             panel,
             parentDisposable,
-            KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
             "stvn.browser.window.fitToRowsAndColumns",
-            directFitWindowRunnable
+            directFitWindowRunnable,
+            StvnPopupTableSupport.ALT_SHIFT_R_KEYSTROKE
         );
 
         AtomicReference<Runnable> navigationHandlerRef = new AtomicReference<>(() -> {
@@ -924,13 +685,16 @@ public final class StvnNamespaceBrowserPopup {
             navigateToSymbol(project, file, entry);
         });
 
-        installTypeAnywhereAndNavigationListeners(
-            panel,
+        List<Component> nonEditorComponents = new ArrayList<>(scopeButtons.size() + 2);
+        nonEditorComponents.addAll(scopeButtons.values());
+        nonEditorComponents.add(showPreludeCheckBox);
+        nonEditorComponents.add(panel);
+        StvnPopupTableSupport.installTypeAnywhereAndNavigationListeners(
             table,
-            scopeButtons,
-            showPreludeCheckBox,
             filterField,
-            navigationHandlerRef
+            nonEditorComponents,
+            () -> navigationHandlerRef.get().run(),
+            null
         );
 
         showPreludeCheckBox.addActionListener(e -> refreshView.run());
@@ -1018,23 +782,11 @@ public final class StvnNamespaceBrowserPopup {
     }
 
     private static JBLabel createBoldPrefixLabel(String text) {
-        var label = new JBLabel();
-        label.putClientProperty("html.disable", Boolean.TRUE);
-        label.setFont(JBFont.label().asBold());
-        label.setBorder(JBUI.Borders.empty());
-        label.setAlignmentY(Component.CENTER_ALIGNMENT);
-        label.setText(text);
-        return label;
+        return StvnPopupTableSupport.createBoldPrefixLabel(text);
     }
 
     private static JBLabel createPlainHeaderValueLabel(String text) {
-        var label = new JBLabel();
-        label.putClientProperty("html.disable", Boolean.TRUE);
-        label.setFont(JBFont.label().asPlain());
-        label.setBorder(JBUI.Borders.empty());
-        label.setAlignmentY(Component.CENTER_ALIGNMENT);
-        label.setText(text);
-        return label;
+        return StvnPopupTableSupport.createPlainHeaderValueLabel(text);
     }
 
     static String resolvePopupTitle() {
@@ -1071,36 +823,7 @@ public final class StvnNamespaceBrowserPopup {
     }
 
     static String resolveFileTooltipPath(Project project, PsiFile file) {
-        return ReadAction.compute(() -> {
-            PsiFile originFile = file.getOriginalFile();
-            VirtualFile vf = originFile.getVirtualFile() != null
-                ? originFile.getVirtualFile()
-                : file.getVirtualFile();
-            if (vf == null) {
-                return file.getName();
-            }
-            String vfPath = FileUtil.toSystemIndependentName(vf.getPath());
-            String basePath = project.getBasePath();
-            if (basePath != null && !basePath.isEmpty()) {
-                String normBase = FileUtil.toSystemIndependentName(basePath);
-                if (normBase.endsWith("/")) {
-                    normBase = normBase.substring(0, normBase.length() - 1);
-                }
-                if (vfPath.startsWith(normBase + "/")) {
-                    return vfPath.substring(normBase.length() + 1);
-                }
-            }
-            if (!project.isDisposed()) {
-                VirtualFile contentRoot = ProjectFileIndex.getInstance(project).getContentRootForFile(vf);
-                if (contentRoot != null) {
-                    String rel = VfsUtilCore.getRelativePath(vf, contentRoot, '/');
-                    if (rel != null && !rel.isEmpty()) {
-                        return rel;
-                    }
-                }
-            }
-            return vfPath;
-        });
+        return StvnPopupTableSupport.resolveFileTooltipPath(project, file);
     }
 
     private static String resolveEnabledScopeTooltip(StvnNamespaceScope scope) {
@@ -1157,264 +880,16 @@ public final class StvnNamespaceBrowserPopup {
         return action;
     }
 
-    private static AnAction registerFilterFocusShortcut(
-        JPanel rootPanel,
-        Disposable parentDisposable,
-        SearchTextField filterField
-    ) {
-        KeyStroke altF = KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.ALT_DOWN_MASK);
-        KeyStroke ctrlF = KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK);
-        KeyStroke metaF = KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.META_DOWN_MASK);
-
-        var action = new DumbAwareAction() {
-            @Override
-            public void update(@NotNull AnActionEvent e) {
-                // Keep enabled inside popup so Alt+F / Ctrl+F / Cmd+F never leak to IDE File menu or editor Find bar
-                e.getPresentation().setEnabled(true);
-            }
-
-            @Override
-            public @NotNull ActionUpdateThread getActionUpdateThread() {
-                return ActionUpdateThread.EDT;
-            }
-
-            @Override
-            public void actionPerformed(@NotNull AnActionEvent e) {
-                focusAndSelectFilterField(filterField);
-            }
-        };
-        action.registerCustomShortcutSet(
-            new CustomShortcutSet(
-                new KeyboardShortcut(altF, null),
-                new KeyboardShortcut(ctrlF, null),
-                new KeyboardShortcut(metaF, null)
-            ),
-            rootPanel,
-            parentDisposable
-        );
-
-        String actionKey = "stvn.browser.filter.focus";
-        var inputMap = rootPanel.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
-        inputMap.put(altF, actionKey);
-        inputMap.put(ctrlF, actionKey);
-        inputMap.put(metaF, actionKey);
-        rootPanel.getActionMap().put(actionKey, new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                focusAndSelectFilterField(filterField);
-            }
-        });
-        return action;
-    }
-
-    private static AnAction registerPopupKeyShortcut(
-        JPanel rootPanel,
-        Disposable parentDisposable,
-        KeyStroke keyStroke,
-        String actionKey,
-        Runnable handler
-    ) {
-        var action = new DumbAwareAction() {
-            @Override
-            public void update(@NotNull AnActionEvent e) {
-                // Keep enabled inside popup so Alt+R / Alt+Shift+R never leak to global IDE Run/Refactor actions
-                e.getPresentation().setEnabled(true);
-            }
-
-            @Override
-            public @NotNull ActionUpdateThread getActionUpdateThread() {
-                return ActionUpdateThread.EDT;
-            }
-
-            @Override
-            public void actionPerformed(@NotNull AnActionEvent e) {
-                handler.run();
-            }
-        };
-        action.registerCustomShortcutSet(new CustomShortcutSet(keyStroke), rootPanel, parentDisposable);
-
-        rootPanel.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(keyStroke, actionKey);
-        rootPanel.getActionMap().put(actionKey, new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                handler.run();
-            }
-        });
-        return action;
-    }
-
     static void focusAndSelectFilterField(SearchTextField filterField) {
-        if (!filterField.isEnabled()) {
-            return;
-        }
-        var editor = filterField.getTextEditor();
-        IdeFocusManager.getGlobalInstance().requestFocus(editor, true);
-        editor.requestFocusInWindow();
-        editor.selectAll();
+        StvnPopupTableSupport.focusAndSelectFilterField(filterField);
     }
 
     static boolean isStvnTypeAnywhereFilterChar(char ch) {
-        return (ch >= 'A' && ch <= 'Z')
-            || (ch >= 'a' && ch <= 'z')
-            || (ch >= '0' && ch <= '9')
-            || ch == StvnVocabulary.SIGIL_TYPIC.charAt(0)
-            || ch == StvnVocabulary.SIGIL_VALUE.charAt(0)
-            || ch == '/'
-            || ch == '_'
-            || ch == '.'
-            || ch == '-';
-    }
-
-    private static boolean hasNoCommandModifiers(KeyEvent e) {
-        int forbidden = InputEvent.CTRL_DOWN_MASK
-            | InputEvent.ALT_DOWN_MASK
-            | InputEvent.META_DOWN_MASK
-            | InputEvent.ALT_GRAPH_DOWN_MASK;
-        return (e.getModifiersEx() & forbidden) == 0;
-    }
-
-    private static void installTypeAnywhereAndNavigationListeners(
-        JPanel rootPanel,
-        JBTable table,
-        Map<StvnNamespaceScope, JRadioButton> scopeButtons,
-        JBCheckBox showPreludeCheckBox,
-        SearchTextField filterField,
-        AtomicReference<Runnable> navigationHandlerRef
-    ) {
-        var editor = filterField.getTextEditor();
-
-        KeyAdapter nonEditorListener = new KeyAdapter() {
-            @Override
-            public void keyTyped(KeyEvent e) {
-                if (e.isConsumed() || !filterField.isEnabled() || e.getComponent() == editor) {
-                    return;
-                }
-                if (!hasNoCommandModifiers(e)) {
-                    return;
-                }
-                char ch = e.getKeyChar();
-                if (!isStvnTypeAnywhereFilterChar(ch)) {
-                    return;
-                }
-                IdeFocusManager.getGlobalInstance().requestFocus(editor, true);
-                editor.requestFocusInWindow();
-                if (editor.getSelectionStart() == editor.getSelectionEnd()) {
-                    editor.setCaretPosition(editor.getDocument().getLength());
-                }
-                editor.replaceSelection(String.valueOf(ch));
-                e.consume();
-            }
-
-            @Override
-            public void keyPressed(KeyEvent e) {
-                if (e.isConsumed() || e.getComponent() != table) {
-                    return;
-                }
-                if (e.getKeyCode() == KeyEvent.VK_ENTER && hasNoCommandModifiers(e)) {
-                    navigationHandlerRef.get().run();
-                    e.consume();
-                } else if (e.getKeyCode() == KeyEvent.VK_BACK_SPACE
-                        && hasNoCommandModifiers(e)
-                        && filterField.isEnabled()
-                        && !filterField.getText().isEmpty()) {
-                    IdeFocusManager.getGlobalInstance().requestFocus(editor, true);
-                    editor.requestFocusInWindow();
-                    if (editor.getSelectionStart() < editor.getSelectionEnd()) {
-                        editor.replaceSelection("");
-                    } else {
-                        int len = editor.getDocument().getLength();
-                        if (len > 0) {
-                            try {
-                                editor.getDocument().remove(len - 1, 1);
-                                editor.setCaretPosition(editor.getDocument().getLength());
-                            } catch (BadLocationException ignored) {
-                            }
-                        }
-                    }
-                    e.consume();
-                }
-            }
-        };
-
-        table.addKeyListener(nonEditorListener);
-        for (JRadioButton radio : scopeButtons.values()) {
-            radio.addKeyListener(nonEditorListener);
-        }
-        showPreludeCheckBox.addKeyListener(nonEditorListener);
-        rootPanel.addKeyListener(nonEditorListener);
-
-        editor.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyTyped(KeyEvent e) {
-                if ((e.getModifiersEx() & InputEvent.ALT_DOWN_MASK) != 0) {
-                    char ch = e.getKeyChar();
-                    if (ch == 'r' || ch == 'R' || ch == '\u00AE' || ch == '\u2030'
-                            || ch == 'p' || ch == 'P' || ch == '\u03C0' || ch == '\u220F') {
-                        e.consume();
-                    }
-                }
-            }
-
-            @Override
-            public void keyPressed(KeyEvent e) {
-                if (!e.isConsumed()
-                        && (e.getModifiersEx() & InputEvent.ALT_DOWN_MASK) != 0
-                        && (e.getKeyCode() == KeyEvent.VK_R || e.getKeyCode() == KeyEvent.VK_P)) {
-                    return;
-                }
-                if (e.isConsumed() || !hasNoCommandModifiers(e)) {
-                    return;
-                }
-                int code = e.getKeyCode();
-                if (code == KeyEvent.VK_ENTER) {
-                    navigationHandlerRef.get().run();
-                    e.consume();
-                    return;
-                }
-                int rowCount = table.getRowCount();
-                if (rowCount <= 0) {
-                    return;
-                }
-                int current = table.getSelectedRow();
-                if (code == KeyEvent.VK_DOWN) {
-                    int next = current < 0 ? 0 : Math.min(rowCount - 1, current + 1);
-                    selectAndScrollTableRow(table, next);
-                    e.consume();
-                } else if (code == KeyEvent.VK_UP) {
-                    int prev = current < 0 ? 0 : Math.max(0, current - 1);
-                    selectAndScrollTableRow(table, prev);
-                    e.consume();
-                } else if (code == KeyEvent.VK_PAGE_DOWN) {
-                    int step = computeTablePageStep(table);
-                    int next = current < 0 ? 0 : Math.min(rowCount - 1, current + step);
-                    selectAndScrollTableRow(table, next);
-                    e.consume();
-                } else if (code == KeyEvent.VK_PAGE_UP) {
-                    int step = computeTablePageStep(table);
-                    int prev = current < 0 ? 0 : Math.max(0, current - step);
-                    selectAndScrollTableRow(table, prev);
-                    e.consume();
-                }
-            }
-        });
+        return StvnPopupTableSupport.isStvnTypeAnywhereFilterChar(ch);
     }
 
     private static void selectAndScrollTableRow(JBTable table, int visualRow) {
-        if (visualRow < 0 || visualRow >= table.getRowCount()) {
-            return;
-        }
-        table.setRowSelectionInterval(visualRow, visualRow);
-        table.scrollRectToVisible(table.getCellRect(visualRow, 0, true));
-    }
-
-    private static int computeTablePageStep(JBTable table) {
-        int rowHeight = Math.max(1, table.getRowHeight());
-        int visibleHeight = table.getVisibleRect().height;
-        if (visibleHeight <= 0 && table.getParent() != null) {
-            visibleHeight = table.getParent().getHeight();
-        }
-        int visibleRows = visibleHeight > 0 ? (visibleHeight / rowHeight) : 10;
-        return Math.max(1, visibleRows - 1);
+        StvnPopupTableSupport.selectAndScrollTableRow(table, visualRow);
     }
 
     private static String formatScopeSummaryValueText(
@@ -1584,58 +1059,7 @@ public final class StvnNamespaceBrowserPopup {
 
         Disposer.register(popup, popupDisposable);
         popupRef[0] = popup;
-        content.popupWindowBridgeRef().set(new PopupWindowBridge() {
-            @Override
-            public @Nullable Rectangle getCurrentBounds() {
-                if (popup.isDisposed() || !panel.isShowing()) {
-                    return null;
-                }
-                Window window = SwingUtilities.getWindowAncestor(panel);
-                if (window != null && window.isShowing() && window.getWidth() > 0 && window.getHeight() > 0) {
-                    return window.getBounds();
-                }
-                Point loc = popup.getLocationOnScreen();
-                Dimension sz = popup.getSize();
-                if (sz.width <= 0 || sz.height <= 0) {
-                    sz = panel.getSize();
-                }
-                return new Rectangle(loc.x, loc.y, sz.width, sz.height);
-            }
-
-            @Override
-            public Rectangle getUsableScreenBounds(Point anchorScreenPoint) {
-                return ScreenUtil.getScreenRectangle(anchorScreenPoint);
-            }
-
-            @Override
-            public void applyBounds(Rectangle targetBounds) {
-                if (popup.isDisposed()) {
-                    return;
-                }
-                JComponent popupContent = popup.getContent();
-                Insets contentInsets = popupContent.getInsets();
-                int insetLeft = contentInsets != null ? contentInsets.left : 0;
-                int insetRight = contentInsets != null ? contentInsets.right : 0;
-                int insetTop = contentInsets != null ? contentInsets.top : 0;
-                int insetBottom = contentInsets != null ? contentInsets.bottom : 0;
-
-                Point contentLoc = new Point(targetBounds.x + insetLeft, targetBounds.y + insetTop);
-                Dimension contentBoxSize = new Dimension(
-                    Math.max(1, targetBounds.width - insetLeft - insetRight),
-                    Math.max(1, targetBounds.height - insetTop - insetBottom)
-                );
-                popup.setLocation(contentLoc);
-                popup.setSize(contentBoxSize);
-
-                Window window = SwingUtilities.getWindowAncestor(panel);
-                if (window != null && window.isShowing()) {
-                    if (!window.getBounds().equals(targetBounds)) {
-                        window.setBounds(targetBounds);
-                    }
-                    window.validate();
-                }
-            }
-        });
+        content.popupWindowBridgeRef().set(StvnPopupTableSupport.createJbPopupWindowBridge(popup, panel));
         popup.showInFocusCenter();
     }
 

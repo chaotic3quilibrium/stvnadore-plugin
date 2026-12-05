@@ -95,7 +95,7 @@ public final class StvnDegradedSchemaInspection extends LocalInspectionTool {
                                     : StvnSchemaFormatter.formatDegradedUnderlyingBasePsi(schema);
                             }
                             rawMessage = "Value bound to degraded schema '" + aliasName
-                                + "' (underlying base '" + fallbackBase + "' \u2014 payload evaluation is suspended)";
+                                + "' (underlying base '" + fallbackBase + "') \u2014 payload evaluation is suspended";
                         }
                         var message = StvnDiagnosticFormatter.formatPlugin(
                             rawMessage,

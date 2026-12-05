@@ -248,14 +248,20 @@ public final class StvnSumTagRedundancyPsiBridge {
         StvnParserConfig config = StvnCompiledDocumentCache.isSystemSubstrateFileName(fileName)
             ? new StvnParserConfig(false, StvnParserConfig.DEFAULT_MAX_DIAGNOSTICS, true)
             : StvnParserConfig.DEFAULT;
-        StvnCompilationResult<StvnDocument> res = StvnCompiler.compileToResult(text, fileName, config);
+        String normalizedPath = StvnSchemaFlattener.normalizePath(fileName);
+        StvnCompilationResult<StvnDocument> res = StvnCompiledDocumentCache.projectCompilationResultToUtf16(
+            text,
+            normalizedPath,
+            file,
+            StvnCompiler.compileToResult(text, fileName, config)
+        );
         Optional<StvnDocument> docOpt = res.document();
         StvnDefsCatalog recoveredCatalog = docOpt.map(StvnDocument::defs)
             .orElseGet(() -> StvnCompiler.compileDefsCatalog(text, fileName, config)
                 .document()
                 .orElse(StvnDefsCatalog.EMPTY));
         return new StvnCompiledDocumentCache.CompiledSnapshot(
-            StvnSchemaFlattener.normalizePath(fileName),
+            normalizedPath,
             docOpt,
             recoveredCatalog,
             docOpt.flatMap(StvnDocument::rootType),

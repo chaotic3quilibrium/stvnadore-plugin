@@ -19,6 +19,7 @@ import org.stvnadore.core.StvnCompiler;
 import org.stvnadore.core.StvnDiagnostic;
 import org.stvnadore.core.StvnParserConfig;
 import org.stvnadore.core.StvnSchemaFlattener;
+import org.stvnadore.core.StvnSourceOffsets;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.ir.StvnDefsCatalog;
 import org.stvnadore.core.ir.StvnDocument;
@@ -32,6 +33,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -248,19 +250,151 @@ public final class StvnCompiledDocumentCache {
             : StvnParserConfig.DEFAULT;
 
         if (vf == null) {
-            return StvnCompiler.compileToResult(candidateText, fileName, config);
+            StvnCompilationResult<StvnDocument> raw = StvnCompiler.compileToResult(candidateText, fileName, config);
+            return projectCompilationResultToUtf16(
+                candidateText,
+                StvnSchemaFlattener.normalizePath(fileName),
+                psiFile,
+                raw
+            );
         }
 
         Project project = psiFile.getProject();
         String originalText = originFile.getText();
         String resolvedPath = resolvePhysicalPath(vf, project, candidateText);
         try {
-            return StvnCompiler.compileToResult(candidateText, resolvedPath, config);
+            StvnCompilationResult<StvnDocument> raw = StvnCompiler.compileToResult(candidateText, resolvedPath, config);
+            return projectCompilationResultToUtf16(
+                candidateText,
+                StvnSchemaFlattener.normalizePath(resolvedPath),
+                psiFile,
+                raw
+            );
         } finally {
             if (!resolvedPath.equals(vf.getPath())) {
                 resolvePhysicalPath(vf, project, originalText);
             }
         }
+    }
+
+    /**
+     * Returns {@code true} when {@code diag} originated from an included compilation unit rather than
+     * the active file identified by {@code activeNormalizedPath} / {@code activeFile}.
+     *
+     * @param activeFile           active PSI file, or {@code null} when running off-EDT without PSI
+     * @param diag                 compiler diagnostic to inspect
+     * @param activeNormalizedPath normalized path of the active compilation unit, or {@code null}
+     * @return {@code true} if {@code diag} belongs to an external {@code :include} module
+     */
+    public static boolean isDiagnosticFromIncludedFile(
+            @Nullable PsiFile activeFile,
+            StvnDiagnostic diag,
+            @Nullable String activeNormalizedPath
+    ) {
+        if (diag.sourcePath().isEmpty()) {
+            return false;
+        }
+        String diagPath = diag.sourcePath().get();
+        if (activeNormalizedPath != null && !activeNormalizedPath.isEmpty()) {
+            return !diagPath.equals(activeNormalizedPath);
+        }
+        if (activeFile != null) {
+            VirtualFile virtualFile = activeFile.getVirtualFile();
+            if (virtualFile != null) {
+                String vfPath = StvnSchemaFlattener.normalizePath(virtualFile.getPath());
+                String strippedVf = vfPath.replaceFirst("^/+", "");
+                return !diagPath.equals(vfPath)
+                    && (strippedVf.isEmpty() || !diagPath.endsWith("/" + strippedVf));
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Projects active-file {@link StvnDiagnostic} spans from normative 0-based Unicode code-point
+     * (USV) coordinates into 0-based UTF-16 {@code char} coordinates for {@code Document} and
+     * {@code PsiFile} consumption, leaving cross-file {@code :include} diagnostics and unlocated
+     * diagnostics untouched.
+     *
+     * @param activeSourceText     UTF-16 character sequence of the active file, or {@code null} for binary units
+     * @param activeNormalizedPath normalized path of the active file, or {@code null}
+     * @param activeFile           active PSI file for cross-file provenance checks, or {@code null}
+     * @param diagnostics          compiler diagnostics carrying 0-based USV offsets
+     * @return immutable list of diagnostics with active-file spans projected to UTF-16
+     */
+    public static List<StvnDiagnostic> projectActiveDiagnosticsToUtf16(
+            @Nullable CharSequence activeSourceText,
+            @Nullable String activeNormalizedPath,
+            @Nullable PsiFile activeFile,
+            List<StvnDiagnostic> diagnostics
+    ) {
+        if (activeSourceText == null || diagnostics.isEmpty()) {
+            return diagnostics;
+        }
+        StvnSourceOffsets offsets = StvnSourceOffsets.fromSource(activeSourceText);
+        if (!offsets.hasAstralCodePoints()) {
+            return diagnostics;
+        }
+        List<StvnDiagnostic> projected = new ArrayList<>(diagnostics.size());
+        boolean changed = false;
+        for (StvnDiagnostic diag : diagnostics) {
+            if (isDiagnosticFromIncludedFile(activeFile, diag, activeNormalizedPath)) {
+                projected.add(diag);
+                continue;
+            }
+            var utf16SpanOpt = offsets.diagnosticToUtf16Span(diag);
+            if (utf16SpanOpt.isPresent()) {
+                StvnSourceOffsets.Utf16Span span = utf16SpanOpt.get();
+                if (span.startOffset() != diag.startOffset() || span.endOffset() != diag.endOffset()) {
+                    projected.add(new StvnDiagnostic(
+                        diag.message(),
+                        diag.severity(),
+                        diag.line(),
+                        diag.column(),
+                        span.startOffset(),
+                        span.endOffset(),
+                        diag.cause(),
+                        diag.errorCode(),
+                        diag.canonicalCode(),
+                        diag.symbolicId(),
+                        diag.sourcePath()
+                    ));
+                    changed = true;
+                    continue;
+                }
+            }
+            projected.add(diag);
+        }
+        return changed ? List.copyOf(projected) : diagnostics;
+    }
+
+    /**
+     * Projects active-file diagnostic coordinates inside a {@link StvnCompilationResult} from 0-based
+     * USV offsets into 0-based UTF-16 {@code char} offsets.
+     *
+     * @param activeSourceText     UTF-16 character sequence of the active file, or {@code null} for binary units
+     * @param activeNormalizedPath normalized path of the active file, or {@code null}
+     * @param activeFile           active PSI file, or {@code null}
+     * @param rawResult            raw compiler result carrying 0-based USV diagnostic offsets
+     * @param <T>                  compiled artifact type
+     * @return {@code rawResult} when no astral scalars shift offsets, or a copy with UTF-16 diagnostics
+     */
+    public static <T> StvnCompilationResult<T> projectCompilationResultToUtf16(
+            @Nullable CharSequence activeSourceText,
+            @Nullable String activeNormalizedPath,
+            @Nullable PsiFile activeFile,
+            StvnCompilationResult<T> rawResult
+    ) {
+        List<StvnDiagnostic> projected = projectActiveDiagnosticsToUtf16(
+            activeSourceText,
+            activeNormalizedPath,
+            activeFile,
+            rawResult.diagnostics()
+        );
+        if (projected == rawResult.diagnostics()) {
+            return rawResult;
+        }
+        return new StvnCompilationResult<>(rawResult.document(), projected, rawResult.isRecoveredPartialAst());
     }
 
     private static CompiledSnapshot compilePsiFile(PsiFile psiFile) {
@@ -313,8 +447,10 @@ public final class StvnCompiledDocumentCache {
         }
 
         synchronized (normalizedPath.intern()) {
-            StvnCompilationResult<StvnDocument> result =
+            StvnCompilationResult<StvnDocument> rawResult =
                 StvnCompiler.compileToResult(text, resolvedPath, config);
+            StvnCompilationResult<StvnDocument> result =
+                projectCompilationResultToUtf16(text, normalizedPath, psiFile, rawResult);
             return buildSnapshot(normalizedPath, result, psiFile, resolvedPath, config);
         }
     }

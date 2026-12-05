@@ -3496,7 +3496,12 @@ public final class StvnTypeResolver {
             return false;
         }
         String constBrand = resolveCanonicalBrandFqni(srcSchema);
-        if (!doesSlotSchemaAcceptSymmetricBrand(tgtSchema, constBrand, new HashSet<>())) {
+        if (constBrand != null) {
+            // Immediate Brand-Match Halt: once a branded nominal schema matches the slot or an unwrapped
+            // target sum branch, succeed immediately without unwrapping inner nominal sum structures.
+            return !doesSlotSchemaAcceptSymmetricBrand(tgtSchema, constBrand, new HashSet<>());
+        }
+        if (!doesSlotSchemaAcceptSymmetricBrand(tgtSchema, null, new HashSet<>())) {
             return true;
         }
         return hasCompositeChildBrandMismatch(srcSchema, tgtSchema, visitedPairs);
