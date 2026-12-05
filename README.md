@@ -6,7 +6,7 @@
 [![Grammar-Kit](https://img.shields.io/badge/Grammar--Kit-2023.3.0.3-orange.svg)]()
 [![Null Safety](https://img.shields.io/badge/NullMarked-JSpecify%201.0.0-brightgreen.svg)]()
 
-Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnostics, CPU-bias-free validation, interactive refactoring, and schema registry publishing for IntelliJ IDEA `2025.3+`.
+Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnostics, CPU-bias-free validation, interactive refactoring, and hermetic CAS schema & payload projections for IntelliJ IDEA `2025.3+`.
 
 ---
 
@@ -22,7 +22,7 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
     * [1. Interactive Authoring & Scaffolding](#1-interactive-authoring--scaffolding)
     * [2. Visual Inlay Badging & Per-Hop Navigation](#2-visual-inlay-badging--per-hop-navigation)
     * [3. Sub-Token Precision Diagnostics](#3-sub-token-precision-diagnostics)
-    * [4. Workspace Flattening & Schema Publishing](#4-workspace-flattening--schema-publishing)
+    * [4. Hermetic CAS Schema & Payload Projection](#4-hermetic-cas-schema--payload-projection)
     * [5. Enum Subset Filtering & Derivation](#5-enum-subset-filtering--derivation)
     * [6. Semantic Inspections & Quick-Fixes](#6-semantic-inspections--quick-fixes)
     * [7. Context-Aware Code Completion](#7-context-aware-code-completion)
@@ -72,10 +72,10 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
 * Underlines only the specific offending leaf literal when type mismatches occur.
 * Enforces the **Structural Immunity Invariant**: errors in `:body` literals never highlight the root enclosure `{ ... }` or `:defs` block, and errors in included modules route directly via `StvnDiagnostic.sourcePath()` to the matching `:include` path literal.
 
-### 4. Workspace Flattening & Schema Publishing
+### 4. Hermetic CAS Schema & Payload Projection
 
 * **3-Submenu VOP Projection Matrix (`STVN >` & `BuildMenu`)**: Separates non-destructive hermetic `.stvn_d` schema extraction (`Pretty` & `Compact CAS`), non-destructive hermetic `.stvn` payload extraction (`Pretty` & `Compact`), and undoable in-place buffer canonicalization (`Pretty IR` & `Compact IR`) with `ActionUpdateThread.BGT` self-overwrite guards.
-* **Publish Schema Action**: Publishes the active schema directly to the configured STVN Schema Repository (`POST /api/v1/schemas/{name.stvn_d}`, `Content-Type: application/stvn; charset=utf-8`) with balloon notification feedback.
+* **Offline & CI Repository Staging (`Compact CAS`)**: Exports deterministic zero-padded hermetic `.stvn_d` (`#kind #DEFS`) CAS preimage artifacts ready for content-addressable registry ingestion and CI verification (direct multi-profile IDE remote publishing arrives in `2.1.0`).
 
 ### 5. Enum Subset Filtering & Derivation
 
@@ -204,7 +204,6 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
 | Action ID                                                            | Name                                                   | Menu Location                     | Shortcut / Trigger                                |
 |:---------------------------------------------------------------------|:-------------------------------------------------------|:----------------------------------|:--------------------------------------------------|
 | `org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction` | **Export Hermetic STVN Schema (.stvn_d, Compact CAS)** | Build Menu                        | Active `.stvn_di`, `.stvn_i`, or `.stvn` file     |
-| `org.stvnadore.plugin.actions.PublishSchemaAction`                   | **Publish Schema to STVN Repository**                  | Project View Popup / Editor Popup | Context menu on `.stvn_d` or `.stvn_di`           |
 | `org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup`            | **Extract Hermetic Schema (.stvn_d — #DEFS Only)**     | `STVN >` Submenu 1                | Clipboard & Sibling `.stvn_d` (`Pretty` / `CAS`)  |
 | `org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup`           | **Extract Hermetic Payload (.stvn — Includes :body)**  | `STVN >` Submenu 2                | Clipboard & Sibling `.stvn` (`Pretty` / `Compact`)|
 | `org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup`      | **Canonicalize Active Buffer In-Place**                | `STVN >` Submenu 3                | `Replace Buffer with Pretty IR` / `Compact IR`    |
@@ -275,39 +274,34 @@ All **30** `<localInspection>` registrations declared in [`plugin.xml`](file:///
 
 ## IDE Settings & Configuration
 
-Configure STVN options under: **Settings | Languages & Frameworks | STVN** and **Settings | Tools | STVN Schema Repository**.
+Configure STVN options under: **Settings | Languages & Frameworks | STVN**.
 
 ```
 Settings
-├── Languages & Frameworks
-│   └── STVN
-│       ├── [X] Use long-form variants for algebraic sum types (e.g., #Left instead of #L)
-│       ├── [X] Show type inlay hints in editor
-│       ├── [X] Show type information on hover (Quick Doc)
-│       ├── [X] Enable redundant tag warnings (e.g., explicit #Some when implied)
-│       ├── [X] Enable tag form discrepancy warnings (e.g., #S vs #Some)
-│       ├── [X] Prefer implied algebraic sum types
-│       ├── [X] Prompt before in-place canonicalization removes authoring constructs
-│       ├── [ ] Escape non-ASCII characters as \uXXXX when converting to simple strings
-│       ├── [ ] Start in-place fence tag rename after converting to fenced strings
-│       ├── [X] Restore original caret position after fence tag rename
-│       ├── [X] Confirm before removing '//' comments when collapsing to a single line
-│       ├── [X] Confirm before converting fenced strings to escaped strings when collapsing to a single line
-│       ├── Nominal type alias expansion display mode: FULL | FIRST_HOP | ALIAS_TO_BASE | SYMBOL_ONLY | NONE
-│       ├── Fenced string Enter-key auto-closing style: EXPANDED_THREE_LINE | TIGHT_TWO_LINE
-│       ├── Reformat Code (Ctrl+Alt+L) engine mode: CORE_SOURCE_FORMATTER | PSI_STRUCTURE_PRESERVING | ...
-│       ├── Schema nested container wrapping (:defs & :type): PRESERVE_AUTHORED | EXPAND_NESTED
-│       ├── Payload nested container wrapping (:body & #CONST): PRESERVE_AUTHORED | EXPAND_NESTED
-│       ├── TimeEpoch Formatting: 12-Hour / 24-Hour UTC preview + suspicious magnitude warning toggle
-│       ├── Namespace Dependencies Browser
-│       │   ├── Cell ellipsis placement: Middle — Preserve Prefix & Suffix (Default) | Trailing — Preserve Prefix Only
-│       │   └── Preserved suffix length (characters): 12 [4..32]
-│       └── Bootstrap Templates: Payload (.stvn) | Payload Include (.stvn_i) | Defs Schema (.stvn_d) | Defs Include (.stvn_di)
-└── Tools
-    └── STVN Schema Repository
-        ├── Repository Endpoint URL: http://localhost:8080
-        ├── Request Timeout (ms): 5000
-        └── Default Schema Namespace: default
+└── Languages & Frameworks
+    └── STVN
+        ├── [X] Use long-form variants for algebraic sum types (e.g., #Left instead of #L)
+        ├── [X] Show type inlay hints in editor
+        ├── [X] Show type information on hover (Quick Doc)
+        ├── [X] Enable redundant tag warnings (e.g., explicit #Some when implied)
+        ├── [X] Enable tag form discrepancy warnings (e.g., #S vs #Some)
+        ├── [X] Prefer implied algebraic sum types
+        ├── [X] Prompt before in-place canonicalization removes authoring constructs
+        ├── [ ] Escape non-ASCII characters as \uXXXX when converting to simple strings
+        ├── [ ] Start in-place fence tag rename after converting to fenced strings
+        ├── [X] Restore original caret position after fence tag rename
+        ├── [X] Confirm before removing '//' comments when collapsing to a single line
+        ├── [X] Confirm before converting fenced strings to escaped strings when collapsing to a single line
+        ├── Nominal type alias expansion display mode: FULL | FIRST_HOP | ALIAS_TO_BASE | SYMBOL_ONLY | NONE
+        ├── Fenced string Enter-key auto-closing style: EXPANDED_THREE_LINE | TIGHT_TWO_LINE
+        ├── Reformat Code (Ctrl+Alt+L) engine mode: CORE_SOURCE_FORMATTER | PSI_STRUCTURE_PRESERVING | ...
+        ├── Schema nested container wrapping (:defs & :type): PRESERVE_AUTHORED | EXPAND_NESTED
+        ├── Payload nested container wrapping (:body & #CONST): PRESERVE_AUTHORED | EXPAND_NESTED
+        ├── TimeEpoch Formatting: 12-Hour / 24-Hour UTC preview + suspicious magnitude warning toggle
+        ├── Namespace Dependencies Browser
+        │   ├── Cell ellipsis placement: Middle — Preserve Prefix & Suffix (Default) | Trailing — Preserve Prefix Only
+        │   └── Preserved suffix length (characters): 12 [4..32]
+        └── Bootstrap Templates: Payload (.stvn) | Payload Include (.stvn_i) | Defs Schema (.stvn_d) | Defs Include (.stvn_di)
 ```
 
 ---
@@ -391,4 +385,4 @@ Please email: <jim.oflaherty.jr+sprml@gmail.com>, letting us know what license y
 - **Canonical 6-File Taxonomy:** Supports `.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`, `.stvn_b`, and `.stvn_bd` documents plus reserved multi-part system substrates (`*.stvn_ir.*`, `*.stvn_cas.*`).
 - **95-Row Facet Matrix & Zero-Argument Bare Flags:** Enforces 5-tier canonical facet ordering, standalone bare flags (`#unsigned`, `#exact`, `#invertible`, `#ns`, `#us`, `#ms`, `#s`, `#offset`, `#zoned`, `#audited`, `#strip`), and inductive `#equatable` / `#comparable` trait healing.
 - **CPU-Bias-Free Expression Space:** Evaluates integer widths, capacities, ordinals, union branch tags, and decimal bounds directly in `BigInteger` and `BigDecimal`.
-- **Schema Repository 2.0.0 Publishing:** Publishes flattened `.stvn_d` schemas to `POST /api/v1/schemas/{name.stvn_d}` with structured `canonicalCode` and `symbolicId` HTTP 422 diagnostics.
+- **Hermetic CAS Schema & Payload Projection (`STVN >` & `BuildMenu`):** Extracts non-destructive Pretty and Compact CAS hermetic `.stvn_d` (`#DEFS`) schemas and `.stvn` (`#BODY`) payloads for offline and CI repository staging alongside confirmation-guarded undoable in-place IR canonicalization.

@@ -9,7 +9,7 @@
         <li><b>Pure-IR Type &amp; Payload Validation:</b> Real-time syntax, schema, trait capability, enum subset, temporal mode, and Rule <code>STR-04</code> fenced string diagnostics powered by <code>org.stvnadore.core.ir</code>.</li>
         <li><b>Interactive Inlay Hints &amp; Hover Documentation:</b> Multi-hop nominal and renamed <code>:use</code> alias trajectories with per-hop <code>Ctrl+Click</code> navigation and inferred algebraic sum tag materialization.</li>
         <li><b>3-Scope Namespace Dependencies Browser (<code>Ctrl+Alt+N</code>):</b> Live scope switching across <code>:defs</code>, <code>:type</code>, and <code>:body</code> with a 5-column symbol closure view.</li>
-        <li><b>Canonical Formatting &amp; VOP Projections:</b> Column-aligned STVN 2.0.0 source formatting, Pretty/Compact IR canonicalization, hermetic <code>.stvn_d</code> / <code>.stvn</code> extraction, and zero-trust CAS repository publishing.</li>
+        <li><b>Hermetic CAS Schema &amp; Payload Projection:</b> Column-aligned STVN 2.0.0 source formatting (<code>Ctrl+Alt+L</code>), <code>STVN -&gt; Extract Hermetic Schema (.stvn_d — #DEFS Only)</code>, <code>Extract Hermetic Payload (.stvn — Includes :body)</code>, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization.</li>
       </ul>
     ]]></description>
 
@@ -43,12 +43,12 @@
             <li>Synchronized empty <code>:use []</code> and <code>:include []</code> grammar rules, <code>[]</code>-pinned <code>E004</code> diagnostics across <code>Pass A</code> and <code>Pass B</code>, PSI formatter <code>0</code>-space empty-bracket parity, and <code>Priority.TOP</code> <b>Remove empty ':use' statement</b> / <b>Remove empty ':include' statement</b> quick-fixes.</li>
             <li>Pinned multi-element <code>:include</code> <code>E005-MODULE_IMPORT_FAILED</code> diagnostics strictly to the offending module path string literal for clean per-element hover documentation.</li>
             <li>Extended <code>STVN Namespace Dependencies</code> (<code>Ctrl+Alt+N</code>) with <code>#DEFS_INCLUDE</code> package-scoped <code>:defs</code> symbol collection and cross-module 1-to-many VOP nominal rebranding closures across <code>:type</code> and <code>:body</code>.</li>
-            <li>Isolated container layout upward PSI climbs at declaration and structural section boundaries within inclusive <code>[startOffset, endOffset]</code> bounds, aligned forward string fencing intentions on universal collision-safe <code>"""[RAW]...[RAW]"""</code> tags, and synchronized the 4-Rule Simple-String Escape Bijection and all <code>25</code> golden formatting quartets.</li>
+            <li>Isolated container layout upward PSI climbs at declaration and structural section boundaries within inclusive <code>[startOffset, endOffset]</code> bounds, aligned forward string fencing intentions on universal collision-safe <code>[RAW]</code> tags, and synchronized the 4-Rule Simple-String Escape Bijection and all <code>25</code> golden formatting quartets.</li>
           </ul>
         </li>
         <li><b>Confirmation-Guarded Single-Line Container &amp; Map-Entry Collapse:</b>
           <ul>
-            <li>Enabled single-line collapse across all four container and map-entry collapse intentions when multi-line targets contain interior <code>//</code> comments or valid <code>"""[TAG]...[TAG]"""</code> fenced strings, preserving exterior standalone and trailing <code>//</code> comments, converting enclosed fenced strings via schema-aware <code>#preserveIndent</code> decoding and the 4-Rule Simple-String Escape Bijection, and providing zero-dialog <code>IntentionPreviewInfo.DIFF</code> previews and single-step <code>Ctrl+Z</code> undo.</li>
+            <li>Enabled single-line collapse across all four container and map-entry collapse intentions when multi-line targets contain interior <code>//</code> comments or valid <code>[TAG]</code> fenced strings, preserving exterior standalone and trailing <code>//</code> comments, converting enclosed fenced strings via schema-aware <code>#preserveIndent</code> decoding and the 4-Rule Simple-String Escape Bijection, and providing zero-dialog <code>IntentionPreviewInfo.DIFF</code> previews and single-step <code>Ctrl+Z</code> undo.</li>
             <li>Added two independent confirmation toggles under <b>Settings | Languages &amp; Frameworks | STVN</b> with per-toggle <i>Do not ask again</i> persistence.</li>
           </ul>
         </li>
@@ -64,7 +64,7 @@
           <ul>
             <li>Expanded <code>Shift+F6</code> fence-tag renaming across the full <code>[startOffset, endOffset]</code> span with nearest-delimiter snapping and configurable interior caret/scroll restoration.</li>
             <li>Added configurable post-conversion in-place fence-tag live-template handoff across both forward string fencing intentions under <b>Settings | Languages &amp; Frameworks | STVN</b>.</li>
-            <li>Added three complementary <code>"""[TAG]</code> &harr; <code>[TAG]"""</code> delimiter-jump mechanisms unified on canonical <code>[</code> bracket anchors: <code>Ctrl+[</code> / <code>Ctrl+]</code> (climbing cleanly to enclosing <code>{...}</code>, <code>[...]</code>, and <code>(...)</code> containers on a second press), <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Hover</code> target-line tooltips and <code>Ctrl+Alt+Left</code> / <code>Ctrl+Alt+Right</code> navigation history.</li>
+            <li>Added three complementary <code>[TAG]</code> delimiter-jump mechanisms unified on canonical <code>[</code> bracket anchors: <code>Ctrl+[</code> / <code>Ctrl+]</code> (climbing cleanly to enclosing containers on a second press), <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Hover</code> target-line tooltips and <code>Ctrl+Alt+Left</code> / <code>Ctrl+Alt+Right</code> navigation history.</li>
           </ul>
         </li>
       </ul>
@@ -85,9 +85,9 @@
           <ul>
             <li>Coupled type resolution, hover documentation, inlay hints, code completion, local inspections, and canonical projections directly to the immutable <code>org.stvnadore.core.ir</code> <code>StvnDocument</code>, <code>StvnDefsCatalog</code>, <code>StvnSchema</code>, and <code>StvnValue</code> record graph.</li>
             <li>Synchronized Grammar-Kit BNF and JFlex lexical tokens with the 6-file STVN 2.0.0 taxonomy (<code>.stvn</code>, <code>.stvn_i</code>, <code>.stvn_d</code>, <code>.stvn_di</code>, <code>.stvn_b</code>, <code>.stvn_bd</code>) and zero-argument standalone metadata flags.</li>
-            <li>Enforced canonical fenced string opening delimiters (<code>"""[TAG]</code>) and facet-based string capacity governance (<code>{ #minSize 1 #maxSize N } :String</code>).</li>
+            <li>Enforced canonical Rule <code>STR-04</code> fenced string opening delimiters (<code>[TAG]</code>) and facet-based string capacity governance (<code>{ #minSize 1 #maxSize N } :String</code>).</li>
             <li>Routed cross-file <code>:include</code> diagnostics directly via authoritative <code>StvnDiagnostic.sourcePath()</code> provenance and resolved inspection deconfliction via <code>StvnDiagnostic.symbolicId()</code>.</li>
-            <li>Aligned remote schema repository publishing with <code>application/stvn; charset=utf-8</code> and full 7-field <code>CompileDiagnosticDto</code> / 5-field <code>SchemaMetadataDto</code> wire payloads.</li>
+            <li>Added <b>Hermetic CAS Schema &amp; Payload Projection</b> (<code>STVN -&gt; Extract Hermetic Schema (.stvn_d — #DEFS Only)</code>, <code>Extract Hermetic Payload (.stvn — Includes :body)</code>, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization).</li>
           </ul>
         </li>
       </ul>
@@ -270,19 +270,12 @@
         <!-- 8. Project-Scoped Settings Component -->
         <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnProjectSettings"/>
         <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnSettings"/>
-        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnRepositorySettings"/>
 
         <projectConfigurable groupId="language"
                              instance="org.stvnadore.plugin.settings.StvnConfigurable"
                              id="org.stvnadore.plugin.settings.StvnConfigurable"
                              displayName="STVN"
                              icon="/icons/stvn_file.svg"/>
-
-        <projectConfigurable parentId="tools"
-                             instance="org.stvnadore.plugin.settings.StvnRepositorySettingsConfigurable"
-                             id="org.stvnadore.plugin.settings.StvnRepositorySettingsConfigurable"
-                             displayName="STVN Schema Repository"
-                             nonDefaultProject="false"/>
 
         <!-- 9. Documentation Provider -->
         <lang.documentationProvider language="STVN"
@@ -594,9 +587,6 @@
         <!-- 13. Notification Group for Workspace compilation alerts -->
         <notificationGroup id="STVN Workspace Group" displayType="BALLOON"/>
 
-        <!-- 13b. Notification Group for STVN Repository Client Alerts -->
-        <notificationGroup id="STVN Repository Group" displayType="BALLOON"/>
-
         <!-- 13c. Live Templates -->
         <defaultLiveTemplates file="liveTemplates/STVN.xml"/>
         <liveTemplateContext contextId="STVN" implementation="org.stvnadore.plugin.templates.StvnTemplateContextType"/>
@@ -714,15 +704,6 @@
     </extensions>
 
     <actions>
-        <action id="org.stvnadore.plugin.actions.PublishSchemaAction"
-                class="org.stvnadore.plugin.actions.PublishSchemaAction"
-                text="Publish Schema to STVN Repository"
-                description="Publishes flattened STVN schema to the configured remote STVN Schema Repository"
-                icon="/icons/stvn_file.svg">
-            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
-            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
-        </action>
-
         <group id="org.stvnadore.plugin.actions.StvnEditorPopupMenu"
                class="org.stvnadore.plugin.actions.StvnEditorPopupMenuGroup"
                text="STVN"

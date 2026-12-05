@@ -123,7 +123,7 @@ intellijPlatform {
             "  <li><b>Pure-IR Type &amp; Payload Validation:</b> Real-time syntax, schema, trait capability, enum subset, temporal mode, and Rule <code>STR-04</code> fenced string diagnostics powered by <code>org.stvnadore.core.ir</code>.</li>\n" +
             "  <li><b>Interactive Inlay Hints &amp; Hover Documentation:</b> Multi-hop nominal and renamed <code>:use</code> alias trajectories with per-hop <code>Ctrl+Click</code> navigation and inferred algebraic sum tag materialization.</li>\n" +
             "  <li><b>3-Scope Namespace Dependencies Browser (<code>Ctrl+Alt+N</code>):</b> Live scope switching across <code>:defs</code>, <code>:type</code>, and <code>:body</code> with a 5-column symbol closure view.</li>\n" +
-            "  <li><b>Canonical Formatting &amp; VOP Projections:</b> Column-aligned STVN 2.0.0 source formatting, Pretty/Compact IR canonicalization, hermetic <code>.stvn_d</code> / <code>.stvn</code> extraction, and zero-trust CAS repository publishing.</li>\n" +
+            "  <li><b>Hermetic CAS Schema &amp; Payload Projection:</b> Column-aligned STVN 2.0.0 source formatting (<code>Ctrl+Alt+L</code>), <code>STVN -&gt; Extract Hermetic Schema (.stvn_d — #DEFS Only)</code>, <code>Extract Hermetic Payload (.stvn — Includes :body)</code>, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization.</li>\n" +
             "</ul>")
         changeNotes.set("""
             <h3>2.0.0 - 2026.12.04</h3>
@@ -197,8 +197,9 @@ intellijPlatform {
                 <ul>
                   <li>Coupled type resolution, hover documentation, inlay hints, code completion, local inspections, and canonical projections directly to the immutable <code>org.stvnadore.core.ir</code> <code>StvnDocument</code>, <code>StvnDefsCatalog</code>, <code>StvnSchema</code>, and <code>StvnValue</code> record graph.</li>
                   <li>Synchronized Grammar-Kit BNF and JFlex lexical tokens with the 6-file STVN 2.0.0 taxonomy (<code>.stvn</code>, <code>.stvn_i</code>, <code>.stvn_d</code>, <code>.stvn_di</code>, <code>.stvn_b</code>, <code>.stvn_bd</code>) and zero-argument standalone metadata flags.</li>
+                  <li>Enforced canonical Rule <code>STR-04</code> fenced string opening delimiters (<code>[TAG]</code>) and facet-based string capacity governance (<code>{ #minSize 1 #maxSize N } :String</code>).</li>
                   <li>Routed cross-file <code>:include</code> diagnostics directly via authoritative <code>StvnDiagnostic.sourcePath()</code> provenance and resolved inspection deconfliction via <code>StvnDiagnostic.symbolicId()</code>.</li>
-                  <li>Aligned remote schema repository publishing with <code>application/stvn; charset=utf-8</code> and full 7-field <code>CompileDiagnosticDto</code> / 5-field <code>SchemaMetadataDto</code> wire payloads.</li>
+                  <li>Added <b>Hermetic CAS Schema &amp; Payload Projection</b> (<code>STVN -&gt; Extract Hermetic Schema (.stvn_d — #DEFS Only)</code>, <code>Extract Hermetic Payload (.stvn — Includes :body)</code>, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization).</li>
                 </ul>
               </li>
             </ul>

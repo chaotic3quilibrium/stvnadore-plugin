@@ -502,9 +502,11 @@ Under STVN 2.0.0 Specification § 5.3 (**Rule `STR-04`**):
 ### 5.5 VOP Projection & Canonicalization Menu Matrix (`STVN >`)
 
 Right-click any textual STVN unit (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`) and open **STVN >**:
-1. **Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only):** Copies or exports a flattened `#DEFS` schema in **Pretty** or **Compact CAS** format.
+1. **Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only):** Copies or exports a flattened `#DEFS` schema in **Pretty** or **Compact CAS** format (`Compact CAS` emits the exact zero-padded `#DEFS` preimage for offline and CI/CD schema repository staging; also accessible from **Build | Export Hermetic STVN Schema (`.stvn_d`, Compact CAS)** on `.stvn`, `.stvn_i`, and `.stvn_di` units).
 2. **Extract Hermetic Payload (`.stvn` — Includes `:body`):** Copies or exports a self-contained `#BODY` payload in **Pretty** or **Compact** format.
 3. **Canonicalize Active Buffer In-Place:** Replaces the active editor buffer with **Pretty IR** or **Compact IR** (guarded when comments or authoring sugar would be removed, undoable via `Ctrl+Z`).
+
+> **Note on Remote Schema Registry Publishing:** In `2.0.0` GA, stage hermetic `.stvn_d` artifacts via **Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only)** for offline or CI publication; direct multi-profile IDE remote registry publishing and remote catalog browsing arrive in `2.1.0`.
 
 ---
 
