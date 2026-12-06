@@ -16,7 +16,7 @@ import java.util.Map;
 public final class StvnInspectionDescriptionsTest extends BasePlatformTestCase {
 
     private static final Map<Class<? extends LocalInspectionTool>, List<String>> EXPECTED_INSPECTION_KEYWORDS = Map.ofEntries(
-        Map.entry(StvnDegradedSchemaInspection.class, List.of("degraded", "schema", "fallback", "defs")),
+        Map.entry(StvnDegradedSchemaInspection.class, List.of("degraded", "schema", "fallback", "suspended", "defs")),
         Map.entry(StvnMapStructuralInspection.class, List.of("map", "list", "Convert to Map Literal")),
         Map.entry(StvnVariantStyleInspection.class, List.of("variant", "tag", ":Union", ":Either", ":Option", "#Some", "#Right", "#1")),
         Map.entry(StvnBooleanValidityInspection.class, List.of("boolean", "#TRUE", "#FALSE", "#T", "#F")),
@@ -25,11 +25,27 @@ public final class StvnInspectionDescriptionsTest extends BasePlatformTestCase {
         Map.entry(StvnFencedStringInspection.class, List.of("fenced", "string", "delimiter", "Rule STR-04")),
         Map.entry(StvnLhsReservedTypeInspection.class, List.of("fundamental", "LHS", "aliased")),
         Map.entry(StvnConstantRangeInspection.class, List.of("bit-width", "constant", "range")),
-        Map.entry(StvnFlatDocumentIncludeInspection.class, List.of("flat", "leaf", "include")),
+        Map.entry(StvnFlatDocumentIncludeInspection.class, List.of("hermetic", "document", "include")),
         Map.entry(StvnNestedPackageInspection.class, List.of("nested", "package")),
         Map.entry(StvnTrailingSlashInspection.class, List.of("trailing", "slash", ":use")),
-        Map.entry(StvnStringCapacityInspection.class, List.of("capacity", "threshold", ":String", "governance")),
-        Map.entry(StvnMetadataFacetInspection.class, List.of("metadata", "facet", "empty", "governance", "#strip"))
+        Map.entry(StvnMapCapacityInspection.class, List.of("capacity", "threshold", ":Map", "entries")),
+        Map.entry(StvnSeqCapacityInspection.class, List.of("capacity", "threshold", ":Seq", "elements")),
+        Map.entry(StvnSetCapacityInspection.class, List.of("capacity", "threshold", ":Set", "elements")),
+        Map.entry(StvnStringCapacityInspection.class, List.of("capacity", "threshold", ":String", "characters")),
+        Map.entry(StvnExcessiveExactFloatPrecisionInspection.class, List.of("precision", "mantissa", "exact", "threshold")),
+        Map.entry(StvnMetadataFacetInspection.class, List.of("metadata", "facet", "empty", "governance", "#strip")),
+        Map.entry(StvnStringCardinalityInspection.class, List.of("cardinality", "#size", "#minSize", "#maxSize")),
+        Map.entry(StvnDiscreteIntervalInspection.class, List.of("discrete", "interval", "#maxIncl", "#minExcl")),
+        Map.entry(StvnTemporalModeInspection.class, List.of("temporal", ":TimeEpoch", ":DateTime", "mode")),
+        Map.entry(StvnMetadataOrderInspection.class, List.of("metadata", "order", "canonical", "5-tier")),
+        Map.entry(StvnRedundantFacetOverrideInspection.class, List.of("redundant", "facet", "override", "quick-fix")),
+        Map.entry(StvnUnresolvedTypeInspection.class, List.of("unresolved", "type", "prelude", "qualify")),
+        Map.entry(StvnTabCharacterInspection.class, List.of("tab", "forbidden", "ascii")),
+        Map.entry(StvnMissingMetaInspection.class, List.of("definitions", "schema", ":meta")),
+        Map.entry(StvnStemMismatchInspection.class, List.of("document", "metadata", "#name")),
+        Map.entry(StvnSuspiciousEpochMagnitudeInspection.class, List.of("epoch", "magnitude", "scale", ":TimeEpoch")),
+        Map.entry(StvnFloatPrecisionLossInspection.class, List.of("precision", "mantissa", "IEEE-754", "continuous")),
+        Map.entry(StvnStringEscapeScrutinyInspection.class, List.of("escape", "hazardous", "\\r", "\\u000D"))
     );
 
     public void testDirectInspectionToolDescriptionLoading() throws Exception {
@@ -71,7 +87,7 @@ public final class StvnInspectionDescriptionsTest extends BasePlatformTestCase {
             .filter(ep -> "STVN".equals(ep.language))
             .toList();
 
-        assertEquals("Expected exactly 14 registered STVN local inspections in plugin.xml", 14, stvnInspections.size());
+        assertEquals("Expected exactly 30 registered STVN local inspections in plugin.xml", 30, stvnInspections.size());
 
         for (var ep : stvnInspections) {
             var wrapper = new com.intellij.codeInspection.ex.LocalInspectionToolWrapper(ep);

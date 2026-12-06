@@ -2,11 +2,13 @@ package org.stvnadore.plugin.browser;
 
 import com.intellij.codeInsight.daemon.LineMarkerInfo;
 import com.intellij.codeInsight.daemon.LineMarkerProvider;
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.editor.markup.GutterIconRenderer;
 import com.intellij.psi.PsiElement;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.plugin.icons.StvnIcons;
+import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.psi.*;
 
 /**
@@ -14,6 +16,12 @@ import org.stvnadore.psi.*;
  */
 @NullMarked
 public final class StvnSectionNavigationLineMarkerProvider implements LineMarkerProvider {
+
+    /**
+     * Constructs a new StvnSectionNavigationLineMarkerProvider instance.
+     */
+    public StvnSectionNavigationLineMarkerProvider() {
+    }
 
     @Override
     public @Nullable LineMarkerInfo<?> getLineMarkerInfo(PsiElement element) {
@@ -24,14 +32,22 @@ public final class StvnSectionNavigationLineMarkerProvider implements LineMarker
 
         var elementType = node.getElementType();
         var parent = element.getParent();
+        if (StvnMetaTemplateUtil.isInSecondaryRootSection(parent)) {
+            return null;
+        }
 
-        if (elementType == StvnTypes.KW_DEFS && (parent instanceof DefsEntry || parent instanceof DefsInclEntry || parent instanceof DefsInclfEntry)) {
+        if (elementType == StvnTypes.KW_DEFS && parent instanceof DefsEntry) {
             return new LineMarkerInfo<>(
                 element,
                 element.getTextRange(),
-                StvnIcons.FILE,
+                StvnIcons.STVN_DEFS,
                 elt -> "Browse :defs namespace dependencies",
-                (e, elt) -> StvnNamespaceBrowserPopup.showPopup(elt.getProject(), elt.getContainingFile(), StvnNamespaceScope.DEFS),
+                (e, elt) -> {
+                    var file = ReadAction.compute(elt::getContainingFile);
+                    if (file != null) {
+                        StvnNamespaceBrowserPopup.showPopup(elt.getProject(), file, StvnNamespaceScope.DEFS);
+                    }
+                },
                 GutterIconRenderer.Alignment.RIGHT,
                 () -> "STVN Section Navigation (:defs)"
             );
@@ -41,9 +57,14 @@ public final class StvnSectionNavigationLineMarkerProvider implements LineMarker
             return new LineMarkerInfo<>(
                 element,
                 element.getTextRange(),
-                StvnIcons.FILE,
+                StvnIcons.STVN,
                 elt -> "Browse :type schema contract dependencies",
-                (e, elt) -> StvnNamespaceBrowserPopup.showPopup(elt.getProject(), elt.getContainingFile(), StvnNamespaceScope.TYPE),
+                (e, elt) -> {
+                    var file = ReadAction.compute(elt::getContainingFile);
+                    if (file != null) {
+                        StvnNamespaceBrowserPopup.showPopup(elt.getProject(), file, StvnNamespaceScope.TYPE);
+                    }
+                },
                 GutterIconRenderer.Alignment.RIGHT,
                 () -> "STVN Section Navigation (:type)"
             );
@@ -53,9 +74,14 @@ public final class StvnSectionNavigationLineMarkerProvider implements LineMarker
             return new LineMarkerInfo<>(
                 element,
                 element.getTextRange(),
-                StvnIcons.FILE,
+                StvnIcons.STVN,
                 elt -> "Browse :body payload dependencies",
-                (e, elt) -> StvnNamespaceBrowserPopup.showPopup(elt.getProject(), elt.getContainingFile(), StvnNamespaceScope.BODY),
+                (e, elt) -> {
+                    var file = ReadAction.compute(elt::getContainingFile);
+                    if (file != null) {
+                        StvnNamespaceBrowserPopup.showPopup(elt.getProject(), file, StvnNamespaceScope.BODY);
+                    }
+                },
                 GutterIconRenderer.Alignment.RIGHT,
                 () -> "STVN Section Navigation (:body)"
             );

@@ -13,6 +13,9 @@ import org.stvnadore.plugin.icons.StvnIcons;
 @NullMarked
 public abstract class StvnFileType extends LanguageFileType {
 
+    /**
+     * Constructs a base STVN LanguageFileType instance.
+     */
     protected StvnFileType() {
         super(StvnLanguage.INSTANCE);
     }
@@ -22,6 +25,9 @@ public abstract class StvnFileType extends LanguageFileType {
      */
     @NullMarked
     public static final class Payload extends StvnFileType {
+        /**
+         * Singleton instance representing standard STVN payload documents.
+         */
         public static final Payload INSTANCE = new Payload();
 
         private Payload() {
@@ -50,118 +56,128 @@ public abstract class StvnFileType extends LanguageFileType {
 
         @Override
         public Icon getIcon() {
-            return StvnIcons.FILE;
+            return StvnIcons.STVN;
         }
     }
 
     /**
-     * File type representation for standard STVN includes modules (.stvn_incl).
+     * File type representation for canonical STVN definitions schemas (.stvn_d).
      */
     @NullMarked
-    public static final class Incl extends StvnFileType {
-        public static final Incl INSTANCE = new Incl();
+    public static final class Defs extends StvnFileType {
+        /**
+         * Singleton instance representing STVN definitions schemas.
+         */
+        public static final Defs INSTANCE = new Defs();
 
-        private Incl() {
+        private Defs() {
             super();
         }
 
         @Override
         public String getName() {
-            return "STVN_INCL";
+            return "STVN_DEFS";
         }
 
         @Override
         public String getDisplayName() {
-            return "STVN Include";
+            return "STVN Definitions Schema";
         }
 
         @Override
         public String getDescription() {
-            return "STVN Includes Module";
+            return "STVN Canonical Definitions Schema";
         }
 
         @Override
         public String getDefaultExtension() {
-            return "stvn_incl";
+            return "stvn_d";
         }
 
         @Override
         public Icon getIcon() {
-            return StvnIcons.FILE;
+            return StvnIcons.STVN_DEFS;
         }
     }
 
     /**
-     * File type representation for flat STVN includes modules (.stvn_inclf).
+     * File type representation for modular STVN definitions schemas (.stvn_di).
      */
     @NullMarked
-    public static final class Inclf extends StvnFileType {
-        public static final Inclf INSTANCE = new Inclf();
+    public static final class DefsInclude extends StvnFileType {
+        /**
+         * Singleton instance representing modular STVN definitions schemas.
+         */
+        public static final DefsInclude INSTANCE = new DefsInclude();
 
-        private Inclf() {
+        private DefsInclude() {
             super();
         }
 
         @Override
         public String getName() {
-            return "STVN_INCLF";
+            return "STVN_DEFS_INCLUDE";
         }
 
         @Override
         public String getDisplayName() {
-            return "STVN Flat Include";
+            return "STVN Modular Definitions Schema";
         }
 
         @Override
         public String getDescription() {
-            return "STVN Flat Includes Module";
+            return "STVN Modular Definitions Schema Module";
         }
 
         @Override
         public String getDefaultExtension() {
-            return "stvn_inclf";
+            return "stvn_di";
         }
 
         @Override
         public Icon getIcon() {
-            return StvnIcons.FILE;
+            return StvnIcons.STVN_DEFS_INCL;
         }
     }
 
     /**
-     * File type representation for flat STVN payload documents (.stvn_f).
+     * File type representation for modular STVN payload documents (.stvn_i).
      */
     @NullMarked
-    public static final class FlatPayload extends StvnFileType {
-        public static final FlatPayload INSTANCE = new FlatPayload();
+    public static final class PayloadInclude extends StvnFileType {
+        /**
+         * Singleton instance representing modular STVN payload documents.
+         */
+        public static final PayloadInclude INSTANCE = new PayloadInclude();
 
-        private FlatPayload() {
+        private PayloadInclude() {
             super();
         }
 
         @Override
         public String getName() {
-            return "STVN_FLAT_PAYLOAD";
+            return "STVN_PAYLOAD_INCLUDE";
         }
 
         @Override
         public String getDisplayName() {
-            return "STVN Flat Payload";
+            return "STVN Modular Payload";
         }
 
         @Override
         public String getDescription() {
-            return "STVN Flat Payload Document";
+            return "STVN Modular Payload Document";
         }
 
         @Override
         public String getDefaultExtension() {
-            return "stvn_f";
+            return "stvn_i";
         }
 
         @Override
         public Icon getIcon() {
-            return StvnIcons.FILE;
+            return StvnIcons.STVN_PAYLOAD_INCL;
         }
     }
 }
+

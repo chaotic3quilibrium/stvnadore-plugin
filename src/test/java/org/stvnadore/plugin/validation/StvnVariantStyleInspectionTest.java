@@ -33,7 +33,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
     public void testRedundantUnionTagHighlightingAndQuickFixStringBranch() {
         var text = """
                 {
-                  :type :Union( :String :Int32 )
+                  :type :Union( :String :Int )
                   :body #1 "hello"
                 }
                 """;
@@ -47,7 +47,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.launchAction(actions.get(0));
         myFixture.checkResult("""
                 {
-                  :type :Union( :String :Int32 )
+                  :type :Union( :String :Int )
                   :body "hello"
                 }
                 """);
@@ -56,7 +56,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
     public void testRedundantUnionTagHighlightingAndQuickFixIntBranch() {
         var text = """
                 {
-                  :type :Union( :String :Int32 )
+                  :type :Union( :String :Int )
                   :body #2 42
                 }
                 """;
@@ -70,7 +70,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.launchAction(actions.get(0));
         myFixture.checkResult("""
                 {
-                  :type :Union( :String :Int32 )
+                  :type :Union( :String :Int )
                   :body 42
                 }
                 """);
@@ -81,8 +81,8 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
                 {
                   :type :Tuple(
                     :Option( :String )
-                    :Either( :String :Int32 )
-                    :Union( :String :Int32 )
+                    :Either( :String :Int )
+                    :Union( :String :Int )
                     :Boolean
                   )
                   :body (
@@ -101,9 +101,9 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
 
         assertFalse("Expected style warnings to be present on multi-variant tuple elements", warnings.isEmpty());
         var descriptions = warnings.stream().map(com.intellij.codeInsight.daemon.impl.HighlightInfo::getDescription).toList();
-        assertTrue("Expected redundant tag warning", descriptions.contains("Redundant variant tag"));
-        assertTrue("Expected form discrepancy warning for #S", descriptions.contains("Use long-form tag '#Some'"));
-        assertTrue("Expected form discrepancy warning for #T", descriptions.contains("Use long-form tag '#TRUE'"));
+        assertTrue("Expected redundant tag warning", descriptions.contains("Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]"));
+        assertTrue("Expected form discrepancy warning for #S", descriptions.contains("Use long-form tag '#Some' [stvn-plugin:PW006-WARN_VARIANT_FORM_DISCREPANCY]"));
+        assertTrue("Expected form discrepancy warning for #T", descriptions.contains("Use long-form tag '#TRUE' [stvn-plugin:PW006-WARN_VARIANT_FORM_DISCREPANCY]"));
     }
 
     public void testRedundantTagDisabledWhenSettingFalse() {
@@ -114,14 +114,14 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
 
         var text = """
                 {
-                  :type :Union( :String :Int32 )
+                  :type :Union( :String :Int )
                   :body #1 "hello"
                 }
                 """;
         myFixture.configureByText("union_redundant_disabled.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected zero redundant tag warnings when preferImpliedSumTypes is false", 0, redundantWarnings.size());
@@ -143,7 +143,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("uhoh_redundant_tags.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected exactly 10 redundant tag warnings across uhoh fixture (4 + 3 + 2 + 1 + 0)", 10, redundantWarnings.size());
@@ -176,7 +176,9 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :UnionRepeat :Union( :Int32 :String :Uint32 )
+                    :FirstId :Int
+                    :SecondId :Int
+                    :UnionRepeat :Union( :FirstId :String :SecondId )
                   }
                   :type :UnionRepeat
                   :body #1 1
@@ -185,10 +187,10 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("union_overlap_int_uint.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
-        assertEquals("Expected 0 redundant tag warnings because 1 matches both :Int32 and :Uint32", 0, redundantWarnings.size());
+        assertEquals("Expected 0 redundant tag warnings because 1 matches both :FirstId and :SecondId", 0, redundantWarnings.size());
         var actions = myFixture.filterAvailableIntentions("Remove redundant tag");
         assertTrue("Expected 'Remove redundant tag' quick-fix to NOT be offered when tag is mandatory", actions.isEmpty());
     }
@@ -197,7 +199,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :DisjointUnion :Union( :Int32 :String :Boolean )
+                    :DisjointUnion :Union( :Int :String :Boolean )
                   }
                   :type :DisjointUnion
                   :body #1 1
@@ -208,7 +210,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.getEditor().getCaretModel().moveToOffset(caretOffset);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected exactly 1 redundant tag warning for disjoint branch #1 1", 1, redundantWarnings.size());
@@ -219,7 +221,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.checkResult("""
                 {
                   :defs {
-                    :DisjointUnion :Union( :Int32 :String :Boolean )
+                    :DisjointUnion :Union( :Int :String :Boolean )
                   }
                   :type :DisjointUnion
                   :body 1
@@ -238,7 +240,9 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :FloatUnion :Union( :Float32 :Float64 )
+                    :FloatA :Float
+                    :FloatB :Float
+                    :FloatUnion :Union( :FloatA :FloatB )
                   }
                   :type :FloatUnion
                   :body #1 1.234
@@ -247,10 +251,10 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("union_overlap_float.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
-        assertEquals("Expected 0 redundant tag warnings because 1.234 matches both :Float32 and :Float64", 0, redundantWarnings.size());
+        assertEquals("Expected 0 redundant tag warnings because 1.234 matches both :FloatA and :FloatB", 0, redundantWarnings.size());
         var actions = myFixture.filterAvailableIntentions("Remove redundant tag");
         assertTrue("Expected 'Remove redundant tag' quick-fix to NOT be offered when tag is mandatory for float union", actions.isEmpty());
     }
@@ -270,7 +274,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("union_overlap_nominal.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected 0 redundant tag warnings for overlapping nominal aliases", 0, redundantWarnings.size());
@@ -282,8 +286,10 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :Disjoint :Union( :Int32 :String )
-                    :Overlapping :Union( :Int32 :Uint32 )
+                    :FirstId :Int
+                    :SecondId :Int
+                    :Disjoint :Union( :Int :String )
+                    :Overlapping :Union( :FirstId :SecondId )
                   }
                   :type :Tuple( :Disjoint :Overlapping )
                   :body (
@@ -295,7 +301,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("tuple_mixed_unions.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected exactly 1 redundant tag warning (on disjoint element, but not overlapping element)", 1, redundantWarnings.size());
@@ -305,7 +311,9 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :EitherRepeat :Either( :Int32 :Uint32 )
+                    :FirstId :Int
+                    :SecondId :Int
+                    :EitherRepeat :Either( :FirstId :SecondId )
                   }
                   :type :EitherRepeat
                   :body #Left 1
@@ -314,17 +322,19 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("either_overlap_int_uint_left.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
-        assertEquals("Expected 0 redundant tag warnings because 1 matches both :Int32 and :Uint32", 0, redundantWarnings.size());
+        assertEquals("Expected 0 redundant tag warnings because 1 matches both :FirstId and :SecondId", 0, redundantWarnings.size());
         var actions = myFixture.filterAvailableIntentions("Remove redundant tag");
         assertTrue("Expected 'Remove redundant tag' quick-fix to NOT be offered when tag is mandatory for #Left", actions.isEmpty());
 
         var rightText = """
                 {
                   :defs {
-                    :EitherRepeat :Either( :Int32 :Uint32 )
+                    :FirstId :Int
+                    :SecondId :Int
+                    :EitherRepeat :Either( :FirstId :SecondId )
                   }
                   :type :EitherRepeat
                   :body #Right 1
@@ -333,9 +343,9 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("either_overlap_int_uint_right.stvn", rightText);
         var rightHighlights = myFixture.doHighlighting();
         var rightWarnings = rightHighlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
-        assertEquals("Expected 0 redundant tag warnings because 1 matches both :Int32 and :Uint32", 0, rightWarnings.size());
+        assertEquals("Expected 0 redundant tag warnings because 1 matches both :FirstId and :SecondId", 0, rightWarnings.size());
         var rightActions = myFixture.filterAvailableIntentions("Remove redundant tag");
         assertTrue("Expected 'Remove redundant tag' quick-fix to NOT be offered when tag is mandatory for #Right", rightActions.isEmpty());
     }
@@ -344,7 +354,9 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :FloatEither :Either( :Float32 :Float64 )
+                    :FloatA :Float
+                    :FloatB :Float
+                    :FloatEither :Either( :FloatA :FloatB )
                   }
                   :type :FloatEither
                   :body #Left 1.2
@@ -353,7 +365,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("either_overlap_float_left.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected 0 redundant tag warnings because #Left is non-inferable", 0, redundantWarnings.size());
@@ -363,7 +375,9 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var rightText = """
                 {
                   :defs {
-                    :FloatEither :Either( :Float32 :Float64 )
+                    :FloatA :Float
+                    :FloatB :Float
+                    :FloatEither :Either( :FloatA :FloatB )
                   }
                   :type :FloatEither
                   :body #Right 1.2
@@ -372,10 +386,10 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("either_overlap_float_right.stvn", rightText);
         var rightHighlights = myFixture.doHighlighting();
         var rightWarnings = rightHighlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
-        assertEquals("Expected 0 redundant tag warnings because 1.2 matches both :Float32 and :Float64", 0, rightWarnings.size());
+        assertEquals("Expected 0 redundant tag warnings because 1.2 matches both :FloatA and :FloatB", 0, rightWarnings.size());
         var rightActions = myFixture.filterAvailableIntentions("Remove redundant tag");
         assertTrue("Expected 'Remove redundant tag' quick-fix to NOT be offered when tag is mandatory for float #Right", rightActions.isEmpty());
     }
@@ -384,7 +398,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :DisjointEither :Either( :Int32 :String )
+                    :DisjointEither :Either( :Int :String )
                   }
                   :type :DisjointEither
                   :body #Left 1
@@ -395,7 +409,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.getEditor().getCaretModel().moveToOffset(caretOffset);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected 0 redundant tag warnings because #Left is non-inferable under Rule E", 0, redundantWarnings.size());
@@ -408,7 +422,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :DisjointEither :Either( :Int32 :String )
+                    :DisjointEither :Either( :Int :String )
                   }
                   :type :DisjointEither
                   :body #Right "text"
@@ -419,7 +433,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.getEditor().getCaretModel().moveToOffset(caretOffset);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected exactly 1 redundant tag warning for disjoint right branch #Right \"text\"", 1, redundantWarnings.size());
@@ -430,7 +444,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.checkResult("""
                 {
                   :defs {
-                    :DisjointEither :Either( :Int32 :String )
+                    :DisjointEither :Either( :Int :String )
                   }
                   :type :DisjointEither
                   :body "text"
@@ -446,8 +460,10 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :Disjoint :Either( :Int32 :String )
-                    :Overlapping :Either( :Int32 :Uint32 )
+                    :FirstId :Int
+                    :SecondId :Int
+                    :Disjoint :Either( :Int :String )
+                    :Overlapping :Either( :FirstId :SecondId )
                   }
                   :type :Tuple( :Disjoint :Overlapping )
                   :body (
@@ -459,7 +475,7 @@ public final class StvnVariantStyleInspectionTest extends BasePlatformTestCase {
         myFixture.configureByText("tuple_mixed_eithers.stvn", text);
         var highlights = myFixture.doHighlighting();
         var redundantWarnings = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
 
         assertEquals("Expected exactly 1 redundant tag warning (on disjoint #Right element, but not overlapping #Right element)", 1, redundantWarnings.size());

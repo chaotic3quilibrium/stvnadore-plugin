@@ -1,14 +1,24 @@
 <html>
 <body>
-<p>Detects forbidden <code>:include</code> statements inside hermetic flat documents (<code>.stvn_f</code>) and flat leaf modules (<code>.stvn_inclf</code>).</p>
+<p>Detects module <code>:include</code> and lexical <code>:use</code> violations across hermetic and modular STVN compilation units.</p>
 <!-- tooltip end -->
-<p>Flat documents and leaf include modules must remain completely self-contained and cannot contain include directives.</p>
+<p>Enforces STVN 2.0.0 Specification &sect; 1.2, &sect; 3.9, and &sect; 4.2 module isolation and namespace rules:</p>
+<ul>
+  <li>Prohibits <code>:include</code> statements inside hermetic documents (<code>E005</code>) and external-package <code>:use</code> targets outside Prelude and locally declared non-empty non-reserved packages (<code>E035</code>).</li>
+  <li>Flags illegal modifier blocks inside <code>:include [...]</code> (<code>E002</code>), offering <b>Remove illegal modifier from ':include'</b> across the entire <code>:include</code> directive.</li>
+  <li>Flags duplicate and unresolved module path literals inside <code>:include [...]</code> (<code>E005</code>), offering <b>Remove duplicate module '&lt;path&gt;' from ':include'</b> and <b>Remove unresolved module '&lt;path&gt;' from ':include'</b> while removing the enclosing directive when the removed path is the sole entry.</li>
+  <li>Flags duplicate same-scope <code>:use</code> package targets and duplicate <code>(LHS, RHS)</code> alias mappings (<code>E005</code>), offering <b>Consolidate into earlier ':use' entry</b> on complementary duplicates alongside <b>Remove duplicate ':use' entry</b> and <b>Remove duplicate ':use' alias mapping</b>.</li>
+  <li>Flags coordinate-pinned <code>:use</code> and unpackaged <code>:include</code> namespace collisions (<code>E006</code>), offering <b>Replace '#strip' with explicit symbol aliases</b> on colliding <code>{ #strip }</code> directives.</li>
+</ul>
 
-<p><b>Example (Prohibited Include in Flat File):</b></p>
-<pre><code>// Inside file.stvn_f
-:defs {
-  // Error: Flat document or leaf module (.stvn_f / .stvn_inclf) cannot contain include statements
-  :include [ "types.stvn_incl" ]
+<p><b>Example:</b></p>
+<pre><code>:defs {
+  // E005: Duplicate ':use' target ':subsea/pump/primary' in the same scope
+  :use [
+    :subsea/pump/primary { #strip }
+    :subsea/pump/primary { #DEFAULT_MA #PRIMARY_MA } // Consolidate into earlier ':use' entry
+    :subsea/pump/raman { #strip } // E006: Replace '#strip' with explicit symbol aliases
+  ]
 }
 </code></pre>
 </body>

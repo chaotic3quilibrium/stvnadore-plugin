@@ -3,110 +3,105 @@
     <name>STVN Data Grammar Language</name>
     <vendor email="jim.oflaherty.jr@gmail.com">chaotic3quilibrium</vendor>
 
+    <description><![CDATA[
+      <p>Official IntelliJ Platform language support for <b>Strongly Typed Value Notation (STVN 2.0.0)</b>.</p>
+      <ul>
+        <li><b>Pure-IR Type &amp; Payload Validation:</b> Real-time syntax, schema, trait capability, enum subset, temporal mode, and Rule <code>STR-04</code> fenced string diagnostics powered by <code>org.stvnadore.core.ir</code>.</li>
+        <li><b>Interactive Inlay Hints &amp; Hover Documentation:</b> Multi-hop nominal and renamed <code>:use</code> alias trajectories with per-hop <code>Ctrl+Click</code> navigation and inferred algebraic sum tag materialization.</li>
+        <li><b>3-Scope Namespace Dependencies Browser (<code>Ctrl+Alt+N</code>):</b> Live scope switching across <code>:defs</code>, <code>:type</code>, and <code>:body</code> with a 5-column symbol closure view.</li>
+        <li><b>Hermetic CAS Schema &amp; Payload Projection:</b> Column-aligned STVN 2.0.0 source formatting (<code>Ctrl+Alt+L</code>), <code>STVN -&gt; Extract Hermetic Schema (.stvn_d — #DEFS Only)</code>, <code>Extract Hermetic Payload (.stvn — Includes :body)</code>, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization.</li>
+      </ul>
+    ]]></description>
+
     <change-notes><![CDATA[
-      <h3>1.3.1 - 2026.09.20</h3>
+      <h3>2.0.0 - 2026.12.04</h3>
       <ul>
-        <li>Integrated changes to <code>stvnadore-core:1.3.1</code>:
+        <li><b>Gauntlet v12 Consolidated Plugin Remediation (<code>Targets 1</code> through <code>7</code>):</b>
           <ul>
-            <li>Tolerant grammar recovery for empty <code>{}</code> blocks in directives and metadata.</li>
-            <li>Normalized token coordinate spans preventing off-by-one clipping on error squiggles.</li>
-            <li>Enforced package enclave isolation across module boundaries.</li>
-            <li>Restored recursive inlay hints via bounded depth traversal (<code>maxDepth = 16</code>).</li>
-            <li>Added <code>StvnMetadataFacetInspection</code> with automated quick-fixes.</li>
+            <li>Projected active-file 0-based Unicode Scalar Value (<code>USV</code>) compiler diagnostic spans into 0-based UTF-16 editor coordinates via <code>StvnSourceOffsets</code> while preserving cross-file <code>:include</code> string-literal pinning, and aligned <code>StvnSimpleStringHighlightingLexer</code>, escape hover cards, and escape scrutiny on <code>4</code>-code-point <code>\u</code> and surrogate-pair invalid escapes.</li>
+            <li>Eliminated duplicate same-keyword <code>E009-ERR_MUTUALLY_EXCLUSIVE_FACETS</code> stacking across all <code>6</code> mutex groups in <code>Pass A</code> and <code>Pass B</code>, attached <b>Remove duplicate facet</b> in <code>Pass A</code>, and rendered keyword-only facet hover card headers.</li>
+            <li>Added magnitude-aware <code>#s</code> / <code>#ms</code> / <code>#us</code> / <code>#ns</code> <code>:TimeEpoch</code> scale inference across scalar, radix, chained <code>#CONST</code>, and composite Law 2 nominal type reuse and extraction quick-fixes.</li>
+            <li>Extended yellow <code>Degraded Schema Warning</code> hover cards across degraded <code>MapEntry</code> <code>[</code> / <code>]</code> brackets and interior container whitespace with balanced <code>PW006</code> notices, aligned <code>State B</code> pure-PSI nested nominal sum <code>#CONST</code> brand checks with <code>State A</code>, and refined clickable <code>[#Tag]</code> inlay materialization to insert the minimal sound tag subset without redundant outer tags.</li>
+            <li>Upgraded <code>STVN Available Packages</code> with a flush-left 3-row header, <code>Alt+W</code> external workspace module toggling, <code>0</code>-symbol <code>:package</code> exclusion, unbracketed <code>Origin</code> labels, untruncated <code>Exported Symbols</code> filtering, a default-locked <code>Symbols</code> count column, and shared <code>Alt+R</code> / <code>Ctrl+Alt+R</code> + <code>Alt+Shift+R</code> water-filling window fitting across both STVN popups.</li>
           </ul>
         </li>
       </ul>
-      <h3>1.3.0 - 2026.09.17</h3>
+      <h3>2.0.0 - 2026.12.02</h3>
       <ul>
-        <li>Integrated changes to <code>stvnadore-core:1.3.0</code>:
+        <li><b>VOP Nominal <code>#CONST</code> Discipline (Law 1 Symmetric Brand Partition &amp; Law 2 Nominal <code>#CONST</code> Schema Discipline):</b>
           <ul>
-            <li>Enforced strict Zero-Tab Invariant (<code>ERR_TAB_CHARACTER_FORBIDDEN</code>) across all document parsers.</li>
-            <li>Integrated centralized string capacity bounds (<code>StvnStringCapacityUtils</code>).</li>
-            <li>Added transitive reachability analysis, dead-code pruning in <code>:defs</code>, and universal alias desugaring to FQNI.</li>
-            <li>Added deterministic canonical AST formatting via <code>AstPrettyPrinter</code> and <code>AstCompactPrinter</code>.</li>
+            <li>Synchronized <code>E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED</code> across <code>Pass A</code> and <code>Pass B</code> (<code>StvnMetadataFacetInspection</code>) with exact <code>1:1</code> span/prose parity and zero secondary diagnostic stacking across all <code>30</code> local inspections.</li>
+            <li>Added <code>IntentionPreviewInfo.DIFF</code> quick-fixes for Law 2 (<b>Use existing nominal type ':Type'</b> at <code>Priority.TOP</code> and <b>Extract nominal type ':Type' in ':defs'</b> with temporal scale/mode synthesis and <code>Ctrl+Alt+L</code> fixed-point formatting) and Law 1 <code>E027-ERR_INCOMPATIBLE_NOMINAL_TYPE</code> (<code>:include</code>-aware <b>Change '#CONST' type to ':TargetType'</b> with collateral-regression protection and <b>Inline value of '#CONST'</b>).</li>
+            <li>Surfaced <code>PW006</code> degraded notices, <code>:Type &#9888;</code> inlay badges, and <code>Poisoned Constant Definition</code> hover cards on poisoned <code>#CONST</code> references across <code>State A</code> and <code>State B</code>, while enforcing symmetric nominal brand and derived metadata bound lineage filtering in <code>#CONST</code> and facet auto-completion.</li>
           </ul>
         </li>
-        <li><b>Value-Oriented Programming (VOP) Rename Refactoring (Shift+F6):</b>
-          <ul>
-            <li>Decoupled mutable bare identifiers from immutable syntax kinds, initializing the rename text field with bare names (e.g. <code>AccountHolder</code>, <code>DefaultPort</code>).</li>
-            <li>Projected canonical syntax in dialog headers (<code>Rename Type Declaration ':AccountHolder' and its usages to:</code>), Find Usages trees, and Structure View.</li>
-            <li>Added real-time dialog input validation via <code>StvnRenameInputValidator</code> (<code>RenameInputValidatorEx</code>) rejecting leading <code>:</code> and <code>#</code> with explicit footer guidance and disabling the Refactor button.</li>
-            <li>Established a fail-closed mutator perimeter: invoking <code>setName()</code> or <code>handleElementRename()</code> with leading sigils throws <code>IncorrectOperationException</code>.</li>
-            <li>Implemented dual Search Everywhere indexing for bare and canonical symbols (<code>Ctrl+N</code> / <code>Shift+Shift</code>).</li>
-          </ul>
-        </li>
-        <li><b>Interactive Namespace Dependency Browser (Ctrl+Alt+N / Cmd+Alt+N):</b>
-          <ul>
-            <li>Added interactive gutter navigation markers on <code>:defs</code>, <code>:type</code>, and <code>:body</code> section headers.</li>
-            <li>Added a multi-column searchable grid displaying symbol name, namespaced source URI, type structure, and usage resolution depth.</li>
-            <li>Implemented <code>StvnPrioritizedTableSpeedSearch</code> prioritizing Column 0 (<code>Name</code>) declarations over secondary metadata mentions with clean fallback.</li>
-            <li>Supported synthetic standard library navigation via read-only <code>LightVirtualFile</code>.</li>
-          </ul>
-        </li>
-        <li><b>String Capacity Governance Inspection (<code>StvnStringCapacity</code>):</b>
-          <ul>
-            <li>Inspects nominal string declarations in <code>:defs</code> and <code>:type</code> sections.</li>
-            <li>Audits unadorned <code>:String</code> tokens and explicit capacities exceeding threshold (default: 4,096).</li>
-            <li>Dual QuickFix Resolution Protocol: rewrites nominal types to configured threshold (<code>:String4096</code>) or default (<code>:String16777216</code>).</li>
-            <li>Suppresses secondary default upgrade QuickFix under <code>ERROR</code> severity.</li>
-            <li>Optional payload scope detecting string literals exceeding declared schema capacity bounds with truncation and widening quick-fixes.</li>
-          </ul>
-        </li>
-        <li><b>Native Code Formatter &amp; Dual Projections:</b>
-          <ul>
-            <li>Added native code formatter (<code>Ctrl+Alt+L</code> / <code>Cmd+Alt+L</code>) enforcing canonical 2-space indentation hierarchy and zero tabs while preserving comments and fenced strings.</li>
-            <li>Added editor popup actions to canonicalize or copy pretty-printed and compact STVN projections.</li>
-            <li>Added Authoring Loss Guard dialog intercepting lossy formatting when documents contain comments, package enclaves, or unreferenced definitions.</li>
-          </ul>
-        </li>
-        <li><b>Action Nomenclature &amp; UI Modernization:</b> Harmonized action menu display names and modernized file icons to transparent 2D vector wireframe geometry conforming to JetBrains New UI guidelines.</li>
       </ul>
-      <h3>1.2.0 - 2026.09.12</h3>
+      <h3>2.0.0 - 2026.11.29</h3>
       <ul>
-        <li>Integrated changes to `stvnadore-core`:
+        <li><b>Gauntlet v11 Batch 4 — Core 2.0.0-SNAPSHOT Sync &amp; IDE Remediation:</b>
           <ul>
-            <li>Standard prelude relocated to namespace <code>:org/stvnadore/prelude/*</code> and out of root, completely clearing the root namespace</li>
-            <li>Atomic temporal primitives pruned to nominal prelude schemas</li>
-            <li>Package enclosures (<code>:package</code>) with automatic LHS FQNI expansion</li>
-            <li>Scoped <code>:use</code> with atomic unary <code>#strip</code> terminal slicing</li>
-            <li>Hermetic flat payload tier (newly introduced <code>.stvn_f</code>) and flat schema tier (existing <code>.stvn_inclf</code>)</li>
-            <li>Arbitrary bit-width integer overflow enforcement (BigInteger)</li>
-            <li>Updated shared-fixtures conformance suite</li>
+            <li>Synchronized empty <code>:use []</code> and <code>:include []</code> grammar rules, <code>[]</code>-pinned <code>E004</code> diagnostics across <code>Pass A</code> and <code>Pass B</code>, PSI formatter <code>0</code>-space empty-bracket parity, and <code>Priority.TOP</code> <b>Remove empty ':use' statement</b> / <b>Remove empty ':include' statement</b> quick-fixes.</li>
+            <li>Pinned multi-element <code>:include</code> <code>E005-MODULE_IMPORT_FAILED</code> diagnostics strictly to the offending module path string literal for clean per-element hover documentation.</li>
+            <li>Extended <code>STVN Namespace Dependencies</code> (<code>Ctrl+Alt+N</code>) with <code>#DEFS_INCLUDE</code> package-scoped <code>:defs</code> symbol collection and cross-module 1-to-many VOP nominal rebranding closures across <code>:type</code> and <code>:body</code>.</li>
+            <li>Isolated container layout upward PSI climbs at declaration and structural section boundaries within inclusive <code>[startOffset, endOffset]</code> bounds, aligned forward string fencing intentions on universal collision-safe <code>[RAW]</code> tags, and synchronized the 4-Rule Simple-String Escape Bijection and all <code>25</code> golden formatting quartets.</li>
           </ul>
         </li>
-        <li><b>STVN 1.2 Namespace &amp; Lexical Scope Architecture:</b> Introduced native grammar and editor support for <code>:package</code> enclaves and lexical import statements (<code>:use</code>) with multi-target maps, aliasing, and <code>#strip</code> modifier.</li>
-        <li><b>Flat Payload Documents (<code>.stvn_f</code>):</b> Registered new <code>.stvn_f</code> file type and parser definition for detached flat payload evaluation without embedded headers.</li>
-        <li><b>Prelude Standard Library Synchronization:</b> Synchronized with <code>stvnadore-core:1.2.0</code>, transitioning temporal atoms (<code>:DateTimeOffset</code>, <code>:DateTimeZoned</code>, <code>:DateTimeAudited</code>, epoch timestamps) to regex-constrained standard library prelude definitions under <code>:org/stvnadore/prelude/*</code>.</li>
-        <li><b>5 New In-Editor Inspections:</b> Implemented real-time inspections for nested package declarations (<code>StvnNestedPackage</code>), trailing slashes in type definitions (<code>StvnTrailingSlash</code>), LHS reserved type keywords (<code>StvnLhsReservedType</code>), <code>:include</code> directives in flat payload documents (<code>StvnFlatDocumentInclude</code>), and out-of-order constant definitions (<code>StvnConstantRange</code>).</li>
-        <li><b>Precise Error Range Clamping:</b> Clamped external compiler diagnostic ranges directly to offending AST elements across file definitions, resolving error displacement and suppressing cascading parser artifacts.</li>
+        <li><b>Confirmation-Guarded Single-Line Container &amp; Map-Entry Collapse:</b>
+          <ul>
+            <li>Enabled single-line collapse across all four container and map-entry collapse intentions when multi-line targets contain interior <code>//</code> comments or valid <code>[TAG]</code> fenced strings, preserving exterior standalone and trailing <code>//</code> comments, converting enclosed fenced strings via schema-aware <code>#preserveIndent</code> decoding and the 4-Rule Simple-String Escape Bijection, and providing zero-dialog <code>IntentionPreviewInfo.DIFF</code> previews and single-step <code>Ctrl+Z</code> undo.</li>
+            <li>Added two independent confirmation toggles under <b>Settings | Languages &amp; Frameworks | STVN</b> with per-toggle <i>Do not ask again</i> persistence.</li>
+          </ul>
+        </li>
       </ul>
-      <h3>1.1.1 - 2026.09.07</h3>
+      <h3>2.0.0 - 2026.11.28</h3>
       <ul>
-        <li><b>Rule STR-04 Arrow Delimiter Deprecation:</b> Flagged deprecated <code>"""->[TAG]</code> opening delimiter with <code>LIKE_DEPRECATED</code> strikeout diagnostic and introduced <code>Remove deprecated '-&gt;' arrow</code> quick-fix supporting whole-project batch Code Cleanup.</li>
-        <li><b>Rule STR-04 Delimiter Invariants:</b> Synchronized JFlex lexer and Grammar-Kit BNF to support optional arrow syntax (<code>"""->[TAG]</code> and <code>"""[TAG]</code>), enforcing character class <code>^[a-zA-Z0-9_-]{1,256}$</code>.</li>
-        <li><b>Exact Symmetrical Suffix Scanning:</b> Implemented exact-match scanning in JFlex, ensuring arbitrary recursive nesting (e.g. CAS envelopes enclosing inner payloads) never prematurely terminates.</li>
-        <li><b>Fenced String Inspection:</b> Introduced <code>StvnFencedStringInspection</code> providing real-time in-editor validation and quick-fixes for malformed opening tags, length violations, and mismatched closing delimiters.</li>
-        <li><b>Comprehensive Orphan Delimiter Guard:</b> Intercepts orphan closing fences in default mode, preventing accidental block string triggering.</li>
+        <li><b>Complementary Duplicate <code>:use</code> Consolidation Quick-Fix:</b>
+          <ul>
+            <li>Added <b>Consolidate into earlier ':use' entry</b> (<code>Priority.TOP</code>, <code>IntentionPreviewInfo.DIFF</code>) ahead of <b>Remove duplicate ':use' entry</b> (<code>Priority.NORMAL</code>) across <code>Pass A</code> and <code>Pass B</code> when a duplicate same-scope <code>:use</code> entry (<code>E005</code>) contributes <code>{ #strip }</code> or non-redundant symbol aliases, preserving attached <code>//</code> comments and <code>100%</code> <code>Ctrl+Alt+L</code> fixed-point parity.</li>
+          </ul>
+        </li>
+        <li><b>Fenced String Rename UX &amp; 3-Way Delimiter Navigation:</b>
+          <ul>
+            <li>Expanded <code>Shift+F6</code> fence-tag renaming across the full <code>[startOffset, endOffset]</code> span with nearest-delimiter snapping and configurable interior caret/scroll restoration.</li>
+            <li>Added configurable post-conversion in-place fence-tag live-template handoff across both forward string fencing intentions under <b>Settings | Languages &amp; Frameworks | STVN</b>.</li>
+            <li>Added three complementary <code>[TAG]</code> delimiter-jump mechanisms unified on canonical <code>[</code> bracket anchors: <code>Ctrl+[</code> / <code>Ctrl+]</code> (climbing cleanly to enclosing containers on a second press), <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Hover</code> target-line tooltips and <code>Ctrl+Alt+Left</code> / <code>Ctrl+Alt+Right</code> navigation history.</li>
+          </ul>
+        </li>
       </ul>
-      <h3>1.1.0 - 2026.09.06</h3>
+      <h3>2.0.0 - 2026.11.24</h3>
       <ul>
-        <li><b>Language Grammar:</b> Added grammar and lexer support for Enum Subset Filtering metadata facets (<code>#filterIncl</code> and <code>#filterExcl</code>) on nominal type aliases.</li>
-        <li><b>Semantic Inspection:</b> Introduced <code>StvnEnumSubsetInspection</code> enforcing root declaration ordering, monotonic narrowing, mutual exclusivity, target attachment constraints, non-empty filter lists, and payload membership.</li>
-        <li><b>In-Place Quick-Fix:</b> Implemented <code>StvnReorderEnumFilterVariantsQuickFix</code> (&quot;Sort variants to match root enum declaration order&quot;) to rewrite out-of-order filter lists automatically.</li>
-        <li><b>Context-Aware Completion:</b> Enhanced <code>StvnValueCompletionContributor</code> with subset payload domain filtering and bracketed filter facet authoring that suppresses duplicate and invalid variants.</li>
-        <li><b>Hover Documentation:</b> Upgraded <code>StvnDocumentationProvider</code> to display effective subset variant counts, unrolled <code>:Enum [ ... ]</code> structures, derivation lineage, and resolution paths.</li>
-        <li><b>Wire Framing Protocol:</b> Integrated Byte 4 wire framing awareness in binary verification fixtures, covering Bit 7 CRC-32C trailer detection and Bits 6..4 encoding strategy sentinel <code>0x7</code> header extension handling.</li>
+        <li><b>Unified <code>:use</code> Alias Inlay Hints &amp; 3-Scope Namespace Browser:</b>
+          <ul>
+            <li>Unified renamed <code>UseMapAlias</code> head-hop inlay hints and per-hop <code>Ctrl+Click</code> navigation across scalar, <code>:Enum</code>, temporal, algebraic sum, and composite <code>:body</code> slots in both Clean Pass 3 and Pass-3-Suspended states.</li>
+            <li>Upgraded <code>STVN Namespace Dependencies</code> (<code>Ctrl+Alt+N</code>) with a live <code>:defs</code> / <code>:type</code> / <code>:body</code> scope switcher, live symbol search filter, disabled-section tooltips, and a 5-column STVN 2.0.0 schema view.</li>
+            <li>Added <code>StvnStringEscapeScrutiny</code> inspection (#27) with default-on shorthand <code>\r</code> scrutiny and <code>\u000D</code> quick-fixes, escape-sequence glyph and ZWJ emoji hover previews, 3-case fenced line-ending parity, and Pass 1 <code>E001</code> character hygiene parity.</li>
+            <li>Aligned all 9 intention actions (including symmetric Rule <code>STR-04</code> fenced-to-escaped round-trip conversion and caret-proximity priority ordering), 27 inspection descriptions, code style and color scheme samples, settings labels, and authoring documentation with STVN 2.0.0.</li>
+          </ul>
+        </li>
       </ul>
-      <h3>1.0.2 - 2026.09.04</h3>
+      <h3>2.0.0 - 2026.10.31</h3>
       <ul>
-        <li>Initial General Availability release of STVN Language Support for IntelliJ 2025.3+.</li>
-        <li>Full syntax highlighting for STVN primitives, compounds, and types.</li>
-        <li>Compile-time diagnostics, parser verification, and test fixture support.</li>
+        <li><b>STVN 2.0.0 Pure-IR Architecture Cutover:</b>
+          <ul>
+            <li>Coupled type resolution, hover documentation, inlay hints, code completion, local inspections, and canonical projections directly to the immutable <code>org.stvnadore.core.ir</code> <code>StvnDocument</code>, <code>StvnDefsCatalog</code>, <code>StvnSchema</code>, and <code>StvnValue</code> record graph.</li>
+            <li>Synchronized Grammar-Kit BNF and JFlex lexical tokens with the 6-file STVN 2.0.0 taxonomy (<code>.stvn</code>, <code>.stvn_i</code>, <code>.stvn_d</code>, <code>.stvn_di</code>, <code>.stvn_b</code>, <code>.stvn_bd</code>) and zero-argument standalone metadata flags.</li>
+            <li>Enforced canonical Rule <code>STR-04</code> fenced string opening delimiters (<code>[TAG]</code>) and facet-based string capacity governance (<code>{ #minSize 1 #maxSize N } :String</code>).</li>
+            <li>Routed cross-file <code>:include</code> diagnostics directly via authoritative <code>StvnDiagnostic.sourcePath()</code> provenance and resolved inspection deconfliction via <code>StvnDiagnostic.symbolicId()</code>.</li>
+            <li>Added <b>Hermetic CAS Schema &amp; Payload Projection</b> (<code>STVN -&gt; Extract Hermetic Schema (.stvn_d — #DEFS Only)</code>, <code>Extract Hermetic Payload (.stvn — Includes :body)</code>, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization).</li>
+          </ul>
+        </li>
       </ul>
     ]]></change-notes>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.java</depends>
+
+    <applicationListeners>
+        <listener class="org.stvnadore.plugin.validation.StvnIncludeDependencyWatcher"
+                  topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
+        <listener class="org.stvnadore.plugin.editor.StvnFileEditorListener"
+                  topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+    </applicationListeners>
 
     <extensions defaultExtensionNs="com.intellij">
         <!-- 1. File Type Extension Registrations -->
@@ -116,23 +111,60 @@
                   fieldName="INSTANCE"
                   extensions="stvn"/>
 
-        <fileType name="STVN_FLAT_PAYLOAD"
+        <fileType name="STVN_DEFS"
                   language="STVN"
-                  implementationClass="org.stvnadore.plugin.StvnFileType$FlatPayload"
+                  implementationClass="org.stvnadore.plugin.StvnFileType$Defs"
                   fieldName="INSTANCE"
-                  extensions="stvn_f"/>
+                  extensions="stvn_d"/>
 
-        <fileType name="STVN_INCL"
+        <fileType name="STVN_DEFS_INCLUDE"
                   language="STVN"
-                  implementationClass="org.stvnadore.plugin.StvnFileType$Incl"
+                  implementationClass="org.stvnadore.plugin.StvnFileType$DefsInclude"
                   fieldName="INSTANCE"
-                  extensions="stvn_incl"/>
+                  extensions="stvn_di"/>
 
-        <fileType name="STVN_INCLF"
+        <fileType name="STVN_PAYLOAD_INCLUDE"
                   language="STVN"
-                  implementationClass="org.stvnadore.plugin.StvnFileType$Inclf"
+                  implementationClass="org.stvnadore.plugin.StvnFileType$PayloadInclude"
                   fieldName="INSTANCE"
-                  extensions="stvn_inclf"/>
+                  extensions="stvn_i"/>
+
+        <fileType name="STVN_BIN"
+                  implementationClass="org.stvnadore.plugin.StvnBinaryFileType"
+                  fieldName="INSTANCE"
+                  extensions="stvn_b"/>
+
+        <fileType name="STVN_BINARY_DEFS"
+                  implementationClass="org.stvnadore.plugin.StvnBinaryDefsFileType"
+                  fieldName="INSTANCE"
+                  extensions="stvn_bd"/>
+
+        <fileType name="STVN_IR"
+                  language="TEXT"
+                  implementationClass="org.stvnadore.plugin.StvnIrFileType"
+                  fieldName="INSTANCE"
+                  extensions="stvn_ir"/>
+
+        <!-- 1d. Dynamic Substrate Enclave Icon Provider (*.stvn_ir.* and *.stvn_cas.*) -->
+        <iconProvider implementation="org.stvnadore.plugin.icons.StvnIconProvider"/>
+
+        <!-- 1b. Brace Matcher, Folding Builder, and Fenced String Delimiter Navigation -->
+        <lang.braceMatcher language="STVN"
+                           implementationClass="org.stvnadore.plugin.editor.StvnBraceMatcher"/>
+        <lang.foldingBuilder language="STVN"
+                             implementationClass="org.stvnadore.plugin.editor.StvnFoldingBuilder"/>
+        <codeBlockSupportHandler language="STVN"
+                                 implementationClass="org.stvnadore.plugin.editor.StvnFencedStringCodeBlockSupportHandler"/>
+        <editorActionHandler action="EditorCodeBlockStart"
+                             implementationClass="org.stvnadore.plugin.editor.StvnCodeBlockNavigationActionHandler$Start"/>
+        <editorActionHandler action="EditorCodeBlockEnd"
+                             implementationClass="org.stvnadore.plugin.editor.StvnCodeBlockNavigationActionHandler$End"/>
+        <editorActionHandler action="EditorCodeBlockStartWithSelection"
+                             implementationClass="org.stvnadore.plugin.editor.StvnCodeBlockNavigationActionHandler$StartWithSelection"/>
+        <editorActionHandler action="EditorCodeBlockEndWithSelection"
+                             implementationClass="org.stvnadore.plugin.editor.StvnCodeBlockNavigationActionHandler$EndWithSelection"/>
+        <editorActionHandler action="EditorMatchBrace"
+                             implementationClass="org.stvnadore.plugin.editor.StvnMatchBraceActionHandler"/>
 
         <!-- 2. Core Parser Definition -->
         <lang.parserDefinition language="STVN"
@@ -175,6 +207,10 @@
         <lang.formatter language="STVN"
                         implementationClass="org.stvnadore.plugin.formatting.StvnFormattingModelBuilder"/>
 
+        <preFormatProcessor implementation="org.stvnadore.plugin.formatting.StvnMetadataOrderPreFormatProcessor"/>
+
+        <postFormatProcessor implementation="org.stvnadore.plugin.formatting.StvnCoreDelegationPostFormatProcessor"/>
+
         <codeStyleSettingsProvider
                 implementation="org.stvnadore.plugin.formatting.StvnCodeStyleSettingsProvider"/>
 
@@ -199,8 +235,21 @@
         <chooseByNameContributor implementation="org.stvnadore.plugin.reference.StvnChooseByNameContributor"/>
 
         <!-- 6c. PSI Reference Contributor -->
+        <lang.elementManipulator
+                forClass="org.stvnadore.psi.StringLiteral"
+                implementationClass="org.stvnadore.plugin.psi.StvnStringLiteralManipulator"/>
         <psi.referenceContributor language="STVN"
                                   implementation="org.stvnadore.plugin.reference.StvnReferenceContributor"/>
+
+        <!-- 6c2. Suppress built-in platform FileReference path-conversion intentions in STVN buffers -->
+        <daemon.intentionActionFilter implementation="org.stvnadore.plugin.intentions.StvnIncludePathIntentionFilter"/>
+
+        <!-- 6d. Goto Declaration Handler -->
+        <gotoDeclarationHandler implementation="org.stvnadore.plugin.navigation.StvnGotoDeclarationHandler"/>
+
+        <!-- 6e. Target Element Evaluator -->
+        <targetElementEvaluator language="STVN"
+                                implementationClass="org.stvnadore.plugin.navigation.StvnTargetElementEvaluator"/>
 
         <!-- 7. Inlay Hints Provider -->
         <codeInsight.inlayProvider
@@ -211,27 +260,34 @@
         <completion.contributor
                 language="STVN"
                 implementationClass="org.stvnadore.plugin.completion.StvnValueCompletionContributor"/>
+        <completion.contributor
+                language="STVN"
+                implementationClass="org.stvnadore.plugin.completion.StvnMetadataCompletionContributor"/>
+        <completion.contributor
+                language="STVN"
+                implementationClass="org.stvnadore.plugin.completion.StvnPackageCompletionContributor"/>
+        <completion.contributor
+                language="STVN"
+                implementationClass="org.stvnadore.plugin.completion.StvnIncludeCompletionContributor"/>
 
         <!-- 8. Project-Scoped Settings Component -->
         <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnProjectSettings"/>
         <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnSettings"/>
-        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnRepositorySettings"/>
 
         <projectConfigurable groupId="language"
                              instance="org.stvnadore.plugin.settings.StvnConfigurable"
                              id="org.stvnadore.plugin.settings.StvnConfigurable"
                              displayName="STVN"
-                             icon="/icons/stvn_icon.svg"/>
-
-        <projectConfigurable parentId="tools"
-                             instance="org.stvnadore.plugin.settings.StvnRepositorySettingsConfigurable"
-                             id="org.stvnadore.plugin.settings.StvnRepositorySettingsConfigurable"
-                             displayName="STVN Schema Repository"
-                             nonDefaultProject="false"/>
+                             icon="/icons/stvn_file.svg"/>
 
         <!-- 9. Documentation Provider -->
         <lang.documentationProvider language="STVN"
                                     implementationClass="org.stvnadore.plugin.documentation.StvnDocumentationProvider"/>
+
+        <!-- Structure View and Breadcrumbs Navigation -->
+        <lang.psiStructureViewFactory language="STVN"
+                                      implementationClass="org.stvnadore.plugin.structure.StvnStructureViewFactory"/>
+        <breadcrumbsInfoProvider implementation="org.stvnadore.plugin.breadcrumbs.StvnBreadcrumbsInfoProvider"/>
 
         <!-- 10. Local Inspection for Variant tag style -->
         <localInspection language="STVN"
@@ -300,7 +356,6 @@
                          groupPath="STVN"
                          groupName="Syntax"
                          enabledByDefault="true"
-                         cleanupTool="true"
                          level="ERROR"
                          implementationClass="org.stvnadore.plugin.validation.StvnFencedStringInspection"/>
 
@@ -354,15 +409,62 @@
                          level="ERROR"
                          implementationClass="org.stvnadore.plugin.validation.StvnTrailingSlashInspection"/>
 
-        <!-- 12k. Local Inspection for String Capacity Governance -->
+        <!-- 12k. Local Inspections for Capacity Governance (Map, Sequence, Set, String) -->
+        <localInspection language="STVN"
+                         shortName="StvnMapCapacity"
+                         displayName="Map capacity governance inspection"
+                         groupPath="STVN,Governance"
+                         groupName="Capacity"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnMapCapacityInspection"/>
+
+        <localInspection language="STVN"
+                         shortName="StvnSeqCapacity"
+                         displayName="Sequence capacity governance inspection"
+                         groupPath="STVN,Governance"
+                         groupName="Capacity"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnSeqCapacityInspection"/>
+
+        <localInspection language="STVN"
+                         shortName="StvnSetCapacity"
+                         displayName="Set capacity governance inspection"
+                         groupPath="STVN,Governance"
+                         groupName="Capacity"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnSetCapacityInspection"/>
+
         <localInspection language="STVN"
                          shortName="StvnStringCapacity"
                          displayName="String capacity governance inspection"
+                         groupPath="STVN,Governance"
+                         groupName="Capacity"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnStringCapacityInspection"/>
+
+        <!-- 12k2. Local Inspection for Exact Float Mantissa Precision -->
+        <localInspection language="STVN"
+                         shortName="StvnExcessiveExactFloatPrecision"
+                         displayName="Excessive exact float mantissa precision inspection"
                          groupPath="STVN"
                          groupName="Governance"
                          enabledByDefault="true"
                          level="WARNING"
-                         implementationClass="org.stvnadore.plugin.validation.StvnStringCapacityInspection"/>
+                         implementationClass="org.stvnadore.plugin.validation.StvnExcessiveExactFloatPrecisionInspection"/>
+
+        <!-- 12k3. Local Inspection for Continuous Float Precision Loss -->
+        <localInspection language="STVN"
+                         shortName="StvnFloatPrecisionLoss"
+                         displayName="Continuous float precision loss inspection"
+                         groupPath="STVN"
+                         groupName="Numeric &amp; Floating-Point"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnFloatPrecisionLossInspection"/>
 
         <!-- 12l. Local Inspection for Metadata Facet & Empty Block Governance -->
         <localInspection language="STVN"
@@ -375,80 +477,327 @@
                          level="ERROR"
                          implementationClass="org.stvnadore.plugin.validation.StvnMetadataFacetInspection"/>
 
+        <!-- 12m. Local Inspection for String Cardinality Governance -->
+        <localInspection language="STVN"
+                         shortName="StvnStringCardinality"
+                         displayName="String cardinality facet governance inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="ERROR"
+                         implementationClass="org.stvnadore.plugin.validation.StvnStringCardinalityInspection"/>
+
+        <!-- 12n. Local Inspection for Discrete Numeric Interval Bounds -->
+        <localInspection language="STVN"
+                         shortName="StvnDiscreteInterval"
+                         displayName="Discrete interval bound governance inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="ERROR"
+                         implementationClass="org.stvnadore.plugin.validation.StvnDiscreteIntervalInspection"/>
+
+        <!-- 12o. Local Inspection for Temporal Mode and Unit Facets -->
+        <localInspection language="STVN"
+                         shortName="StvnTemporalMode"
+                         displayName="Temporal mode and unit facet governance inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="ERROR"
+                         implementationClass="org.stvnadore.plugin.validation.StvnTemporalModeInspection"/>
+
+        <!-- 12p. Local Inspection for Metadata Facet Ordering (5-Tier Decimal Hierarchy) -->
+        <localInspection language="STVN"
+                         shortName="StvnMetadataOrder"
+                         displayName="Metadata facet canonical ordering inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="ERROR"
+                         implementationClass="org.stvnadore.plugin.validation.StvnMetadataOrderInspection"/>
+
+        <!-- 12q. Local Inspection for Redundant Metadata Facet Overrides -->
+        <localInspection language="STVN"
+                         shortName="StvnRedundantFacetOverride"
+                         displayName="Redundant metadata facet override inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         cleanupTool="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnRedundantFacetOverrideInspection"/>
+
+        <!-- 12r. Local Inspection for Unresolved Type References -->
+        <localInspection language="STVN"
+                         shortName="StvnUnresolvedType"
+                         displayName="Unresolved type reference inspection"
+                         groupPath="STVN"
+                         groupName="Semantics"
+                         enabledByDefault="true"
+                         level="ERROR"
+                         implementationClass="org.stvnadore.plugin.validation.StvnUnresolvedTypeInspection"/>
+
+        <!-- 12s. Local Inspection for Zero-Tab Invariant -->
+        <localInspection language="STVN"
+                         shortName="StvnTabCharacter"
+                         displayName="Tab character forbidden inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="ERROR"
+                         implementationClass="org.stvnadore.plugin.validation.StvnTabCharacterInspection"/>
+
+        <!-- 12t. Local Inspection for Missing Root Meta Block -->
+        <localInspection language="STVN"
+                         shortName="StvnMissingMeta"
+                         displayName="Missing root metadata block inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="ERROR"
+                         implementationClass="org.stvnadore.plugin.validation.StvnMissingMetaInspection"/>
+
+        <!-- 12u. Local Inspection for Document Stem Mismatch -->
+        <localInspection language="STVN"
+                         shortName="StvnStemMismatch"
+                         displayName="Document stem mismatch inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnStemMismatchInspection"/>
+
+        <!-- 12v. Local Inspection for Suspicious TimeEpoch Magnitude -->
+        <localInspection language="STVN"
+                         shortName="StvnSuspiciousEpochMagnitude"
+                         displayName="Suspicious epoch magnitude inspection"
+                         groupPath="STVN"
+                         groupName="Governance"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnSuspiciousEpochMagnitudeInspection"/>
+
+        <!-- 12w. Local Inspection for Hazardous or Ambiguous String Escape Sequences -->
+        <localInspection language="STVN"
+                         shortName="StvnStringEscapeScrutiny"
+                         displayName="Hazardous or ambiguous string escape sequence"
+                         groupName="STVN"
+                         enabledByDefault="true"
+                         level="WARNING"
+                         implementationClass="org.stvnadore.plugin.validation.StvnStringEscapeScrutinyInspection"/>
+
         <!-- 13. Notification Group for Workspace compilation alerts -->
         <notificationGroup id="STVN Workspace Group" displayType="BALLOON"/>
-
-        <!-- 13b. Notification Group for STVN Repository Client Alerts -->
-        <notificationGroup id="STVN Repository Group" displayType="BALLOON"/>
 
         <!-- 13c. Live Templates -->
         <defaultLiveTemplates file="liveTemplates/STVN.xml"/>
         <liveTemplateContext contextId="STVN" implementation="org.stvnadore.plugin.templates.StvnTemplateContextType"/>
 
-        <!-- 13d. Intention Action for Bare Triple-Quote to Fenced String Block -->
+        <!-- 13d. Intention Action for Simple String to Fenced String Block -->
         <intentionAction>
             <className>org.stvnadore.plugin.actions.StvnCreateFencedStringIntention</className>
             <category>STVN</category>
-            <description>Convert bare triple-quote string to fenced string block</description>
+            <descriptionDirectoryName>StvnCreateFencedStringIntention</descriptionDirectoryName>
+            <description>Convert string literal to fenced string block</description>
+        </intentionAction>
+
+        <!-- 13e. Intention Action for Escaped String to Fenced String Block -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnConvertEscapedStringToFencedIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnConvertEscapedStringToFencedIntention</descriptionDirectoryName>
+            <description>Convert escaped string to fenced string</description>
+        </intentionAction>
+
+        <!-- 13f. Intention Action for Fenced String Block to Escaped Simple String -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnConvertFencedStringToSimpleIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnConvertFencedStringToSimpleIntention</descriptionDirectoryName>
+            <description>Convert fenced string to escaped string</description>
+        </intentionAction>
+
+        <!-- 13g. Intention Action for Escaping Non-ASCII Characters as \uXXXX in Simple Strings -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnEscapeNonAsciiInStringIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnEscapeNonAsciiInStringIntention</descriptionDirectoryName>
+            <description>Escape non-ASCII characters as \uXXXX</description>
+        </intentionAction>
+
+        <!-- 13h. Intention Action for Unescaping Safe \uXXXX Sequences to UTF-8 in Simple Strings -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnUnescapeUnicodeInStringIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnUnescapeUnicodeInStringIntention</descriptionDirectoryName>
+            <description>Unescape \uXXXX sequences to UTF-8</description>
         </intentionAction>
 
         <!-- 14. Schema-Driven Skeleton Generator Intention Action -->
         <intentionAction>
             <className>org.stvnadore.plugin.actions.StvnSchemaSkeletonIntentionAction</className>
             <category>STVN</category>
+            <descriptionDirectoryName>StvnSchemaSkeletonIntentionAction</descriptionDirectoryName>
             <description>Scaffolds canonical data templates from resolved document schemas</description>
+        </intentionAction>
+
+        <!-- 14b. Context Action for Adding Root :meta Header -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnAddMetaBlockIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnAddMetaBlockIntention</descriptionDirectoryName>
+            <description>Inserts a canonical root :meta header conforming to file stem and document kind</description>
+        </intentionAction>
+
+        <!-- 14c. Context Action for Bootstrapping Empty STVN Document -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnBootstrapDocumentIntentionAction</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnBootstrapDocumentIntentionAction</descriptionDirectoryName>
+            <description>Bootstraps a minimal valid STVN document structure conforming to file extension</description>
+        </intentionAction>
+
+        <!-- 14d. Context Actions for Container Layout (Expand, Collapse, Collapse Child Elements) -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnExpandContainerIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnExpandContainerIntention</descriptionDirectoryName>
+            <description>Expands a single-line schema or payload container onto multiple lines</description>
+        </intentionAction>
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnCollapseContainerIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnCollapseContainerIntention</descriptionDirectoryName>
+            <description>Collapses a multi-line schema or payload container onto a single line</description>
+        </intentionAction>
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnCollapseChildElementsIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnCollapseChildElementsIntention</descriptionDirectoryName>
+            <description>Collapses eligible multi-line direct child elements onto single lines</description>
+        </intentionAction>
+
+        <!-- 14e. Context Actions for Map Entry Layout (Per-Entry & Whole-Map 4-Slot Symmetry) -->
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnExpandMapEntryIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnExpandMapEntryIntention</descriptionDirectoryName>
+            <description>Expands a single-line map entry into 4-slot multiple-line layout</description>
+        </intentionAction>
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnCollapseMapEntryIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnCollapseMapEntryIntention</descriptionDirectoryName>
+            <description>Collapses a multi-line map entry onto a single line</description>
+        </intentionAction>
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnExpandAllMapEntriesIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnExpandAllMapEntriesIntention</descriptionDirectoryName>
+            <description>Expands all single-line map entries in a map literal onto multiple lines</description>
+        </intentionAction>
+        <intentionAction>
+            <className>org.stvnadore.plugin.intentions.StvnCollapseAllMapEntriesIntention</className>
+            <category>STVN</category>
+            <descriptionDirectoryName>StvnCollapseAllMapEntriesIntention</descriptionDirectoryName>
+            <description>Collapses all multi-line map entries in a map literal onto single lines</description>
         </intentionAction>
 
     </extensions>
 
     <actions>
-        <action id="org.stvnadore.plugin.actions.StvnFlattenWorkspaceAction"
-                class="org.stvnadore.plugin.actions.StvnFlattenWorkspaceAction"
-                text="Flatten STVN Workspace"
-                description="Resolves workspace dependencies and exports a canonical stripped .stvn_inclf file">
-            <add-to-group group-id="ProjectViewPopupMenu" anchor="after" relative-to-action="WeighingAction"/>
-            <add-to-group group-id="BuildMenu" anchor="last"/>
-        </action>
-
-        <action id="org.stvnadore.plugin.actions.PublishSchemaAction"
-                class="org.stvnadore.plugin.actions.PublishSchemaAction"
-                text="Publish Schema to STVN Repository"
-                description="Publishes flattened STVN schema to the configured remote STVN Schema Repository"
-                icon="/icons/stvn_icon.svg">
-            <add-to-group group-id="ProjectViewPopupMenu" anchor="after" relative-to-action="org.stvnadore.plugin.actions.StvnFlattenWorkspaceAction"/>
-            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
-        </action>
-
         <group id="org.stvnadore.plugin.actions.StvnEditorPopupMenu"
+               class="org.stvnadore.plugin.actions.StvnEditorPopupMenuGroup"
                text="STVN"
-               description="STVN data projection and formatting actions"
-               popup="true">
+               description="STVN VOP hermetic schema extraction, hermetic payload extraction, and in-place canonicalization actions"
+               popup="true"
+               icon="/icons/stvn_file.svg">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
             <action id="org.stvnadore.plugin.browser.StvnBrowseNamespaceAction"
                     class="org.stvnadore.plugin.browser.StvnBrowseNamespaceAction"
                     text="Browse Namespace Dependencies"
                     description="Inspects and filters symbols across document sections in an interactive table popup"
-                    icon="/icons/stvn_icon.svg">
+                    icon="/icons/stvn_file.svg">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt N"/>
                 <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta alt N"/>
                 <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt N"/>
             </action>
-            <action id="org.stvnadore.plugin.actions.StvnConvertToPrettyPrintAction"
-                    class="org.stvnadore.plugin.actions.StvnConvertToPrettyPrintAction"
-                    text="Canonicalize &amp; Pretty Print"
-                    description="Formats active STVN document with 2-space indentation and long-form symbols"/>
-            <action id="org.stvnadore.plugin.actions.StvnConvertToCompactPrintAction"
-                    class="org.stvnadore.plugin.actions.StvnConvertToCompactPrintAction"
-                    text="Canonicalize &amp; Compact Print"
-                    description="Formats active STVN document into compact single-line layout with short-form symbols"/>
-            <action id="org.stvnadore.plugin.actions.StvnCopyCanonicalPrettyPrintAction"
-                    class="org.stvnadore.plugin.actions.StvnCopyCanonicalPrettyPrintAction"
-                    text="Copy Canonical Pretty Print to Clipboard"
-                    description="Copies canonical pretty-printed format to the system clipboard without modifying document"/>
-            <action id="org.stvnadore.plugin.actions.StvnCopyCanonicalCompactPrintAction"
-                    class="org.stvnadore.plugin.actions.StvnCopyCanonicalCompactPrintAction"
-                    text="Copy Canonical Compact Print to Clipboard"
-                    description="Copies canonical compact single-line layout to the system clipboard without modifying document"/>
+            <separator/>
+            <group id="org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup"
+                   class="org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup"
+                   text="Extract Hermetic Schema (.stvn__d — #DEFS Only)"
+                   description="Extracts a non-destructive hermetic #DEFS schema (.stvn_d) to the clipboard or a sibling file"
+                   popup="true"
+                   icon="/icons/stvn_defs_file.svg">
+                <action id="org.stvnadore.plugin.actions.StvnCopyHermeticSchemaPrettyAction"
+                        class="org.stvnadore.plugin.actions.StvnCopyHermeticSchemaPrettyAction"
+                        text="Copy to Clipboard (Pretty)"
+                        description="Formats the hermetic #DEFS schema via AstPrettyPrinter to the system clipboard"/>
+                <action id="org.stvnadore.plugin.actions.StvnCopyHermeticSchemaCompactCasAction"
+                        class="org.stvnadore.plugin.actions.StvnCopyHermeticSchemaCompactCasAction"
+                        text="Copy to Clipboard (Compact CAS)"
+                        description="Copies the exact StvnSchemaFlattener zero-padded #DEFS CAS preimage to the system clipboard"/>
+                <separator/>
+                <action id="org.stvnadore.plugin.actions.StvnExportHermeticSchemaPrettyAction"
+                        class="org.stvnadore.plugin.actions.StvnExportHermeticSchemaPrettyAction"
+                        text="Export Sibling .stvn__d File (Pretty)"
+                        description="Writes a pretty-printed hermetic sibling .stvn_d schema file without modifying the source buffer"/>
+                <action id="org.stvnadore.plugin.actions.StvnExportHermeticSchemaCompactCasAction"
+                        class="org.stvnadore.plugin.actions.StvnExportHermeticSchemaCompactCasAction"
+                        text="Export Sibling .stvn__d File (Compact CAS)"
+                        description="Writes a compact CAS hermetic sibling .stvn_d schema file without modifying the source buffer"/>
+            </group>
+            <separator/>
+            <group id="org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup"
+                   class="org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup"
+                   text="Extract Hermetic Payload (.stvn — Includes :body)"
+                   description="Extracts a non-destructive hermetic #BODY payload (.stvn) to the clipboard or a sibling file"
+                   popup="true"
+                   icon="/icons/stvn_file.svg">
+                <action id="org.stvnadore.plugin.actions.StvnCopyHermeticPayloadPrettyAction"
+                        class="org.stvnadore.plugin.actions.StvnCopyHermeticPayloadPrettyAction"
+                        text="Copy to Clipboard (Pretty)"
+                        description="Formats the hermetic #BODY payload via AstPrettyPrinter to the system clipboard"/>
+                <action id="org.stvnadore.plugin.actions.StvnCopyHermeticPayloadCompactAction"
+                        class="org.stvnadore.plugin.actions.StvnCopyHermeticPayloadCompactAction"
+                        text="Copy to Clipboard (Compact)"
+                        description="Formats the hermetic #BODY payload via AstCompactPrinter to the system clipboard"/>
+                <separator/>
+                <action id="org.stvnadore.plugin.actions.StvnExportHermeticPayloadPrettyAction"
+                        class="org.stvnadore.plugin.actions.StvnExportHermeticPayloadPrettyAction"
+                        text="Export Sibling .stvn File (Pretty)"
+                        description="Writes a pretty-printed hermetic sibling .stvn payload file without modifying the source buffer"/>
+                <action id="org.stvnadore.plugin.actions.StvnExportHermeticPayloadCompactAction"
+                        class="org.stvnadore.plugin.actions.StvnExportHermeticPayloadCompactAction"
+                        text="Export Sibling .stvn File (Compact)"
+                        description="Writes a compact hermetic sibling .stvn payload file without modifying the source buffer"/>
+            </group>
+            <separator/>
+            <group id="org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup"
+                   class="org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup"
+                   text="Canonicalize Active Buffer In-Place"
+                   description="Replaces the active STVN buffer in-place with canonical Pretty or Compact IR (undoable via Ctrl+Z)"
+                   popup="true"
+                   icon="/icons/stvn_ir_file.svg">
+                <action id="org.stvnadore.plugin.actions.StvnReplaceBufferPrettyIrAction"
+                        class="org.stvnadore.plugin.actions.StvnReplaceBufferPrettyIrAction"
+                        text="Replace Buffer with Pretty IR"
+                        description="Replaces the active buffer with AstPrettyPrinter output while preserving extension-compatible #kind"/>
+                <action id="org.stvnadore.plugin.actions.StvnReplaceBufferCompactIrAction"
+                        class="org.stvnadore.plugin.actions.StvnReplaceBufferCompactIrAction"
+                        text="Replace Buffer with Compact IR"
+                        description="Replaces the active buffer with AstCompactPrinter output while preserving extension-compatible #kind"/>
+            </group>
         </group>
+
+        <action id="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
+                class="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
+                text="Export Hermetic STVN Schema (.stvn__d, Compact CAS)"
+                description="Resolves workspace dependencies and exports a compact CAS sibling .stvn_d schema file"
+                icon="/icons/stvn_file.svg">
+            <add-to-group group-id="BuildMenu" anchor="last"/>
+        </action>
     </actions>
 </idea-plugin>

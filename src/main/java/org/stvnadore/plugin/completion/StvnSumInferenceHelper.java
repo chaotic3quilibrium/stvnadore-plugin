@@ -2,6 +2,7 @@ package org.stvnadore.plugin.completion;
 
 import com.intellij.psi.util.PsiTreeUtil;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.psi.StvnSchemaFormatter;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
 import org.stvnadore.psi.SchemaType;
@@ -38,11 +39,29 @@ public final class StvnSumInferenceHelper {
      * @param isSumType true if target is itself a sum type
      */
     public record InferredPathway(
+        SchemaType authoredSchema,
         SchemaType targetSchema,
         List<String> tagPath,
         String displayLabel,
         boolean isSumType
-    ) {}
+    ) {
+        /**
+         * Compatibility constructor preserving authored and target schema parity.
+         *
+         * @param targetSchema destination leaf schema type
+         * @param tagPath      sequence of required constructor tags
+         * @param displayLabel user-facing display label
+         * @param isSumType    true if target is itself a sum type
+         */
+        public InferredPathway(
+            SchemaType targetSchema,
+            List<String> tagPath,
+            String displayLabel,
+            boolean isSumType
+        ) {
+            this(targetSchema, targetSchema, tagPath, displayLabel, isSumType);
+        }
+    }
 
     private StvnSumInferenceHelper() {}
 
@@ -79,7 +98,7 @@ public final class StvnSumInferenceHelper {
             var tagChainStr = String.join(" ", nextPath);
             var label = StvnSchemaFormatter.formatCleanSchema(targetSchema) + " (inferred " + tagChainStr + ")";
 
-            sink.add(new InferredPathway(targetSchema, nextPath, label, isSum));
+            sink.add(new InferredPathway(branch.schema(), targetSchema, nextPath, label, isSum));
 
             if (isSum) {
                 collectRecursively(targetSchema, nextPath, sink, depth + 1);
@@ -118,22 +137,22 @@ public final class StvnSumInferenceHelper {
         var innerSchemas = PsiTreeUtil.getChildrenOfTypeAsList(sumType, SchemaType.class);
         var results = new ArrayList<InferableBranch>();
 
-        if (sumType.getText().startsWith(":Option")) {
+        if (isConstructorMatch(sumType.getText(), StvnVocabulary.TYPE_OPTION)) {
             // Rule A: Option payload is inferable as #Some
             if (!innerSchemas.isEmpty()) {
                 var payload = innerSchemas.get(0);
-                results.add(new InferableBranch(payload, "#Some", StvnSchemaFormatter.formatCleanSchema(payload)));
+                results.add(new InferableBranch(payload, StvnVocabulary.VAL_SOME, StvnSchemaFormatter.formatCleanSchema(payload)));
             }
-        } else if (sumType.getText().startsWith(":Either")) {
+        } else if (isConstructorMatch(sumType.getText(), StvnVocabulary.TYPE_EITHER)) {
             // Rule B & Rule E: Right branch is inferable if disjoint; Left is NEVER inferable untagged
             if (innerSchemas.size() > 1) {
                 var left = innerSchemas.get(0);
                 var right = innerSchemas.get(1);
                 if (areDisjoint(left, right)) {
-                    results.add(new InferableBranch(right, "#Right", StvnSchemaFormatter.formatCleanSchema(right)));
+                    results.add(new InferableBranch(right, StvnVocabulary.VAL_RIGHT, StvnSchemaFormatter.formatCleanSchema(right)));
                 }
             }
-        } else if (sumType.getText().startsWith(":Union")) {
+        } else if (isConstructorMatch(sumType.getText(), StvnVocabulary.TYPE_UNION)) {
             // Rule C & Rule D: Branch Tk is inferable if pairwise disjoint from all other branches
             for (int i = 0; i < innerSchemas.size(); i++) {
                 var branch = innerSchemas.get(i);
@@ -145,7 +164,7 @@ public final class StvnSumInferenceHelper {
                     }
                 }
                 if (disjointFromAll) {
-                    var branchTag = "#" + (i + 1);
+                    var branchTag = StvnVocabulary.SIGIL_VALUE + (i + 1);
                     results.add(new InferableBranch(branch, branchTag, StvnSchemaFormatter.formatCleanSchema(branch)));
                 }
             }
@@ -204,24 +223,46 @@ public final class StvnSumInferenceHelper {
         return true;
     }
 
+    private static String stripMetadata(String type) {
+        if (type.startsWith("{") && type.contains("}")) {
+            return type.substring(type.lastIndexOf('}') + 1).trim();
+        }
+        return type;
+    }
+
     private static boolean isBoolean(String type) {
-        return type.equals(":Boolean") || type.equals(":Bool");
+        var clean = stripMetadata(type);
+        return clean.equals(StvnVocabulary.TYPE_BOOLEAN);
     }
 
     private static boolean isNumeric(String type) {
-        return type.contains("Int") || type.contains("Float") || type.contains("Decimal")
-            || type.contains("Byte") || type.contains("Uint") || type.contains("Number");
+        var clean = stripMetadata(type);
+        return clean.equals(StvnVocabulary.TYPE_INT) || clean.equals(StvnVocabulary.TYPE_FLOAT) || clean.equals(StvnVocabulary.TYPE_TIME_EPOCH);
     }
 
     private static boolean isString(String type) {
-        return type.startsWith(":String") || type.startsWith(":Char") || type.startsWith(":Text");
+        var clean = stripMetadata(type);
+        return clean.equals(StvnVocabulary.TYPE_STRING);
     }
 
     private static boolean isList(String type) {
-        return type.startsWith(":List") || type.startsWith(":Seq") || type.startsWith(":Set");
+        var clean = stripMetadata(type);
+        return isConstructorMatch(clean, StvnVocabulary.TYPE_SEQ) || isConstructorMatch(clean, StvnVocabulary.TYPE_SET);
     }
 
     private static boolean isMap(String type) {
-        return type.startsWith(":Map");
+        var clean = stripMetadata(type);
+        return isConstructorMatch(clean, StvnVocabulary.TYPE_MAP);
+    }
+
+    private static boolean isConstructorMatch(String type, String constructor) {
+        if (type.equals(constructor)) {
+            return true;
+        }
+        if (type.startsWith(constructor)) {
+            char next = type.charAt(constructor.length());
+            return next == '(' || Character.isWhitespace(next);
+        }
+        return false;
     }
 }

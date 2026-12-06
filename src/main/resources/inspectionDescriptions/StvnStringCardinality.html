@@ -1,0 +1,20 @@
+<html>
+<body>
+<p>Reports invalid string cardinality facets on <code>:String</code> type declarations under STVN 2.0.0 &sect; 6.1.</p>
+
+<p><b>String Cardinality Invariant (<code>E008 / ERR_STRING_CARDINALITY_PROHIBITED</code>):</b></p>
+<ul>
+    <li>The <code>#size</code> facet represents physical bit-width and is prohibited on <code>:String</code> declarations.</li>
+    <li>Declare string character bounds with <code>#minSize</code> and <code>#maxSize</code> at canonical Tier 1.5 position (for example, <code>{ #minSize 1 #maxSize 64 } :String</code>).</li>
+</ul>
+
+<p><b>Available Quick-Fixes:</b></p>
+<ul>
+    <li>Convert positive <code>#size &lt;N&gt;</code> to upper-bounded <code>#maxSize &lt;N&gt;</code> (primary action, preserving compatible <code>#minSize</code> bounds).</li>
+    <li>Convert positive <code>#size &lt;N&gt;</code> to bounded non-empty <code>#minSize 1 #maxSize &lt;N&gt;</code>.</li>
+    <li>Convert positive <code>#size &lt;N&gt;</code> to fixed-length <code>#minSize &lt;N&gt; #maxSize &lt;N&gt;</code>.</li>
+    <li>Use default <code>16777216</code> <code>:String</code> capacity when <code>#size 16777216</code> matches the intrinsic ceiling without introducing redundant <code>#maxSize</code> warnings.</li>
+    <li>Remove prohibited <code>#size</code> facets when non-positive or declared on derived nominal aliases.</li>
+</ul>
+</body>
+</html>

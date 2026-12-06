@@ -1,0 +1,11 @@
+<html>
+<body>
+Converts an escape-free double-quoted simple string literal (<code>"..."</code>) or incomplete fenced opener into a canonical STVN 2.0.0 fenced verbatim string block (<code>"""[RAW]...[RAW]"""</code>) governed by Rule <code>STR-04</code> (STVN Specification &sect; 5.3).
+<p>
+Preserves UTF-8 text verbatim and selects a collision-free uppercase discriminator tag (<code>RAW</code>, <code>RAW_1</code>, ...) so neither <code>"""[TAG]</code> nor <code>[TAG]"""</code> collides with the payload body.
+</p>
+<p>
+Enable <b>Start in-place fence tag rename after converting to fenced strings</b> under <b>Settings | Languages &amp; Frameworks | STVN</b> to edit the generated <code>[TAG]</code> immediately after conversion.
+</p>
+</body>
+</html>

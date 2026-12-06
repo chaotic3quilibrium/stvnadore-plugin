@@ -1,0 +1,7 @@
+{
+  :type <spot>:Tuple(
+    :Int
+    :Boolean
+  )</spot>
+  :body (1 #TRUE)
+}

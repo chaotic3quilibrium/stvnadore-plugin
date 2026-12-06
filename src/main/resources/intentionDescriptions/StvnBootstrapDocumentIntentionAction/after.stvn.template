@@ -1,0 +1,12 @@
+{
+  :meta {
+    #name "order"
+    #domain "domain"
+    #kind #BODY
+  }
+  :defs {
+    :Type :String
+  }
+  :type :Type
+  :body ""
+}

@@ -11,10 +11,11 @@
   tokens = [
     space      = 'regexp:\s+'
     comment    = 'regexp://.*'
+    TAB_CHARACTER = 'regexp:\t+'
 
-    LITERAL_STRING_FENCED  = 'regexp:"""(->)?\[[a-zA-Z0-9_-]{1,256}][^\n]*\n([^\]]|\]+[^"\]]|\]+"[^"\]]|\]+""[^"\]])*\]+"""'
-    LITERAL_STRING_BLOCK   = 'regexp:"""[ \t]*\n([^"]|"[^"]|""[^"])*"""'
+    LITERAL_STRING_FENCED  = 'regexp:"""\[[a-zA-Z0-9_-]{1,256}][^\n]*\n([^\]]|\]+[^"\]]|\]+"[^"\]]|\]+""[^"\]])*\]+"""'
     LITERAL_STRING_SIMPLE  = 'regexp:"([^"\\\r\n]|\\.)*"'
+    MALFORMED_FENCE        = 'MALFORMED_FENCE'
 
     LBRACK                        = '['
     RBRACK                        = ']'
@@ -22,7 +23,6 @@
     RPAREN                        = ')'
     LBRACE                        = '{'
     RBRACE                        = '}'
-    COLON                         = ':'
     FSLASH                        = '/'
 
     KW_TRUE                       = '#TRUE'
@@ -39,13 +39,20 @@
     KW_RIGHT_SHORT                = '#R'
     
     KW_TUPLE                      = ':Tuple'
-    KW_MAP_ENTRY                  = ':MapEntry'
     KW_ENUM                       = ':Enum'
     KW_OPTION                     = ':Option'
     KW_EITHER                     = ':Either'
     KW_UNION                      = ':Union'
 
     KW_DEFS                       = ':defs'
+    KW_META                       = ':meta'
+    KW_META_NAME                  = '#name'
+    KW_META_DOMAIN                = '#domain'
+    KW_META_KIND                  = '#kind'
+    KW_KIND_BODY                  = '#BODY'
+    KW_KIND_DEFS                  = '#DEFS'
+    KW_KIND_BODY_INCLUDE          = '#BODY_INCLUDE'
+    KW_KIND_DEFS_INCLUDE          = '#DEFS_INCLUDE'
     KW_TYPE                       = ':type'
     KW_BODY                       = ':body'
     KW_INCLUDE                    = ':include'
@@ -56,96 +63,137 @@
     KW_EQUATABLE                  = '#equatable'
     KW_COMPARABLE                 = '#comparable'
     KW_PRESERVE_INDENT            = '#preserveIndent'
+    KW_SIZE                       = '#size'
+    KW_UNSIGNED                   = '#unsigned'
+    KW_EXACT                      = '#exact'
+    KW_MIN_SIZE                   = '#minSize'
+    KW_MAX_SIZE                   = '#maxSize'
+    KW_INVERTIBLE                 = '#invertible'
+    KW_SCALE_S                   = '#s'
+    KW_SCALE_MS                  = '#ms'
+    KW_SCALE_US                  = '#us'
+    KW_SCALE_NS                  = '#ns'
+    KW_OFFSET                     = '#offset'
+    KW_ZONED                      = '#zoned'
+    KW_AUDITED                    = '#audited'
     KW_MIN_INCL                   = '#minIncl'
     KW_MIN_EXCL                   = '#minExcl'
     KW_MAX_INCL                   = '#maxIncl'
     KW_MAX_EXCL                   = '#maxExcl'
     KW_REGEX                      = '#regex'
-    FILTER_INCL                   = '#filterIncl'
-    FILTER_EXCL                   = '#filterExcl'
+    KW_FILTER_INCL                = '#filterIncl'
+    KW_FILTER_EXCL                = '#filterExcl'
 
     ATOM_BOOLEAN                  = ':Boolean'
-    ATOM_UINT                     = 'regexp::Uint[0-9]*'
-    ATOM_INT                      = 'regexp::Int[0-9]*'
-    ATOM_FLOAT                    = 'regexp::Float[0-9]*'
-    ATOM_FLOAT_EXACT              = ':FloatExact'
-    ATOM_STRING_FIXED             = 'regexp::StringFixed[0-9]*'
-    ATOM_STRING                   = 'regexp::String[0-9]*'
-    ATOM_STRING_NON_EMPTY         = 'regexp::StringNonEmpty[0-9]*'
+    ATOM_INT                      = ':Int'
+    ATOM_FLOAT                    = ':Float'
+    ATOM_STRING                   = ':String'
+    ATOM_TIME_EPOCH               = ':TimeEpoch'
+    ATOM_DATE_TIME                = ':DateTime'
 
     COLL_SEQ                      = ':Seq'
-    COLL_SEQ_NON_EMPTY            = ':SeqNonEmpty'
     COLL_SET                      = ':Set'
-    COLL_SET_NON_EMPTY            = ':SetNonEmpty'
     COLL_MAP                      = ':Map'
-    COLL_MAP_NON_EMPTY            = ':MapNonEmpty'
-    COLL_MAP_INV                  = ':MapInv'
-    COLL_MAP_INV_NON_EMPTY        = ':MapInvNonEmpty'
 
     UNION_TAG_PREFIX              = 'regexp:#[1-9][0-9]*'
     TYPE_KEYWORD_BASE             = 'regexp::[a-zA-Z_][a-zA-Z0-9_]*'
     VALUE_KEYWORD_BASE            = 'regexp:#[a-zA-Z_][a-zA-Z0-9_]*'
     IDENTIFIER                    = 'regexp:[a-zA-Z_][a-zA-Z0-9_]*'
 
-    LITERAL_INTEGER               = 'regexp:-?(0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|[1-9][0-9]*|0)'
-    LITERAL_FLOAT                 = 'regexp:-?[0-9]+\.[0-9]+([eE][-+]?[0-9]+)?'
+    LITERAL_INTEGER               = 'regexp:-?(0[xX][0-9a-fA-F][0-9a-fA-F_]*|0[bB][01][01_]*|0[oO][0-7][0-7_]*|[1-9][0-9_]*|0(_[0-9_]+)?)'
+    LITERAL_FLOAT                 = 'regexp:-?[0-9][0-9_]*\.[0-9][0-9_]*([eE][-+]?[0-9][0-9_]*)?'
   ]
 }
 
 // --- ROOT-LEVEL ENTRY POINTS ---
-stvn_file ::= stvn_payload_document | stvn_flat_payload_document | stvn_incl_document | stvn_inclf_document
-
-stvn_payload_document     ::= LBRACE payload_document_body RBRACE
-private payload_document_body ::= defs_entry? type_entry body_entry { recoverWhile = document_recover }
-
-stvn_flat_payload_document ::= LBRACE flat_payload_document_body RBRACE
-private flat_payload_document_body ::= defs_entry? type_entry body_entry { recoverWhile = document_recover }
-
-stvn_incl_document        ::= LBRACE incl_document_body RBRACE
-private incl_document_body ::= defs_incl_entry { recoverWhile = document_recover }
-
-stvn_inclf_document       ::= LBRACE inclf_document_body RBRACE
-private inclf_document_body ::= defs_inclf_entry { recoverWhile = document_recover }
+stvn_file ::= LBRACE document_body RBRACE <<eof>> {pin=1}
+private document_body ::= (meta_entry | defs_entry | type_entry | body_entry)* { recoverWhile = document_recover }
 
 private document_recover  ::= !(RBRACE)
 
+// --- METADATA SECTION ---
+meta_entry                ::= KW_META meta_block {pin=1}
+meta_block                ::= LBRACE meta_element* RBRACE {pin=1}
+meta_element              ::= meta_name_facet
+                            | meta_domain_facet
+                            | meta_kind_facet
+                            | meta_unknown_facet
+
+meta_name_facet           ::= KW_META_NAME string_literal {
+  mixin="org.stvnadore.plugin.psi.impl.StvnMetaNameFacetMixin"
+}
+meta_domain_facet         ::= KW_META_DOMAIN string_literal {
+  mixin="org.stvnadore.plugin.psi.impl.StvnMetaDomainFacetMixin"
+}
+meta_kind_facet           ::= KW_META_KIND meta_kind_value {
+  mixin="org.stvnadore.plugin.psi.impl.StvnMetaKindFacetMixin"
+}
+meta_kind_value           ::= KW_KIND_BODY
+                            | KW_KIND_DEFS
+                            | KW_KIND_BODY_INCLUDE
+                            | KW_KIND_DEFS_INCLUDE
+{
+  mixin="org.stvnadore.plugin.psi.impl.StvnMetaKindValueMixin"
+}
+
+private meta_facet_boundary ::= RBRACE | KW_META_NAME | KW_META_DOMAIN | KW_META_KIND
+meta_unknown_facet        ::= value_keyword (!meta_facet_boundary (value | schema_type))?
+
+
 // --- DEFINITIONS SECTION ---
-defs_entry                ::= KW_DEFS LBRACE defs_element* RBRACE {pin=1}
+private root_section_boundary ::= KW_META | KW_DEFS | KW_TYPE | KW_BODY | RBRACE
+private directive_or_section_boundary ::= (KW_META | KW_DEFS | KW_TYPE | KW_BODY | KW_INCLUDE | KW_PACKAGE | KW_USE) !FSLASH
+
+defs_entry                ::= KW_DEFS defs_body {pin=1 recoverWhile=defs_recover}
+private defs_body         ::= LBRACE defs_element* RBRACE {pin=1}
+private defs_recover      ::= !root_section_boundary
+
 defs_element              ::= include_stmt
                             | package_enclosure
                             | use_stmt
                             | type_definition
                             | constant_definition
+                            { recoverWhile=defs_element_recover }
+private defs_element_recover ::= !(root_section_boundary | KW_INCLUDE | KW_PACKAGE | KW_USE | type_keyword | value_keyword | ATOM_BOOLEAN | ATOM_INT | ATOM_FLOAT | ATOM_STRING | ATOM_TIME_EPOCH | ATOM_DATE_TIME | COLL_SEQ | COLL_SET | COLL_MAP)
 
 package_enclosure         ::= KW_PACKAGE package_path LBRACE package_element* RBRACE {pin=1}
-package_path              ::= type_keyword
-package_element           ::= use_stmt
+package_path              ::= package_path_illegal | type_keyword
+package_path_illegal      ::= type_keyword FSLASH+
+package_element           ::= nested_package_illegal
+                            | use_stmt
                             | type_definition
                             | constant_definition
-                            | nested_package_illegal
 nested_package_illegal    ::= KW_PACKAGE package_path LBRACE package_element* RBRACE {pin=1}
 
-use_stmt                  ::= KW_USE LBRACK use_target use_options_block? use_alias_block? RBRACK {pin=1}
-use_target                ::= type_keyword | use_target_illegal
+use_stmt                  ::= KW_USE LBRACK use_element* RBRACK {pin=1}
+use_element               ::= !directive_or_section_boundary use_target use_options_block? use_alias_block? {pin=2}
+use_target                ::= use_target_illegal | type_keyword
 use_target_illegal        ::= type_keyword FSLASH+
-use_options_block         ::= LBRACE KW_STRIP* RBRACE
+use_options_block         ::= LBRACE use_option* RBRACE
+use_option                ::= KW_STRIP standalone_facet_illegal_arg? {pin=1}
+standalone_facet_illegal_arg ::= !(RBRACE | KW_STRIP) (value | schema_type | reserved_keyword)
 use_alias_block           ::= LBRACE use_map_alias* RBRACE {pin=1}
-use_map_alias             ::= (type_keyword type_keyword) | (value_keyword value_keyword) {
-  pin=1
+use_map_alias             ::= use_type_alias_pair | use_const_alias_pair {
   recoverWhile=use_alias_recover
   mixin="org.stvnadore.plugin.psi.mixin.StvnUseMapAliasMixin"
   implements="com.intellij.psi.PsiNameIdentifierOwner"
 }
+private use_type_alias_pair  ::= type_keyword type_keyword {pin=1}
+private use_const_alias_pair ::= value_keyword value_keyword {pin=1}
 private use_alias_recover ::= !(RBRACE | type_keyword | value_keyword)
 
 
-type_entry                ::= KW_TYPE type_entry_content {pin=1}
-private type_entry_content ::= schema_type {recoverWhile=type_recover}
-private type_recover      ::= !(KW_BODY | RBRACE)
-body_entry                ::= KW_BODY value {pin=1}
+private bare_type_entry_boundary ::= RBRACE
+                                   | KW_META !FSLASH
+                                   | (KW_DEFS | KW_TYPE | KW_BODY) !(FSLASH | KW_BODY)
 
-defs_incl_entry           ::= KW_DEFS LBRACE defs_element* RBRACE {pin=1}
-defs_inclf_entry          ::= KW_DEFS LBRACE defs_element* RBRACE {pin=1}
+type_entry                ::= KW_TYPE type_entry_payload? {pin=1}
+private type_entry_payload ::= !bare_type_entry_boundary (schema_type | metadata_map) {recoverWhile=type_recover}
+private type_recover      ::= !root_section_boundary
+
+body_entry                ::= KW_BODY body_entry_payload? {pin=1}
+private body_entry_payload ::= !root_section_boundary value {recoverWhile=body_recover}
+private body_recover      ::= !root_section_boundary
 
 // --- IDENTIFIERS & BASE NAMESPACES ---
 type_keyword              ::= type_keyword_start ( FSLASH id_token )* {
@@ -153,7 +201,7 @@ type_keyword              ::= type_keyword_start ( FSLASH id_token )* {
   implements="com.intellij.psi.PsiNameIdentifierOwner"
 }
 private type_keyword_start ::= TYPE_KEYWORD_BASE
-                            | KW_TUPLE | KW_MAP_ENTRY | KW_ENUM | KW_OPTION | KW_EITHER | KW_UNION
+                            | KW_TUPLE | KW_ENUM | KW_OPTION | KW_EITHER | KW_UNION
                             | KW_DEFS | KW_TYPE | KW_BODY | KW_INCLUDE | KW_PACKAGE | KW_USE
 
 value_keyword             ::= value_keyword_start ( FSLASH id_token )* {
@@ -161,101 +209,135 @@ value_keyword             ::= value_keyword_start ( FSLASH id_token )* {
   implements="com.intellij.psi.PsiNameIdentifierOwner"
 }
 private value_keyword_start ::= VALUE_KEYWORD_BASE
+                              | UNION_TAG_PREFIX
                               | KW_TRUE | KW_TRUE_SHORT | KW_FALSE | KW_FALSE_SHORT
                               | KW_NONE | KW_NONE_SHORT | KW_SOME | KW_SOME_SHORT
                               | KW_LEFT | KW_LEFT_SHORT | KW_RIGHT | KW_RIGHT_SHORT
                               | KW_EQUATABLE | KW_COMPARABLE | KW_PRESERVE_INDENT
                               | KW_MIN_INCL | KW_MIN_EXCL | KW_MAX_INCL | KW_MAX_EXCL
                               | KW_REGEX
-                              | FILTER_INCL | FILTER_EXCL
+                              | KW_FILTER_INCL | KW_FILTER_EXCL
+                              | KW_SIZE | KW_UNSIGNED | KW_EXACT
+                              | KW_MIN_SIZE | KW_MAX_SIZE | KW_INVERTIBLE
+                              | KW_OFFSET | KW_ZONED | KW_AUDITED
+                              | KW_SCALE_S | KW_SCALE_MS | KW_SCALE_US | KW_SCALE_NS
+                              | KW_META_NAME | KW_META_DOMAIN | KW_META_KIND
+                              | KW_KIND_BODY | KW_KIND_DEFS | KW_KIND_BODY_INCLUDE | KW_KIND_DEFS_INCLUDE
 
 // --- INCLUDES & DEFINITIONS ---
-include_stmt            ::= KW_INCLUDE LBRACK include_element+ RBRACK {pin=1}
-include_element         ::= string_literal include_options_block? include_alias_block? {pin=1}
-include_options_block   ::= LBRACE include_option* RBRACE
-include_option          ::= KW_STRIP
-include_alias_block     ::= LBRACE include_map_alias* RBRACE {pin=1}
-include_map_alias       ::= type_keyword type_keyword {
-  pin=1
-  recoverWhile=include_alias_recover
-  mixin="org.stvnadore.plugin.psi.impl.StvnIncludeMapAliasMixin"
-  implements="com.intellij.psi.PsiNameIdentifierOwner"
-}
-private include_alias_recover ::= !(RBRACE | type_keyword | value_keyword)
+private include_section_guard ::= (KW_META | KW_DEFS | KW_TYPE | KW_BODY) !FSLASH
+include_stmt              ::= KW_INCLUDE LBRACK include_list_items RBRACK {pin=1}
+private include_list_items ::= (!(RBRACK | include_section_guard) include_list_entry)* {recoverWhile=include_list_recover}
+private include_list_entry ::= include_element {recoverWhile=include_item_recover}
+include_element           ::= string_literal {pin=1}
+private include_item_recover ::= !(RBRACK | LITERAL_STRING_SIMPLE | LITERAL_STRING_FENCED | MALFORMED_FENCE | include_section_guard)
+private include_list_recover ::= !(RBRACK | include_section_guard)
 
-type_definition          ::= type_def_target metadata_map? schema_type {
+type_definition          ::= type_def_target schema_type {
   pin=1
   recoverWhile=type_def_recover
   mixin="org.stvnadore.plugin.psi.impl.StvnTypeDefinitionMixin"
   implements="org.stvnadore.plugin.psi.StvnTypeDefinitionNode"
 }
 type_def_target          ::= type_keyword | reserved_keyword | atomic_type | collection_type | structural_type
-reserved_keyword         ::= ATOM_BOOLEAN | ATOM_UINT | ATOM_INT | ATOM_FLOAT | ATOM_FLOAT_EXACT
-                           | ATOM_STRING_FIXED | ATOM_STRING | ATOM_STRING_NON_EMPTY
-                           | COLL_SEQ | COLL_SEQ_NON_EMPTY | COLL_SET | COLL_SET_NON_EMPTY
-                           | COLL_MAP | COLL_MAP_NON_EMPTY | COLL_MAP_INV | COLL_MAP_INV_NON_EMPTY
+reserved_keyword         ::= ATOM_BOOLEAN | ATOM_INT | ATOM_FLOAT | ATOM_STRING | ATOM_TIME_EPOCH | ATOM_DATE_TIME
+                           | COLL_SEQ | COLL_SET | COLL_MAP
                            | KW_DEFS | KW_TYPE | KW_BODY | KW_INCLUDE | KW_PACKAGE | KW_USE
                            | KW_TUPLE | KW_ENUM | KW_OPTION | KW_EITHER | KW_UNION
 
 private type_def_recover ::= !(RBRACE | KW_INCLUDE | KW_PACKAGE | KW_USE | KW_TYPE | KW_BODY | type_keyword | value_keyword
-                            | ATOM_BOOLEAN | ATOM_UINT | ATOM_INT | ATOM_FLOAT | ATOM_FLOAT_EXACT
-                            | ATOM_STRING_FIXED | ATOM_STRING | ATOM_STRING_NON_EMPTY
-                            | COLL_SEQ | COLL_SEQ_NON_EMPTY | COLL_SET | COLL_SET_NON_EMPTY
-                            | COLL_MAP | COLL_MAP_NON_EMPTY | COLL_MAP_INV | COLL_MAP_INV_NON_EMPTY
+                            | ATOM_BOOLEAN | ATOM_INT | ATOM_FLOAT | ATOM_STRING | ATOM_TIME_EPOCH | ATOM_DATE_TIME
+                            | COLL_SEQ | COLL_SET | COLL_MAP
                             | LPAREN | LBRACK)
 
-constant_definition      ::= value_keyword metadata_map? schema_type value {
+constant_definition      ::= value_keyword schema_type value {
   pin=1
   recoverWhile=const_def_recover
   mixin="org.stvnadore.plugin.psi.impl.StvnConstantDefinitionMixin"
-  implements="com.intellij.psi.PsiNameIdentifierOwner"
+  implements="org.stvnadore.plugin.psi.StvnConstantDefinitionNode"
 }
 private const_def_recover ::= !(RBRACE | KW_INCLUDE | KW_PACKAGE | KW_USE | KW_TYPE | KW_BODY | type_keyword | value_keyword
-                             | ATOM_BOOLEAN | ATOM_UINT | ATOM_INT | ATOM_FLOAT | ATOM_FLOAT_EXACT
-                             | ATOM_STRING_FIXED | ATOM_STRING | ATOM_STRING_NON_EMPTY
-                             | COLL_SEQ | COLL_SEQ_NON_EMPTY | COLL_SET | COLL_SET_NON_EMPTY
-                             | COLL_MAP | COLL_MAP_NON_EMPTY | COLL_MAP_INV | COLL_MAP_INV_NON_EMPTY
+                             | ATOM_BOOLEAN | ATOM_INT | ATOM_FLOAT | ATOM_STRING | ATOM_TIME_EPOCH | ATOM_DATE_TIME
+                             | COLL_SEQ | COLL_SET | COLL_MAP
                              | LPAREN | LBRACK)
 
 metadata_map              ::= LBRACE metadata_entry* RBRACE {pin=1}
-metadata_entry            ::= metadata_bool | metadata_num | metadata_string | metadata_filter | metadata_directive { recoverWhile=metadata_entry_recover }
+metadata_entry            ::= metadata_trait
+                            | metadata_bare_flag
+                            | metadata_bool
+                            | metadata_num
+                            | metadata_string
+                            | metadata_filter
+                            | metadata_directive
+                            | metadata_unknown_entry
+                            { recoverWhile=metadata_entry_recover }
+
+private facet_keyword ::= KW_STRIP | KW_EQUATABLE | KW_COMPARABLE | KW_PRESERVE_INDENT
+                        | KW_SIZE | KW_UNSIGNED | KW_EXACT | KW_MIN_SIZE | KW_MAX_SIZE | KW_INVERTIBLE
+                        | KW_SCALE_S | KW_SCALE_MS | KW_SCALE_US | KW_SCALE_NS | KW_OFFSET | KW_ZONED
+                        | KW_AUDITED | KW_MIN_INCL | KW_MIN_EXCL | KW_MAX_INCL | KW_MAX_EXCL
+                        | KW_REGEX | KW_FILTER_INCL | KW_FILTER_EXCL
+
+private reserved_facet_keyword ::= facet_keyword | KW_META_NAME | KW_META_DOMAIN | KW_META_KIND
+
+private facet_const_ref ::= !reserved_facet_keyword value_keyword
+
+metadata_unknown_entry    ::= !facet_keyword value_keyword unknown_entry_arg? {
+  pin=2
+  recoverWhile=metadata_entry_recover
+}
+private unknown_entry_arg ::= !metadata_facet_boundary (value | schema_type)
+
+private metadata_facet_boundary ::= RBRACE | reserved_facet_keyword
+                                  | VALUE_KEYWORD_BASE | UNION_TAG_PREFIX
+
+metadata_trait            ::= KW_PRESERVE_INDENT metadata_value? {
+  pin=1
+  recoverWhile=metadata_entry_recover
+}
+metadata_bare_flag        ::= ( KW_UNSIGNED | KW_EXACT | KW_INVERTIBLE | KW_OFFSET | KW_ZONED | KW_AUDITED | KW_SCALE_S | KW_SCALE_MS | KW_SCALE_US | KW_SCALE_NS )
 metadata_directive        ::= KW_STRIP
 
-private metadata_bool    ::= ( KW_EQUATABLE | KW_COMPARABLE | KW_PRESERVE_INDENT ) metadata_value { pin=1 }
-private metadata_num     ::= ( KW_MIN_INCL | KW_MAX_INCL | KW_MIN_EXCL | KW_MAX_EXCL ) metadata_value { pin=1 }
+metadata_bool             ::= ( KW_EQUATABLE | KW_COMPARABLE ) metadata_value? {
+  pin=1
+  recoverWhile=metadata_entry_recover
+}
+private metadata_num     ::= ( KW_SIZE | KW_MIN_SIZE | KW_MAX_SIZE | KW_MIN_INCL | KW_MAX_INCL | KW_MIN_EXCL | KW_MAX_EXCL ) metadata_value { pin=1 }
 private metadata_string  ::= KW_REGEX metadata_value { pin=1 }
-metadata_filter          ::= ( FILTER_INCL | FILTER_EXCL ) variant_list { pin=1 }
+metadata_filter          ::= ( KW_FILTER_INCL | KW_FILTER_EXCL ) variant_list { pin=1 }
 variant_list             ::= LBRACK variant_list_body RBRACK { pin=1 }
 private variant_list_body ::= (value_keyword | id_token)* { recoverWhile=variant_list_recover }
 private variant_list_recover ::= !(RBRACK | RBRACE)
 
-metadata_value           ::= boolean_value | integer_literal | float_literal | string_literal | value_keyword
+metadata_value           ::= boolean_value | integer_literal | float_literal | string_literal | facet_const_ref
 
-private metadata_entry_recover ::= !(RBRACE | KW_STRIP | KW_EQUATABLE | KW_COMPARABLE | KW_PRESERVE_INDENT | KW_MIN_INCL | KW_MIN_EXCL | KW_MAX_INCL | KW_MAX_EXCL | KW_REGEX | FILTER_INCL | FILTER_EXCL)
-
+private metadata_entry_recover ::= !metadata_facet_boundary
 // --- TYPE SYSTEM CORE ---
-schema_type             ::= schema_constructor | type_keyword
+private schema_type_boundary ::= (KW_META | KW_DEFS | KW_TYPE | KW_BODY) !FSLASH | RBRACE
+schema_type             ::= metadata_map !schema_type_boundary (schema_constructor | type_keyword)
+                          | (schema_constructor | type_keyword)
 schema_constructor      ::= atomic_type | collection_type | product_type | sum_type
-atomic_type             ::= ATOM_BOOLEAN | ATOM_UINT | ATOM_INT | ATOM_FLOAT | ATOM_FLOAT_EXACT | ATOM_STRING_FIXED | ATOM_STRING | ATOM_STRING_NON_EMPTY
+atomic_type             ::= ATOM_BOOLEAN | ATOM_INT | ATOM_FLOAT | ATOM_STRING | ATOM_TIME_EPOCH | ATOM_DATE_TIME
 structural_type         ::= product_type | sum_type
 
 // --- COLLECTIONS & ENVELOPE STRUCTURING ---
+private ctor_schema_arg ::= !directive_or_section_boundary schema_type
 collection_type         ::= sequence_or_set_type | map_collection_type
 
-private sequence_or_set_type ::= ( COLL_SEQ | COLL_SEQ_NON_EMPTY | COLL_SET | COLL_SET_NON_EMPTY ) LPAREN schema_type RPAREN {pin=2}
-private map_collection_type  ::= ( COLL_MAP | COLL_MAP_NON_EMPTY | COLL_MAP_INV | COLL_MAP_INV_NON_EMPTY ) LPAREN schema_type schema_type RPAREN {pin=2}
+private sequence_or_set_type ::= ( COLL_SEQ | COLL_SET ) LPAREN ctor_schema_arg* RPAREN {pin=2}
+private map_collection_type  ::= COLL_MAP LPAREN ctor_schema_arg* RPAREN {pin=2}
 
 product_type            ::= tuple_product_type
-private tuple_product_type     ::= KW_TUPLE LPAREN schema_type+ RPAREN {pin=2}
+private tuple_product_type   ::= KW_TUPLE LPAREN ctor_schema_arg* RPAREN {pin=2}
 sum_type                 ::= option_sum_type | enum_sum_type | either_sum_type | union_sum_type
 
-private option_sum_type  ::= KW_OPTION LPAREN schema_type RPAREN {pin=2}
+private option_sum_type  ::= KW_OPTION LPAREN ctor_schema_arg* RPAREN {pin=2}
 private enum_sum_type    ::= KW_ENUM enum_def
-private either_sum_type  ::= KW_EITHER LPAREN schema_type schema_type RPAREN {pin=2}
-private union_sum_type   ::= KW_UNION LPAREN schema_type+ RPAREN {pin=2}
+private either_sum_type  ::= KW_EITHER LPAREN ctor_schema_arg* RPAREN {pin=2}
+private union_sum_type   ::= KW_UNION LPAREN ctor_schema_arg* RPAREN {pin=2}
 
 // --- ENUMS ---
-enum_def                ::= LBRACK value_keyword+ RBRACK {pin=1}
+enum_def                ::= LBRACK value_keyword* RBRACK {pin=1}
 
 // --- PAYLOAD VALUES ---
 value                   ::= explicit_option_value 
@@ -333,16 +415,18 @@ private value_list_body ::= value* {recoverWhile=list_recover}
 private list_recover    ::= !(RBRACK | RBRACE)
 map_literal             ::= LBRACE map_body RBRACE {pin=1}
 private map_body        ::= map_entry* {recoverWhile=map_recover}
-private map_entry       ::= LBRACK value value RBRACK {pin=1}
+map_entry               ::= LBRACK map_entry_body RBRACK {pin=1}
+private map_entry_body  ::= value* {recoverWhile=map_entry_recover}
+private map_entry_recover ::= !(RBRACK | RBRACE | LBRACK | root_section_boundary)
 private map_recover     ::= !(RBRACE | RBRACK)
 tuple_literal           ::= LPAREN tuple_body RPAREN {pin=1}
-private tuple_body      ::= value+ {recoverWhile=tuple_recover}
+private tuple_body      ::= value* {recoverWhile=tuple_recover}
 private tuple_recover   ::= !(RPAREN | RBRACE | RBRACK)
 
 // --- TERMINALS ---
 id_token                ::= IDENTIFIER
 integer_literal         ::= LITERAL_INTEGER
 float_literal           ::= LITERAL_FLOAT
-string_literal          ::= LITERAL_STRING_SIMPLE | LITERAL_STRING_BLOCK | LITERAL_STRING_FENCED {
+string_literal          ::= LITERAL_STRING_SIMPLE | LITERAL_STRING_FENCED | MALFORMED_FENCE {
   mixin="org.stvnadore.plugin.psi.impl.StvnStringLiteralMixin"
 }

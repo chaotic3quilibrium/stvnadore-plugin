@@ -27,7 +27,7 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
         super.tearDown();
     }
 
-    public void testValidFencedStringWithoutArrowPassesCleanly() {
+    public void testValidCanonicalFencedStringPassesCleanly() {
         String code = """
             {
               :type :String
@@ -36,34 +36,13 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
               [SQL]\"\"\"
             }
             """;
-        myFixture.configureByText("valid_no_arrow.stvn", code);
+        myFixture.configureByText("valid_canonical.stvn", code);
         List<HighlightInfo> highlights = myFixture.doHighlighting();
         boolean hasErrors = highlights.stream().anyMatch(h -> h.getSeverity().equals(HighlightSeverity.ERROR));
-        assertFalse("Valid fenced string without arrow must produce zero errors", hasErrors);
-        boolean hasDeprecation = highlights.stream().anyMatch(h -> h.getDescription() != null && h.getDescription().contains("deprecated"));
-        assertFalse("Canonical fenced string without arrow must produce zero deprecation diagnostics", hasDeprecation);
+        assertFalse("Valid canonical fenced string must produce zero errors", hasErrors);
     }
 
-    public void testValidFencedStringWithArrowPassesCompilationWithDeprecationWarning() {
-        String code = """
-            {
-              :type :String
-              :body \"\"\"->[SHA256-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
-              nested content
-              [SHA256-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]\"\"\"
-            }
-            """;
-        myFixture.configureByText("valid_with_arrow.stvn", code);
-        List<HighlightInfo> highlights = myFixture.doHighlighting();
-        boolean hasSyntaxViolations = highlights.stream().anyMatch(h ->
-            h.getDescription() != null && h.getDescription().contains("Rule STR-04 violation"));
-        assertFalse("Valid fenced string with arrow must produce zero delimiter violation errors", hasSyntaxViolations);
-        boolean hasDeprecation = highlights.stream().anyMatch(h ->
-            h.getDescription() != null && h.getDescription().contains("Rule STR-04 deprecation"));
-        assertTrue("Legacy fenced string with arrow must emit Rule STR-04 deprecation diagnostic", hasDeprecation);
-    }
-
-    public void testDeprecatedArrowDelimiterHighlightsAndQuickFixRemoves() {
+    public void testFencedStringArrowFatalSyntaxRejectionUnderRuleSTR04() {
         String code = """
             {
               :type :String
@@ -72,23 +51,34 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
               [SQL]\"\"\"
             }
             """;
-        myFixture.configureByText("deprecated_arrow.stvn", code);
+        myFixture.configureByText("arrow_fatal.stvn", code);
         List<HighlightInfo> highlights = myFixture.doHighlighting();
-        var deprecation = highlights.stream()
-            .filter(h -> h.getDescription() != null && h.getDescription().contains("Rule STR-04 deprecation: The '->' arrow delimiter in fenced strings is deprecated; use '\"\"\"[TAG]' instead."))
-            .findFirst()
-            .orElse(null);
-        assertNotNull("Expected Rule STR-04 deprecation highlight for '->'", deprecation);
-        assertTrue("Highlight message must match core deprecation contract",
-            deprecation.getDescription().contains("Rule STR-04 deprecation: The '->' arrow delimiter in fenced strings is deprecated"));
+        var errorHighlights = highlights.stream()
+            .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
+            .toList();
+        assertEquals("Single Diagnostic Highlight Invariant: exactly one error highlight must exist", 1, errorHighlights.size());
+        var error = errorHighlights.get(0);
+        assertEquals("Rule STR-04 violation: Fenced string delimiter arrow '->' is prohibited [stvn-plugin:E026-ERR_PROHIBITED_FENCE_ARROW]", error.getDescription());
+        assertFalse("Raw background annotator duplicate must be suppressed", error.getDescription().contains("STVN Syntax Error:"));
+    }
 
+    public void testRemoveProhibitedArrowQuickFixRepairsDelimiters() {
+        String code = """
+            {
+              :type :String
+              :body \"\"\"->[SQL]
+              SELECT 1;
+              [SQL]\"\"\"
+            }
+            """;
+        myFixture.configureByText("arrow_quickfix.stvn", code);
+        myFixture.doHighlighting();
         var action = myFixture.getAllQuickFixes().stream()
-            .filter(f -> f.getText().contains("Remove deprecated '->' arrow"))
+            .filter(f -> f.getText().contains("Remove prohibited '->' arrow"))
             .findFirst()
             .orElse(null);
-        assertNotNull("Expected 'Remove deprecated \\'->\\' arrow' quick-fix to be available", action);
+        assertNotNull("Expected 'Remove prohibited '->' arrow' quick-fix to be available", action);
         myFixture.launchAction(action);
-
         String expected = """
             {
               :type :String
@@ -98,84 +88,6 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
             }
             """;
         myFixture.checkResult(expected);
-
-        // Caret must be positioned on the body line between delimiters
-        int lineNum = myFixture.getEditor().getDocument().getLineNumber(myFixture.getEditor().getCaretModel().getOffset());
-        assertEquals("Caret must be positioned on body line 3", 3, lineNum);
-
-        List<HighlightInfo> postHighlights = myFixture.doHighlighting();
-        boolean hasPostDiagnostics = postHighlights.stream().anyMatch(h ->
-            h.getDescription() != null && (h.getDescription().contains("STR-04") || h.getDescription().contains("deprecated")));
-        assertFalse("Post-fix highlighting must contain zero diagnostics", hasPostDiagnostics);
-    }
-
-    public void testDeprecatedArrowWithMismatchedClosingTagEmitsBothDiagnostics() {
-        String code = """
-            {
-              :type :String
-              :body \"\"\"->[SQL]
-              SELECT 1;
-              [JSON]\"\"\"
-            }
-            """;
-        myFixture.configureByText("mismatched_and_deprecated.stvn", code);
-        List<HighlightInfo> highlights = myFixture.doHighlighting();
-        boolean hasDeprecation = highlights.stream().anyMatch(h -> h.getDescription() != null && h.getDescription().contains("Rule STR-04 deprecation"));
-        boolean hasMismatch = highlights.stream().anyMatch(h -> h.getDescription() != null && h.getDescription().contains("Mismatched closing fence tag"));
-        assertTrue("Must emit deprecation warning for '->'", hasDeprecation);
-        assertTrue("Must emit mismatch error for closing fence tag", hasMismatch);
-    }
-
-    public void testBatchCleanupRemovesAllDeprecatedArrowsInDocument() {
-        String code = """
-            {
-              :type :Tuple( :String :String )
-              :body (
-                \"\"\"->[FIRST]
-                First body
-                [FIRST]\"\"\"
-                \"\"\"->[SECOND]
-                Second body
-                [SECOND]\"\"\"
-              )
-            }
-            """;
-        myFixture.configureByText("batch_cleanup.stvn", code);
-        myFixture.doHighlighting();
-        var fixes = myFixture.getAllQuickFixes().stream()
-            .filter(f -> f.getText().contains("Remove deprecated '->' arrow"))
-            .toList();
-        assertEquals("Expected 2 quick-fix actions available in document", 2, fixes.size());
-
-        // Execute quick-fix on the first occurrence
-        myFixture.launchAction(fixes.get(0));
-
-        // Execute quick-fix on the second occurrence
-        var remainingFixes = myFixture.getAllQuickFixes().stream()
-            .filter(f -> f.getText().contains("Remove deprecated '->' arrow"))
-            .toList();
-        assertEquals("Expected 1 remaining quick-fix action", 1, remainingFixes.size());
-        myFixture.launchAction(remainingFixes.get(0));
-
-        String expected = """
-            {
-              :type :Tuple( :String :String )
-              :body (
-                \"\"\"[FIRST]
-                First body
-                [FIRST]\"\"\"
-                \"\"\"[SECOND]
-                Second body
-                [SECOND]\"\"\"
-              )
-            }
-            """;
-        myFixture.checkResult(expected);
-
-        List<HighlightInfo> postHighlights = myFixture.doHighlighting();
-        boolean hasWarningsOrErrors = postHighlights.stream().anyMatch(h ->
-            h.getSeverity().equals(HighlightSeverity.ERROR) || h.getSeverity().equals(HighlightSeverity.WARNING));
-        assertFalse("Post-batch cleanup highlighting must contain 0 warnings and 0 errors", hasWarningsOrErrors);
     }
 
     public void testRecursiveNestedFencedStringsPreserveInnerDelimiters() {
@@ -277,7 +189,7 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
     public void testAppendClosingFenceDoesNotSwallowDownstreamContent() {
         String code = """
             {
-              :type :Tuple( :String :Tuple( :Int32 :Int32 ) )
+              :type :Tuple( :String :Tuple( :Int :Int ) )
               :body (
                 \"\"\"[SQL]
                 (10 20)
@@ -294,7 +206,7 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
         myFixture.launchAction(action);
         String expected = """
             {
-              :type :Tuple( :String :Tuple( :Int32 :Int32 ) )
+              :type :Tuple( :String :Tuple( :Int :Int ) )
               :body (
                 \"\"\"[SQL]
                 [SQL]\"\"\"
@@ -311,7 +223,7 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
     public void testSupplyDefaultTagAtomicallyClosesUnclosedBlock() {
         String code = """
             {
-              :type :Tuple( :String :Tuple( :Int32 :Int32 ) )
+              :type :Tuple( :String :Tuple( :Int :Int ) )
               :body (
                 \"\"\"[]
                 (10 20)
@@ -328,7 +240,7 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
         myFixture.launchAction(action);
         String expected = """
             {
-              :type :Tuple( :String :Tuple( :Int32 :Int32 ) )
+              :type :Tuple( :String :Tuple( :Int :Int ) )
               :body (
                 \"\"\"[FENCE]
                 [FENCE]\"\"\"
@@ -453,21 +365,35 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
         assertEquals("Caret must be positioned on body line 3", 3, lineNum);
     }
 
-    public void testEnterKeyAutoClosesBareBlockStringExpandedThreeLine() {
+    public void testEnterKeyOnBareTripleQuotesDoesNotAutoCloseBareBlockString() {
         StvnSettings.getInstance(getProject()).getState().blockStringEnterStyle = StvnSettings.BlockStringEnterStyle.EXPANDED_THREE_LINE;
         String code = "{\n  :type :String\n  :body \"\"\"<caret>\n}\n";
-        myFixture.configureByText("enter_bare_expanded.stvn", code);
+        myFixture.configureByText("enter_bare_suppressed.stvn", code);
         myFixture.type('\n');
-        String expected = "{\n  :type :String\n  :body \"\"\"\n    \n  \"\"\"\n}\n";
+        String expected = "{\n  :type :String\n  :body \"\"\"\n  \n}\n";
         myFixture.checkResult(expected);
     }
 
-    public void testEnterKeyAutoClosesBareBlockStringTightTwoLine() {
-        StvnSettings.getInstance(getProject()).getState().blockStringEnterStyle = StvnSettings.BlockStringEnterStyle.TIGHT_TWO_LINE;
-        String code = "{\n  :type :String\n  :body \"\"\"<caret>\n}\n";
-        myFixture.configureByText("enter_bare_tight.stvn", code);
-        myFixture.type('\n');
-        String expected = "{\n  :type :String\n  :body \"\"\"\n    \"\"\"\n}\n";
+    public void testUnfencedBlockStringHighlightedAsErrorWithQuickFix() {
+        String code = "{\n  :type :String\n  :body \"\"\"<caret>\n    Legacy block string content\n  \"\"\"\n}\n";
+        myFixture.configureByText("legacy_block.stvn", code);
+        var highlights = myFixture.doHighlighting();
+        var errorHighlights = highlights.stream()
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("Rule STR-04 violation: Unfenced block strings are prohibited; multi-line strings must use fenced syntax"))
+            .toList();
+        assertEquals("Must report exactly 1 error highlight for unfenced block string (zero duplication)", 1, errorHighlights.size());
+        var errorHighlight = errorHighlights.get(0);
+        assertTrue("Error description must originate from stvn-core external annotator", errorHighlight.getDescription().contains("[stvn-core:E025-FENCE_DELIMITER_MISMATCH]"));
+
+        int expectedStart = code.indexOf("\"\"\"");
+        assertEquals("Error highlight must pin strictly to opening triple-quote delimiter line [startOffset, startOffset + 4)",
+            new com.intellij.openapi.util.TextRange(expectedStart, expectedStart + 4),
+            new com.intellij.openapi.util.TextRange(errorHighlight.getStartOffset(), errorHighlight.getEndOffset()));
+
+        var action = myFixture.findSingleIntention("Convert to fenced string '\"\"\"[FENCE]...[FENCE]\"\"\"'");
+        assertNotNull("Expected Convert to fenced string quick-fix", action);
+        myFixture.launchAction(action);
+        String expected = "{\n  :type :String\n  :body \"\"\"[FENCE]\n    Legacy block string content\n  [FENCE]\"\"\"\n}\n";
         myFixture.checkResult(expected);
     }
 
@@ -483,8 +409,8 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
     public void testCreateFencedStringIntentionExecution() {
         String code = "{\n  :type :String\n  :body \"\"\"<caret>\n}\n";
         myFixture.configureByText("convert_intention.stvn", code);
-        var intention = myFixture.findSingleIntention("Convert to Fenced String Block");
-        assertNotNull("Expected 'Convert to Fenced String Block' intention", intention);
+        var intention = myFixture.findSingleIntention("Convert string literal to fenced string block");
+        assertNotNull("Expected 'Convert string literal to fenced string block' intention", intention);
         myFixture.launchAction(intention);
         String expected = "{\n  :type :String\n  :body \"\"\"[FENCE]\n    \n  [FENCE]\"\"\"\n}\n";
         myFixture.checkResult(expected);
@@ -507,11 +433,11 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
         myFixture.checkResult(expected);
     }
 
-    public void testEnterKeyAutoClosesWithArrowSyntax() {
+    public void testEnterKeyOnMalformedArrowDelimiterDoesNotAutoClose() {
         String code = "{\n  :type :String\n  :body \"\"\"->[MARKDOWN]<caret>\n}\n";
         myFixture.configureByText("enter_arrow_close.stvn", code);
         myFixture.type('\n');
-        String expected = "{\n  :type :String\n  :body \"\"\"->[MARKDOWN]\n    \n  [MARKDOWN]\"\"\"\n}\n";
+        String expected = "{\n  :type :String\n  :body \"\"\"->[MARKDOWN]\n  \n}\n";
         myFixture.checkResult(expected);
     }
 
@@ -580,5 +506,216 @@ public final class StvnFencedStringInspectionTest extends BasePlatformTestCase {
         List<HighlightInfo> postHighlights = myFixture.doHighlighting();
         boolean hasErrors = postHighlights.stream().anyMatch(h -> h.getSeverity().equals(HighlightSeverity.ERROR));
         assertFalse("Both fenced string blocks must be valid with zero errors after targeted replacement", hasErrors);
+    }
+
+    public void testArbitraryRecursiveNestingThreeLevelsPassesCleanly() {
+        String code = """
+            {
+              :type :String
+              :body \"\"\"[FENCE1]
+                {
+                  :type :String
+                  :body \"\"\"[FENCE2]
+                  {
+                    :type :String
+                    :body \"\"\"[FENCE3]
+                    {
+                      :type :String
+                      :body "The core"
+                    } [FENCE3]\"\"\"
+                  }
+                  [FENCE2]\"\"\"
+                }[FENCE1]\"\"\"
+            }
+            """;
+        myFixture.configureByText("nesting_three_levels.stvn", code);
+        List<HighlightInfo> highlights = myFixture.doHighlighting();
+        boolean hasErrors = highlights.stream().anyMatch(h -> h.getSeverity().equals(HighlightSeverity.ERROR));
+        assertFalse("Three-level recursively nested fenced strings must produce zero errors under Rule STR-04", hasErrors);
+    }
+
+    public void testArbitraryRecursiveNestingFourLevelsPassesCleanly() {
+        String code = """
+            {
+              :type :String
+              :body \"\"\"[L1]
+                Level 1 Content
+                \"\"\"[L2]
+                  Level 2 Content
+                  \"\"\"[L3]
+                    Level 3 Content
+                    \"\"\"[L4]
+                      Level 4 Core Content
+                    [L4]\"\"\"
+                  [L3]\"\"\"
+                [L2]\"\"\"
+              [L1]\"\"\"
+            }
+            """;
+        myFixture.configureByText("nesting_four_levels.stvn", code);
+        List<HighlightInfo> highlights = myFixture.doHighlighting();
+        boolean hasErrors = highlights.stream().anyMatch(h -> h.getSeverity().equals(HighlightSeverity.ERROR));
+        assertFalse("Four-level recursively nested fenced strings must produce zero errors under Rule STR-04", hasErrors);
+    }
+
+    public void testNestedFencedStringTerminalClosingTagMismatchDetected() {
+        String code = """
+            {
+              :type :String
+              :body \"\"\"[OUTER]
+                \"\"\"[INNER]
+                SELECT * FROM nested;
+                [INNER]\"\"\"
+              [MISMATCH]\"\"\"
+            }
+            """;
+        myFixture.configureByText("nested_terminal_mismatch.stvn", code);
+        List<HighlightInfo> highlights = myFixture.doHighlighting();
+        var mismatchHighlight = highlights.stream()
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("Rule STR-04 violation: Mismatched closing fence tag '[MISMATCH]', expected '[OUTER]'"))
+            .findFirst()
+            .orElse(null);
+        assertNotNull("Expected terminal closing tag mismatch error for [MISMATCH]", mismatchHighlight);
+    }
+
+    public void testArbitraryClosingFenceSyntaxInPayloadBodyDoesNotTriggerInspectionError() {
+        String code = """
+            {
+              :type :String
+              :body \"\"\"[DOCS]
+              Documentation text explaining closing delimiters:
+              To close a block, type [SOME_TAG]\"\"\".
+              Another arbitrary delimiter pattern: [OTHER]\"\"\".
+              [DOCS]\"\"\"
+            }
+            """;
+        myFixture.configureByText("closing_delimiter_in_docs.stvn", code);
+        List<HighlightInfo> highlights = myFixture.doHighlighting();
+        boolean hasErrors = highlights.stream().anyMatch(h -> h.getSeverity().equals(HighlightSeverity.ERROR));
+        assertFalse("Arbitrary closing fence patterns inside payload body must not trigger errors on valid outer block", hasErrors);
+    }
+
+    public void testSafeguard1ProhibitedArrowOpeningLineSpanAndBodyPreservingQuickFix() {
+        String code = """
+            {
+              :type :String
+              :body \"\"\"->[SQL]<caret>
+                SELECT 1
+                FROM dual;
+              [SQL]\"\"\"
+            }
+            """;
+        myFixture.configureByText("safeguard1_arrow.stvn", code);
+        List<HighlightInfo> highlights = myFixture.doHighlighting();
+        var errors = highlights.stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+        assertEquals("Expected strictly 1 E025 arrow error with zero duplicate highlights: " + errors, 1, errors.size());
+
+        String docText = myFixture.getEditor().getDocument().getText();
+        int openStart = docText.indexOf("\"\"\"->[SQL]");
+        int openLineEndInclusiveNewline = docText.indexOf('\n', openStart) + 1;
+        assertEquals("Arrow fence highlight must match Core opening-line span [start, arrowLineEnd + 1)",
+            new com.intellij.openapi.util.TextRange(openStart, openLineEndInclusiveNewline),
+            new com.intellij.openapi.util.TextRange(errors.get(0).getStartOffset(), errors.get(0).getEndOffset()));
+
+        var fix = myFixture.findSingleIntention("Remove prohibited '->' arrow");
+        assertNotNull("Expected RemoveProhibitedArrowQuickFix on prohibited arrow fence", fix);
+        myFixture.launchAction(fix);
+
+        String expected = """
+            {
+              :type :String
+              :body \"\"\"[SQL]
+                SELECT 1
+                FROM dual;
+              [SQL]\"\"\"
+            }
+            """;
+        myFixture.checkResult(expected);
+        List<HighlightInfo> afterHighlights = myFixture.doHighlighting();
+        assertTrue("Document must compile cleanly after removing prohibited '->'",
+            afterHighlights.stream().noneMatch(h -> h.getSeverity() == HighlightSeverity.ERROR));
+    }
+
+    public void testMalformedFencedStringTupleSlotIsolationPreservesSixSlotArityAndTrailingHover() {
+        String code = """
+            {
+              :defs {
+                :Port { #unsigned #size 16 #minIncl 1024 #maxExcl 65536 } :Int
+                :Envelope :Tuple( :String :Port :String :Port :String :Boolean )
+              }
+              :type :Envelope
+              :body (
+                \"\"\"inline\"\"\"
+                8080
+                \"\"\"->[SQL]
+                SELECT 1;
+                [SQL]\"\"\"
+                443
+                \"\"\"
+                untagged
+                \"\"\"
+                #TRUE
+              )
+            }
+            """;
+        var file = myFixture.configureByText("slot_isolation.stvn", code);
+        var tuple = com.intellij.psi.util.PsiTreeUtil.findChildOfType(file, org.stvnadore.psi.TupleLiteral.class);
+        assertNotNull("TupleLiteral must be parsed", tuple);
+        assertEquals("Expected all 6 positional TupleLiteral Value slots preserved", 6, tuple.getValueList().size());
+
+        assertEquals(":Port",
+            org.stvnadore.plugin.reference.StvnTypeResolver.resolveValueType(tuple.getValueList().get(1)));
+        assertEquals(":Port",
+            org.stvnadore.plugin.reference.StvnTypeResolver.resolveValueType(tuple.getValueList().get(3)));
+        assertEquals(":Boolean",
+            org.stvnadore.plugin.reference.StvnTypeResolver.resolveValueType(tuple.getValueList().get(5)));
+    }
+
+    public void testMismatchedClosingFencePreservesTrailingTupleSlotsAndGuardsInvalidClosingTag() {
+        String code = """
+            {
+              :defs {
+                :ShortCode { #minSize 3 #maxSize 5 #regex "^[A-Z]+$" } :String
+                :BrokenRegex { #regex "[unclosed" } :String
+                :Matrix :Tuple( :String :String :ShortCode :BrokenRegex )
+              }
+              :type :Matrix
+              :body (
+                \"\"\"[SQL]
+                  SELECT arr[0] FROM mismatched_close;
+                [JSON]\"\"\"
+                \"\"\"[XML]
+                  <tag/>
+                [C++]\"\"\"
+                "AB"
+                "suspended-slot"
+              )
+            }
+            """;
+        var file = myFixture.configureByText("mismatched_fence_recovery.stvn", code);
+        var tuple = com.intellij.psi.util.PsiTreeUtil.findChildOfType(file, org.stvnadore.psi.TupleLiteral.class);
+        assertNotNull("TupleLiteral must parse cleanly after mismatched closing fences", tuple);
+        assertEquals("All 4 TupleLiteral slots must remain intact", 4, tuple.getValueList().size());
+
+        myFixture.doHighlighting();
+
+        int sqlOpenOffset = code.indexOf("\"\"\"[SQL]") + 4;
+        myFixture.getEditor().getCaretModel().moveToOffset(sqlOpenOffset);
+        var closeFix = myFixture.findSingleIntention("Replace '[JSON]\"\"\"' with '[SQL]\"\"\"'");
+        var openFix = myFixture.findSingleIntention("Replace '[SQL]' with '[JSON]'");
+        assertNotNull(closeFix);
+        assertNotNull(openFix);
+        String diffPreview = myFixture.getIntentionPreviewText(closeFix);
+        assertTrue("Expected IntentionPreviewInfo.DIFF to rewrite [JSON] closing fence: " + diffPreview,
+            diffPreview.contains("[SQL]\"\"\""));
+
+        int xmlCloseOffset = code.indexOf("[C++]\"\"\"") + 2;
+        myFixture.getEditor().getCaretModel().moveToOffset(xmlCloseOffset);
+        assertNotNull("Expected BalanceClosingTagQuickFix on invalid closing tag [C++]",
+            myFixture.findSingleIntention("Replace '[C++]\"\"\"' with '[XML]\"\"\"'"));
+        assertTrue("BalanceOpeningTagQuickFix must be suppressed when candidate closing tag is invalid",
+            myFixture.filterAvailableIntentions("Replace '[XML]' with '[C++]'").isEmpty());
     }
 }

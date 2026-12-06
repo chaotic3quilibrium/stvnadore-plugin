@@ -11,14 +11,12 @@ import com.intellij.util.ProcessingContext;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.psi.ConstantDefinition;
-import org.stvnadore.psi.IncludeMapAlias;
 import org.stvnadore.psi.TypeDefinition;
 import org.stvnadore.psi.TypeKeyword;
 import org.stvnadore.psi.UseMapAlias;
 import org.stvnadore.psi.ValueKeyword;
-
-import java.util.regex.Pattern;
 
 /**
  * Validates identifier input in the IntelliJ rename refactoring dialog for STVN symbols.
@@ -30,18 +28,23 @@ import java.util.regex.Pattern;
 @NullMarked
 public final class StvnRenameInputValidator implements RenameInputValidatorEx {
 
+    /**
+     * Error message displayed when an input name includes an illegal sigil prefix.
+     */
     public static final String PREFIX_ERROR_MESSAGE =
         "Identifier must be a bare name without ':' or '#' prefix";
 
+    /**
+     * Error message prefix displayed when an input name matches a reserved keyword.
+     */
     public static final String KEYWORD_ERROR_MESSAGE =
         "Identifier cannot be a reserved section keyword: ";
 
+    /**
+     * Error message prefix displayed when an input name does not conform to bare identifier syntax.
+     */
     public static final String INVALID_IDENTIFIER_ERROR_MESSAGE =
         "Identifier is not a valid bare STVN identifier: ";
-
-    private static final Pattern BARE_IDENTIFIER_PATTERN = Pattern.compile(
-        "^[a-zA-Z_][a-zA-Z0-9_]*(/[a-zA-Z_][a-zA-Z0-9_]*)*$"
-    );
 
     private final ElementPattern<? extends PsiElement> pattern;
 
@@ -57,7 +60,6 @@ public final class StvnRenameInputValidator implements RenameInputValidatorEx {
                         || element instanceof TypeKeyword
                         || element instanceof ConstantDefinition
                         || element instanceof ValueKeyword
-                        || element instanceof IncludeMapAlias
                         || element instanceof UseMapAlias;
                 }
             });
@@ -70,7 +72,7 @@ public final class StvnRenameInputValidator implements RenameInputValidatorEx {
 
     @Override
     public boolean isInputValid(@NotNull String newName, @NotNull PsiElement element, @NotNull ProcessingContext context) {
-        if (newName.startsWith(":") || newName.startsWith("#")) {
+        if (newName.startsWith(StvnVocabulary.SIGIL_TYPIC) || newName.startsWith(StvnVocabulary.SIGIL_VALUE)) {
             return false;
         }
         var namesValidator = new StvnNamesValidator();
@@ -79,7 +81,7 @@ public final class StvnRenameInputValidator implements RenameInputValidatorEx {
 
     @Override
     public @Nullable @DialogMessage String getErrorMessage(@NotNull String newName, @NotNull Project project) {
-        if (newName.startsWith(":") || newName.startsWith("#")) {
+        if (newName.startsWith(StvnVocabulary.SIGIL_TYPIC) || newName.startsWith(StvnVocabulary.SIGIL_VALUE)) {
             return PREFIX_ERROR_MESSAGE;
         }
         var namesValidator = new StvnNamesValidator();
@@ -106,26 +108,5 @@ public final class StvnRenameInputValidator implements RenameInputValidatorEx {
         @NotNull Project project
     ) {
         return getErrorMessage(newName, project);
-    }
-
-    /**
-     * Validates whether a bare name without leading sigils conforms to STVN identifier grammar.
-     *
-     * @param name the un-prefixed name string
-     * @param project the project context, or {@code null}
-     * @return {@code true} if the bare name is valid for auto-prefixing, {@code false} otherwise
-     */
-    public static boolean isValidBareIdentifier(String name, @Nullable Project project) {
-        if (name.isEmpty()) {
-            return false;
-        }
-        if (Character.isDigit(name.charAt(0))) {
-            return false;
-        }
-        var namesValidator = new StvnNamesValidator();
-        if (namesValidator.isKeyword(name, project)) {
-            return false;
-        }
-        return BARE_IDENTIFIER_PATTERN.matcher(name).matches();
     }
 }

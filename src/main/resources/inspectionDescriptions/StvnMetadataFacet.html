@@ -1,22 +1,55 @@
 <html>
 <body>
-<p>Reports invalid metadata facets and empty blocks in type declarations, constant definitions, and module directives to enforce language governance.</p>
+<p>Reports invalid metadata facets, inline constant schema violations, incomplete boolean trait facets, empty blocks, and conflicting facets on type declarations and constant definitions to enforce STVN 2.0.0 language governance (STVN Spec &sect; 3.5, &sect; 3.8.2, and &sect; 6.1).</p>
 
-<p><b>Empty Blocks (ERR_EMPTY_METADATA_BLOCK / ERR_EMPTY_DIRECTIVE_BLOCK):</b></p>
+<p><b>Empty Sections and Metadata Blocks (ERR_EMPTY_META_BLOCK / ERR_EMPTY_DEFS_BLOCK / ERR_EMPTY_METADATA_BLOCK / ERR_EMPTY_DIRECTIVE_BLOCK):</b></p>
 <ul>
-    <li>Empty metadata blocks <code>{}</code> on type or constant definitions are invalid. Specify valid facets or delete <code>{}</code>.</li>
-    <li>Empty directive blocks <code>{}</code> in <code>:use</code> or <code>:include</code> statements are invalid. Specify <code>{#strip}</code>, alias mappings, or delete <code>{}</code>.</li>
+    <li>Empty root <code>:meta {}</code> sections are prohibited (<code>E039</code>). Declare document identity facets (<code>#name</code>, <code>#domain</code>, <code>#kind</code>), or omit <code>:meta</code> when optional for the filename.</li>
+    <li>Empty root <code>:defs {}</code> sections are prohibited (<code>E002</code>). Declare at least one type or constant definition, or omit <code>:defs</code> in payload documents.</li>
+    <li>Empty metadata blocks <code>{}</code> on root <code>:type</code> sections, type definitions, or constant definitions are invalid (<code>E003</code>). On non-constant root <code>:Float</code> declarations, offers three representation quick-fixes (<code>{ #size 32 }</code>, <code>{ #exact }</code>, or default 64-bit <code>:Float</code> by removing empty <code>{}</code>); on all other schemas, removes empty <code>{}</code>.</li>
+    <li>Empty directive lists (<code>:use []</code> and <code>:include []</code>) and empty directive blocks <code>{}</code> in <code>:use</code> statements are prohibited (<code>E004</code>). Specify at least one target, <code>{ #strip }</code>, or alias mapping, or remove the empty directive or block.</li>
 </ul>
 
-<p><b>Permitted Facet Matrix (ERR_INVALID_METADATA_FACET):</b></p>
+<p><b>Incomplete &amp; Invalid Boolean Trait Facets (<code>E008</code> / <code>ERR_INCOMPLETE_TRAIT_FACET</code> &amp; <code>ERR_INVALID_METADATA_FACET</code>):</b></p>
 <ul>
-    <li><b>Numeric Types (<code>:Int*</code>, <code>:Uint*</code>, <code>:Float*</code>):</b> <code>#equatable</code>, <code>#comparable</code>, <code>#minIncl</code>, <code>#maxIncl</code>, <code>#minExcl</code>, <code>#maxExcl</code></li>
-    <li><b>String Types (<code>:String*</code>):</b> <code>#equatable</code>, <code>#comparable</code>, <code>#regex</code>, <code>#preserveIndent</code></li>
-    <li><b>Enum Types (<code>:Enum</code>):</b> <code>#equatable</code>, <code>#comparable</code>, <code>#filterIncl</code>, <code>#filterExcl</code></li>
-    <li><b>Constants:</b> Metadata facets are strictly prohibited on constants.</li>
-    <li><b>Directives:</b> <code>#strip</code> is valid strictly in <code>:use</code> and <code>:include</code> statements and prohibited on type declarations.</li>
+    <li>Trait and formatting facets <code>#preserveIndent</code>, <code>#equatable</code>, and <code>#comparable</code> require an explicit boolean argument (<code>#TRUE</code>, <code>#FALSE</code>, or a boolean <code>#CONST</code> reference).</li>
+    <li>Bare declarations (such as <code>{ #preserveIndent }</code>, <code>{ #equatable }</code>, or <code>{ #comparable }</code>) report <code>E008 / ERR_INCOMPLETE_TRAIT_FACET</code> and offer <code>CompleteTraitFacetQuickFix</code> to append a non-redundant boolean literal while preserving sibling facets.</li>
 </ul>
 
-<p>Provides automated quick-fixes to delete empty blocks or remove invalid facets.</p>
+<p><b>Root <code>:meta</code> Facet Governance (ERR_INVALID_METADATA_FACET / ERR_DUPLICATE_METADATA_FACET):</b></p>
+<ul>
+    <li>Only <code>#name</code>, <code>#domain</code>, and <code>#kind</code> are permitted in <code>:meta</code> blocks. Unknown facet tags (such as <code>#author</code>) and duplicate facets are rejected with <code>E008</code>.</li>
+</ul>
+
+<p><b>Duplicate &amp; Conflicting Facets (ERR_DUPLICATE_METADATA_FACET / MUTUALLY_EXCLUSIVE_BOUNDS):</b></p>
+<ul>
+    <li>Each facet keyword may appear at most once per metadata block. Duplicate declarations (e.g. <code>{ #size 53 #size 1 }</code>) are prohibited.</li>
+    <li>Co-declaring <code>#size</code> and <code>#exact</code> on <code>:Float</code> triggers <code>E008 / MUTUALLY_EXCLUSIVE_BOUNDS</code> on the second conflicting facet with bidirectional zero-warning quick-fixes across both <code>#exact</code> and <code>#size</code>.</li>
+    <li>Declaring a bit width other than <code>32</code> or <code>64</code> on continuous <code>:Float</code> (such as <code>{ #size 16 } :Float</code>) triggers <code>E010 / FLOAT_INVALID_SIZE</code> with quick-fixes to select <code>#size 32</code>, use default 64-bit <code>:Float</code>, or replace with <code>#exact</code>.</li>
+</ul>
+
+<p><b>Nominal Type Resolution and Undeclared Type Bailout:</b></p>
+<ul>
+    <li>Facet compatibility evaluates against the canonical underlying primitive or constructor of declared nominal types and typed constants.</li>
+    <li>If a nominal base type is undeclared or unresolved, facet validation bails out immediately without emitting facet rejection errors. Type resolution errors are reported exclusively by compiler diagnostic <code>ERR_UNDEFINED_TYPE</code> on the type token.</li>
+</ul>
+
+<p><b>Permitted Facet Matrix (STVN Spec &sect; 3.5, &sect; 3.8, and &sect; 6.1):</b></p>
+<ul>
+    <li><b>Discrete Integer (<code>:Int</code>):</b> <code>#unsigned</code>, <code>#size</code>, <code>#equatable</code>, <code>#comparable</code>, <code>#minIncl</code>, <code>#maxExcl</code>. Closed upper bounds (<code>#maxIncl</code>) and open lower bounds (<code>#minExcl</code>) are strictly prohibited (<code>ERR_DISCRETE_BOUND_KIND_PROHIBITED</code>).</li>
+    <li><b>Continuous Floating-Point (<code>:Float</code>):</b> Implicit default is 64-bit IEEE-754 double precision (omit redundant <code>#size 64</code>); supports <code>#size 32</code> (32-bit IEEE-754 single precision), <code>#equatable</code>, <code>#comparable</code>, <code>#minIncl</code>, <code>#minExcl</code>, <code>#maxExcl</code>, <code>#maxIncl</code>, and interactive representation-switching quick-fixes between default 64-bit, <code>#size 32</code>, and <code>#exact</code> on root <code>:Float</code> schemas.</li>
+    <li><b>Exact Decimal (<code>{ #exact } :Float</code>):</b> <code>#exact</code>, <code>#maxSize</code>, <code>#equatable</code>, <code>#comparable</code>, <code>#minIncl</code>, <code>#maxExcl</code>. Discrete exact floats prohibit <code>#maxIncl</code> and <code>#minExcl</code>.</li>
+    <li><b>String (<code>:String</code>):</b> <code>#preserveIndent</code>, <code>#minSize</code>, <code>#maxSize</code>, <code>#equatable</code>, <code>#comparable</code>, <code>#minIncl</code>, <code>#minExcl</code>, <code>#maxExcl</code>, <code>#maxIncl</code>, <code>#regex</code>. Fixed dimension <code>#size</code> is prohibited.</li>
+    <li><b>Boolean (<code>:Boolean</code>):</b> <code>#equatable</code>, <code>#comparable</code>.</li>
+    <li><b>Temporal Epoch (<code>:TimeEpoch</code>):</b> Requires bare scale flag <code>#ns</code>, <code>#us</code>, <code>#ms</code>, or <code>#s</code>. Permits <code>#equatable</code>, <code>#comparable</code>, <code>#minIncl</code>, <code>#maxExcl</code>. Prohibits <code>#maxIncl</code> and <code>#minExcl</code>.</li>
+    <li><b>Temporal DateTime (<code>:DateTime</code>):</b> Requires mode facet <code>#offset</code>, <code>#zoned</code>, or <code>#audited</code>. Permits <code>#equatable</code>, <code>#comparable</code>, <code>#minIncl</code>, <code>#maxExcl</code>. Prohibits <code>#maxIncl</code> and <code>#minExcl</code>.</li>
+    <li><b>Enum Types (<code>:Enum</code>):</b> <code>#equatable</code>, <code>#comparable</code>, <code>#filterIncl</code>, <code>#filterExcl</code>.</li>
+    <li><b>Collections (<code>:Seq</code>, <code>:Set</code>, <code>:Map</code>):</b> <code>#minSize</code>, <code>#maxSize</code>, <code>#equatable</code>, <code>#comparable</code>, plus <code>#invertible</code> on <code>:Map</code>.</li>
+    <li><b>Algebraic Product &amp; Sum Composites (<code>:Tuple</code>, <code>:Option</code>, <code>:Either</code>, <code>:Union</code>):</b> <code>#equatable</code>, <code>#comparable</code>.</li>
+    <li><b>VOP Nominal Constant Schema Discipline (<code>E008</code> / <code>ERR_INLINE_CONST_SCHEMA_PROHIBITED</code>, STVN Spec &sect; 3.8.2 &amp; &sect; 6.1 Rule 6):</b> Every <code>#CONST</code> declaration must reference an in-scope nominal <code>:Type</code> or an unadorned bootstrap scalar primitive (<code>:Boolean</code>, <code>:Int</code>, <code>:Float</code>, or <code>:String</code>). Inline metadata blocks (<code>#MAX { #unsigned } :Int 1</code>), inline composite constructors (<code>#PAIR :Tuple(:Int :Int) (1 2)</code>), inline <code>:Enum[...]</code> definitions, and unadorned <code>:TimeEpoch</code> or <code>:DateTime</code> schemas on <code>#CONST</code> declarations report <code>E008 / ERR_INLINE_CONST_SCHEMA_PROHIBITED</code> and offer <code>Use existing nominal type ':Type'</code> and <code>Extract nominal type ':Type' in ':defs'</code> quick-fixes.</li>
+    <li><b>Directives:</b> <code>#strip</code> is valid strictly in <code>:use</code> options blocks and prohibited on type or constant declarations.</li>
+</ul>
+
+<p>Provides automated quick-fixes to complete bare trait facets, delete empty blocks, remove invalid facets, remove duplicate facets, or remove conflicting facets.</p>
 </body>
 </html>

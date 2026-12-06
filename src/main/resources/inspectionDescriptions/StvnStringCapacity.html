@@ -1,48 +1,55 @@
 <html>
 <body>
-<p>Validates that nominal string type declarations adhere to capacity governance policies by specifying explicit capacity bounds within configured allocation limits.</p>
+<p>Validates that root <code>:String</code> schema declarations specify explicit capacity facets within configured character limits (STVN Spec &sect; 5.1.5 and &sect; 6.1).</p>
 <!-- tooltip end -->
 <p>
-  STVN defines a default allocation capacity of 16 MiB (16,777,216 characters) for unadorned <code>:String</code> types.
-  This inspection identifies unadorned string tokens (such as <code>:String</code>, <code>:StringFixed</code>, and <code>:StringNonEmpty</code>)
-  and explicit capacity suffixes exceeding the configured threshold (default: 4,096 characters).
+  STVN defines a default allocation capacity of 16,777,216 Unicode Scalar Values for unadorned <code>:String</code> types.
+  This inspection governs <code>:String</code> schemas exclusively under <b>STVN | Governance | Capacity</b> (peer collection
+  inspections govern <code>:Map</code>, <code>:Seq</code>, and <code>:Set</code> independently). It flags root
+  <code>:String</code> constructors lacking explicit capacity facets (<code>PW002</code>) or specifying <code>#maxSize</code>
+  above the configured threshold (default: 4,096 characters, <code>PW003</code>). Derived nominal aliases
+  (<code>:ChildStr :ParentStr</code>) inherit locked Tier-1 capacity bounds from their root constructor and are not flagged.
+  Unadorned bootstrap string constants (<code>#CONST :String "..."</code>) omit unadorned <code>PW002</code> schema
+  warnings, while <code>PW004</code> optionally inspects string literals in <code>:body</code> payloads and nominal
+  <code>#CONST</code> definitions.
 </p>
 
 <p><b>QuickFix Resolution Protocol:</b></p>
 <ul>
   <li><b>Under WARNING / WEAK WARNING severity:</b>
     <ul>
-      <li><i>Primary QuickFix:</i> Rewrites the nominal type to the configured threshold (e.g. <code>:String</code> &rarr; <code>:String4096</code>).</li>
-      <li><i>Secondary QuickFix:</i> Rewrites the nominal type to the default capacity (e.g. <code>:String</code> &rarr; <code>:String16777216</code>).</li>
+      <li><i>Fix 1:</i> <code>{ #maxSize 4096 }</code> ("Set nominal capacity to 4096")</li>
+      <li><i>Fix 2:</i> <code>{ #minSize 0 #maxSize 4096 }</code> ("Set nominal capacity to 0..4096 (allow empty)")</li>
+      <li><i>Fix 3:</i> <code>{ #minSize 1 #maxSize 4096 }</code> ("Set nominal capacity to 1..4096 (non-empty)")</li>
+      <li><i>Fix 4:</i> <code>{ #maxSize 16777216 }</code> ("Set nominal capacity to 16777216 (default allocation cap)")</li>
+      <li><i>Fix 5:</i> <code>{ #minSize 0 #maxSize 16777216 }</code> ("Set nominal capacity to 0..16777216 (allow empty)")</li>
+      <li><i>Fix 6:</i> <code>{ #minSize 1 #maxSize 16777216 }</code> ("Set nominal capacity to 1..16777216 (non-empty)")</li>
     </ul>
   </li>
   <li><b>Under ERROR severity:</b>
     <ul>
-      <li>Presents <i>only</i> the Primary QuickFix (<code>:String4096</code>). Upgrading to 16,777,216 is suppressed because that value itself violates the error threshold.</li>
+      <li>Presents <i>only</i> threshold QuickFixes (Fixes 1, 2, and 3). Default allocation cap QuickFixes (Fixes 4, 5, and 6) are suppressed because 16,777,216 violates the error threshold.</li>
     </ul>
   </li>
 </ul>
 
-<p><b>Payload Scope (Optional):</b></p>
+<p><b>Payload and Constant Literal Scope (Optional):</b></p>
 <p>
-  When payload scanning is enabled in inspection settings, flags runtime string literals in <code>:body</code> blocks and constant definitions
-  whose text length exceeds the bound declared in the active schema. Provides quick-fixes to truncate the literal or widen the schema capacity.
+  When <b>Inspect string literals in body payloads and constants</b> is enabled, flags string literals in <code>:body</code>
+  blocks and <code>#CONST</code> definitions whose decoded Unicode Scalar Value (USV) length exceeds the configured soft threshold
+  while remaining within legal schema <code>#maxSize</code> bounds (<code>PW004</code>), yielding to fatal compiler diagnostic
+  <code>E012-ERR_CONSTRAINT_VIOLATION</code> whenever <code>#maxSize</code> is exceeded.
 </p>
 
 <p><b>Example (Violation):</b></p>
 <pre><code>:defs {
-  // Warning: Unadorned :String defaults to 16 MiB default capacity
   :Username :String
-
-  // Warning: Capacity 8192 exceeds configured threshold 4096
-  :PayloadBuffer :String8192
 }
 </code></pre>
 
 <p><b>Example (Compliant):</b></p>
 <pre><code>:defs {
-  :Username :String64
-  :PayloadBuffer :String4096
+  :Username { #minSize 1 #maxSize 64 } :String
 }
 </code></pre>
 </body>

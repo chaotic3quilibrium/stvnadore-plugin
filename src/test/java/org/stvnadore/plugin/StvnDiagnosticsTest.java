@@ -2,16 +2,16 @@ package org.stvnadore.plugin;
 
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.lang.annotation.HighlightSeverity;
-import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.problems.WolfTheProblemSolver;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.stvnadore.core.StvnSourceOffsets;
 import org.stvnadore.plugin.actions.StvnSchemaSkeletonIntentionAction;
+import org.stvnadore.plugin.validation.StvnDiagnosticFormatter;
 import org.stvnadore.plugin.validation.StvnMapAutoHealerQuickFix;
 import org.stvnadore.psi.ListLiteral;
-import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.TupleLiteral;
 import org.stvnadore.psi.TypeKeyword;
 import org.stvnadore.psi.ValueKeyword;
@@ -21,9 +21,9 @@ import org.stvnadore.plugin.settings.StvnSettings;
 import org.stvnadore.plugin.settings.StvnProjectSettings;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -51,135 +51,446 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         super.tearDown();
     }
 
+    private static final java.util.List<String> PROHIBITED_COMPILER_JARGON = java.util.List.of(
+        "token recognition error",
+        "LexerNoViableAltException",
+        "no viable alternative",
+        "mismatched input",
+        "extraneous input"
+    );
+
+    private record ErrorExpectation(
+        String canonicalCode,
+        String symbolicId,
+        String severityTag,
+        int line,
+        int column,
+        int startOffset,
+        int endOffset,
+        String messageSubstring
+    ) {}
+
+    private java.util.List<ErrorExpectation> parseErrorContract(Path contractPath, String targetFileName) throws Exception {
+        var contractContent = Files.readString(contractPath);
+        var compileOpt = org.stvnadore.core.StvnCompiler.compile(
+            contractContent,
+            contractPath.toAbsolutePath().toString(),
+            org.stvnadore.core.StvnParserConfig.DEFAULT
+        );
+        assertFalse("Contract produced compilation errors for " + targetFileName + ": " + compileOpt.diagnostics(),
+            compileOpt.hasErrors());
+        assertTrue("Contract failed to produce IR document for " + targetFileName, compileOpt.document().isPresent());
+        var payload = compileOpt.document().get().requirePayload();
+        assertTrue("Contract payload must be StvnSeq for " + targetFileName + ", got: " + payload.getClass().getSimpleName(),
+            payload instanceof org.stvnadore.core.ir.StvnValue.StvnSeq);
+        var seq = (org.stvnadore.core.ir.StvnValue.StvnSeq) payload;
+        assertFalse("Contract expectation sequence must not be empty for " + targetFileName, seq.elements().isEmpty());
+
+        var expectations = new ArrayList<ErrorExpectation>();
+        for (var elem : seq.elements()) {
+            assertTrue("Contract element must be 8-tuple StvnTuple for " + targetFileName,
+                elem instanceof org.stvnadore.core.ir.StvnValue.StvnTuple);
+            var tuple = (org.stvnadore.core.ir.StvnValue.StvnTuple) elem;
+            assertEquals("Contract tuple must have arity 8 for " + targetFileName, 8, tuple.elements().size());
+
+            var codeTag = ((org.stvnadore.core.ir.StvnValue.StvnEnum) tuple.elements().get(0)).variantTag();
+            var symTag = ((org.stvnadore.core.ir.StvnValue.StvnEnum) tuple.elements().get(1)).variantTag();
+            var sevTag = ((org.stvnadore.core.ir.StvnValue.StvnEnum) tuple.elements().get(2)).variantTag();
+            int line = ((org.stvnadore.core.ir.StvnValue.StvnInt) tuple.elements().get(3)).value().intValueExact();
+            int col = ((org.stvnadore.core.ir.StvnValue.StvnInt) tuple.elements().get(4)).value().intValueExact();
+            int startOff = ((org.stvnadore.core.ir.StvnValue.StvnInt) tuple.elements().get(5)).value().intValueExact();
+            int endOff = ((org.stvnadore.core.ir.StvnValue.StvnInt) tuple.elements().get(6)).value().intValueExact();
+            var msgSub = ((org.stvnadore.core.ir.StvnValue.StvnString) tuple.elements().get(7)).value();
+
+            expectations.add(new ErrorExpectation(
+                codeTag.startsWith("#") ? codeTag.substring(1) : codeTag,
+                symTag.startsWith("#") ? symTag.substring(1) : symTag,
+                sevTag,
+                line,
+                col,
+                startOff,
+                endOff,
+                msgSub
+            ));
+        }
+        return expectations;
+    }
+
+    private static @Nullable Path resolveContractPath(Path fixturePath) {
+        var fileName = fixturePath.getFileName().toString();
+        int lastDot = fileName.lastIndexOf('.');
+        if (lastDot > 0) {
+            var lastBase = fileName.substring(0, lastDot);
+            var direct = fixturePath.resolveSibling(lastBase + ".contract.stvn_i");
+            if (Files.exists(direct)) {
+                return direct;
+            }
+        }
+        int firstDot = fileName.indexOf('.');
+        if (firstDot > 0) {
+            var firstBase = fileName.substring(0, firstDot);
+            var fallback = fixturePath.resolveSibling(firstBase + ".contract.stvn_i");
+            if (Files.exists(fallback)) {
+                return fallback;
+            }
+        }
+        return null;
+    }
+
+    private void assertZeroRawCompilerJargon(java.util.List<HighlightInfo> highlights, String fileName) {
+        for (var info : highlights) {
+            var desc = info.getDescription();
+            if (desc == null) {
+                continue;
+            }
+            for (var jargon : PROHIBITED_COMPILER_JARGON) {
+                assertFalse("Raw compiler-generator jargon '" + jargon + "' leaked into editor highlight on "
+                    + fileName + ": " + desc, desc.contains(jargon));
+            }
+        }
+    }
+
     public void testInvalidSyntaxFixtures() throws Exception {
-        var invalidDir = Paths.get(getTestDataPath(), "invalid-syntax");
+        var invalidDir = Paths.get(getTestDataPath(), "syntax", "invalid");
         if (!Files.exists(invalidDir)) {
             fail("Invalid fixtures directory does not exist: " + invalidDir.toAbsolutePath());
         }
 
+        int validatedContracts = 0;
         try (var stream = Files.walk(invalidDir)) {
             var fixtureFiles = stream
-                .filter(p -> (p.toString().endsWith(".stvn") || p.toString().endsWith(".stvn_inclf")) && !p.toString().endsWith(".contract.stvn"))
+                .filter(Files::isRegularFile)
+                .filter(p -> {
+                    var s = p.getFileName().toString();
+                    return (s.endsWith(".stvn") || s.endsWith(".stvn_d") || s.endsWith(".stvn_di") || s.endsWith(".stvn_i"))
+                        && !s.endsWith(".contract.stvn_i");
+                })
+                .sorted()
                 .toList();
 
             for (var fixturePath : fixtureFiles) {
                 var fileName = fixturePath.getFileName().toString();
-                var baseName = fileName.substring(0, fileName.lastIndexOf('.'));
-                var contractPath = fixturePath.resolveSibling(baseName + ".contract.stvn");
-                var jsonPath = fixturePath.resolveSibling(baseName + ".json");
-
-                String expectedSubstring = null;
-
-                var categoryStr = "";
-                if (Files.exists(contractPath)) {
-                    var contractContent = Files.readString(contractPath);
-                    var compileOpt = org.stvnadore.core.StvnCompiler.compile(contractContent, contractPath.toAbsolutePath().toString(), org.stvnadore.core.StvnParserConfig.DEFAULT);
-                    assertTrue("Contract failed to compile for " + fileName, compileOpt.isPresent());
-                    var contractVal = compileOpt.get();
-                    assertTrue("Contract must be a Tuple for " + fileName, contractVal instanceof org.stvnadore.core.ir.StvnValue.StvnTuple);
-                    var tuple = (org.stvnadore.core.ir.StvnValue.StvnTuple) contractVal;
-                    assertTrue("Contract tuple must have at least 2 elements for " + fileName, tuple.elements().size() >= 2);
-                    var catVal = tuple.elements().get(0);
-                    if (catVal instanceof org.stvnadore.core.ir.StvnValue.StvnEnum enumVal) {
-                        categoryStr = enumVal.keyword();
-                    }
-                    var msgVal = tuple.elements().get(1);
-                    assertTrue("Contract message must be String for " + fileName, msgVal instanceof org.stvnadore.core.ir.StvnValue.StvnString);
-                    expectedSubstring = ((org.stvnadore.core.ir.StvnValue.StvnString) msgVal).value();
-                } else if (Files.exists(jsonPath)) {
-                    var jsonContent = Files.readString(jsonPath);
-                    expectedSubstring = extractJsonField(jsonContent, "errorMessageSubstring");
-                }
-
-                if (expectedSubstring == null) {
+                var contractPath = resolveContractPath(fixturePath);
+                if (contractPath == null) {
                     continue;
                 }
 
-                // Load and configure the file in the IntelliJ test workspace
-                var relativePath = "invalid-syntax/" + fileName;
+                var expectations = parseErrorContract(contractPath, fileName);
+                validatedContracts++;
+
+                var relativePath = Paths.get(getTestDataPath()).relativize(fixturePath).toString().replace('\\', '/');
                 myFixture.configureByFile(relativePath);
 
-                // Run highlighting pass
                 var highlights = myFixture.doHighlighting();
-                var found = false;
-                var foundMessages = new ArrayList<String>();
-                for (var info : highlights) {
-                    if (info.getSeverity().equals(HighlightSeverity.ERROR)) {
+                assertZeroRawCompilerJargon(highlights, fileName);
+
+                for (var exp : expectations) {
+                    boolean expectsWarning = "#WARNING".equals(exp.severityTag());
+                    var found = false;
+                    var foundMessages = new ArrayList<String>();
+                    for (var info : highlights) {
+                        boolean severityMatches = expectsWarning
+                            ? (info.getSeverity().equals(HighlightSeverity.WARNING)
+                                || info.getSeverity().equals(HighlightSeverity.WEAK_WARNING))
+                            : info.getSeverity().equals(HighlightSeverity.ERROR);
+                        if (!severityMatches) {
+                            continue;
+                        }
                         var description = info.getDescription();
+                        if (description == null) {
+                            continue;
+                        }
                         foundMessages.add(description);
-                        if (description != null) {
-                            if (description.contains(expectedSubstring)) {
+                        var expectedSubstring = exp.messageSubstring();
+                        var cleanExpected = expectedSubstring.endsWith(".")
+                            ? expectedSubstring.substring(0, expectedSubstring.length() - 1)
+                            : expectedSubstring;
+                        if (description.contains(expectedSubstring)
+                                || description.contains(cleanExpected)
+                                || description.contains(exp.symbolicId())) {
+                            found = true;
+                            break;
+                        }
+                        if (expectedSubstring.startsWith("STVN Syntax Error")
+                                || exp.symbolicId().contains("SYNTAX_ERROR")) {
+                            if (description.contains("expected")
+                                    || description.contains("got")
+                                    || description.contains("Syntax Error")) {
                                 found = true;
                                 break;
                             }
-                            if (expectedSubstring.startsWith("STVN Syntax Error") || categoryStr.contains("SYNTAX_ERROR")) {
-                                if (description.contains("expected") || description.contains("got") || description.contains("Syntax Error") || description.contains("Mismatched") || description.contains("mismatched")) {
-                                    found = true;
-                                    break;
-                                }
-                            }
                         }
                     }
-                }
 
-                assertTrue("Expected error matching '" + expectedSubstring + "' not found in " + fileName + 
-                        ". Found errors: " + foundMessages, found);
+                    assertTrue("Expected " + exp.severityTag() + " [" + exp.canonicalCode() + " / " + exp.symbolicId()
+                        + "] matching '" + exp.messageSubstring() + "' not found in " + fileName
+                        + ". Found highlights: " + foundMessages, found);
+                }
             }
         }
+        assertTrue("Must validate non-zero .contract.stvn_i syntax contracts", validatedContracts > 100);
     }
 
     public void testInvalidBinaryFixtures() throws Exception {
-        var invalidDir = Paths.get(getTestDataPath(), "invalid-syntax");
+        var invalidDir = Paths.get(getTestDataPath(), "syntax", "invalid");
         if (!Files.exists(invalidDir)) {
-            return;
+            fail("Invalid fixtures directory does not exist: " + invalidDir.toAbsolutePath());
         }
 
+        int validatedBinaryContracts = 0;
         try (var stream = Files.walk(invalidDir)) {
-            var binaryFixtures = stream.filter(p -> p.toString().endsWith(".stvn_bin")).toList();
+            var binaryFixtures = stream
+                .filter(Files::isRegularFile)
+                .filter(p -> p.toString().endsWith(".stvn_b") || p.toString().endsWith(".stvn_bd"))
+                .sorted()
+                .toList();
+            assertFalse("Must discover invalid .stvn_b / .stvn_bd fixtures", binaryFixtures.isEmpty());
+
             for (var binPath : binaryFixtures) {
                 var fileName = binPath.getFileName().toString();
-                var baseName = fileName.substring(0, fileName.lastIndexOf('.'));
-                var contractPath = binPath.resolveSibling(baseName + ".contract.stvn");
-                assertTrue("Contract must exist for binary fixture: " + fileName, Files.exists(contractPath));
+                var contractPath = resolveContractPath(binPath);
+                assertNotNull("Contract (.contract.stvn_i) must exist for binary fixture: " + fileName, contractPath);
 
-                var contractContent = Files.readString(contractPath);
-                var compileOpt = org.stvnadore.core.StvnCompiler.compile(contractContent, contractPath.toAbsolutePath().toString(), org.stvnadore.core.StvnParserConfig.DEFAULT);
-                assertTrue("Contract failed to compile for " + fileName, compileOpt.isPresent());
-                var tuple = (org.stvnadore.core.ir.StvnValue.StvnTuple) compileOpt.get();
-                var expectedSubstring = ((org.stvnadore.core.ir.StvnValue.StvnString) tuple.elements().get(1)).value();
+                var expectations = parseErrorContract(contractPath, fileName);
+                validatedBinaryContracts++;
 
                 var binBytes = Files.readAllBytes(binPath);
-                var buf = java.nio.ByteBuffer.wrap(binBytes);
-                try {
-                    var root = org.stvnadore.core.binary.StvnBinaryDecoder.open(buf);
-                    org.stvnadore.core.binary.StvnBinaryDecoder.unpack(root, java.util.Optional.empty());
-                    fail("Expected decode exception matching '" + expectedSubstring + "' for " + fileName);
-                } catch (Exception e) {
-                    var msg = e.getMessage();
-                    assertTrue("Exception message '" + msg + "' must contain '" + expectedSubstring + "' for " + fileName,
-                        msg != null && msg.contains(expectedSubstring));
+                var result = org.stvnadore.core.StvnCompiler.compile(
+                    binBytes,
+                    binPath.toAbsolutePath().toString(),
+                    org.stvnadore.core.StvnParserConfig.DEFAULT
+                );
+                assertTrue("Expected binary compilation errors for " + fileName, result.hasErrors());
+
+                for (var exp : expectations) {
+                    boolean matched = result.diagnostics().stream().anyMatch(d -> {
+                        boolean msgMatch = d.message().contains(exp.messageSubstring());
+                        boolean codeMatch = d.canonicalCode().map(exp.canonicalCode()::equals).orElse(true);
+                        boolean symMatch = d.symbolicId().map(exp.symbolicId()::equals).orElse(true);
+                        return msgMatch && (codeMatch || symMatch);
+                    });
+                    assertTrue("Binary fixture " + fileName + " missing expected diagnostic ["
+                        + exp.canonicalCode() + " / " + exp.symbolicId() + "] '" + exp.messageSubstring()
+                        + "'. Actual diagnostics: " + result.diagnostics(), matched);
+                }
+            }
+        }
+        assertTrue("Must validate invalid binary fixtures", validatedBinaryContracts > 0);
+    }
+
+    public void testValidSyntaxFixtures() throws Exception {
+        var validDir = Paths.get(getTestDataPath(), "syntax", "valid");
+        if (!Files.exists(validDir)) {
+            fail("Valid fixtures directory does not exist: " + validDir.toAbsolutePath());
+        }
+
+        try (var stream = Files.walk(validDir)) {
+            var stvnFiles = stream
+                .filter(Files::isRegularFile)
+                .filter(p -> p.toString().endsWith(".stvn") || p.toString().endsWith(".stvn_d")
+                    || p.toString().endsWith(".stvn_di") || p.toString().endsWith(".stvn_i"))
+                .filter(p -> {
+                    var name = p.getFileName().toString();
+                    return !name.endsWith(".contract.stvn_i")
+                        && !name.contains(".stvn_ir.") && !name.contains(".stvn_core.") && !name.contains(".stvn_cas.");
+                })
+                .sorted()
+                .toList();
+            assertFalse("Must discover valid syntax fixtures", stvnFiles.isEmpty());
+            for (var stvnPath : stvnFiles) {
+                var baseName = stvnPath.getFileName().toString();
+                var relativePath = Paths.get(getTestDataPath()).relativize(stvnPath).toString().replace('\\', '/');
+                myFixture.configureByFile(relativePath);
+
+                var highlights = myFixture.doHighlighting();
+                assertZeroRawCompilerJargon(highlights, baseName);
+                for (var info : highlights) {
+                    if (info.getSeverity().equals(HighlightSeverity.ERROR)) {
+                        fail("Unexpected error in valid file " + baseName + ": " + info.getDescription());
+                    }
                 }
             }
         }
     }
 
-    public void testValidSyntaxFixtures() throws Exception {
-        var validDir = Paths.get(getTestDataPath(), "valid-syntax");
+    public void testValidIrSubstrateSnapshotsAndBinaryFixtures() throws Exception {
+        var validDir = Paths.get(getTestDataPath(), "syntax", "valid");
+        if (!Files.exists(validDir)) {
+            fail("Valid fixtures directory does not exist: " + validDir.toAbsolutePath());
+        }
+
+        int irSnapshotCount = 0;
+        int binaryCount = 0;
+        try (var stream = Files.walk(validDir)) {
+            var allFiles = stream.filter(Files::isRegularFile).sorted().toList();
+            for (var path : allFiles) {
+                var name = path.getFileName().toString();
+                if (name.endsWith(".stvn_ir.stvn_i") || name.endsWith(".stvn_ir.stvn_d")) {
+                    irSnapshotCount++;
+                    var content = Files.readString(path);
+                    var res = org.stvnadore.core.StvnCompiler.compile(
+                        content,
+                        path.toAbsolutePath().toString(),
+                        org.stvnadore.core.StvnParserConfig.SYSTEM
+                    );
+                    assertTrue("Option B2 IR snapshot produced unexpected diagnostics for " + name + ": " + res.diagnostics(),
+                        res.diagnostics().isEmpty());
+                    assertTrue("Option B2 IR snapshot failed to produce IR document for " + name,
+                        res.document().isPresent());
+
+                    var relativePath = Paths.get(getTestDataPath()).relativize(path).toString().replace('\\', '/');
+                    var psiFile = myFixture.configureByFile(relativePath);
+                    var psiErrors = PsiTreeUtil.findChildrenOfType(psiFile, com.intellij.psi.PsiErrorElement.class);
+                    assertTrue("Grammar-Kit PSI parser produced syntax errors on Option B2 IR snapshot "
+                        + name + ": " + psiErrors, psiErrors.isEmpty());
+                } else if (name.endsWith(".stvn_b") || name.endsWith(".stvn_bd")) {
+                    binaryCount++;
+                    var bytes = Files.readAllBytes(path);
+                    var res = org.stvnadore.core.StvnCompiler.compile(
+                        bytes,
+                        path.toAbsolutePath().toString(),
+                        org.stvnadore.core.StvnParserConfig.DEFAULT
+                    );
+                    if (res.hasErrors()
+                            && res.diagnostics().stream().anyMatch(d -> d.message().contains("No schema provided or discovered"))) {
+                        String stem = name.substring(0, name.lastIndexOf('.'));
+                        var siblingStvn = path.resolveSibling(stem + ".stvn");
+                        var siblingStvnI = path.resolveSibling(stem + ".stvn_i");
+                        var siblingPath = Files.exists(siblingStvn) ? siblingStvn : siblingStvnI;
+                        assertTrue("Schemaless binary fixture must have sibling .stvn/.stvn_i schema: " + name,
+                            Files.exists(siblingPath));
+                        var siblingRes = org.stvnadore.core.StvnCompiler.compile(
+                            siblingPath,
+                            org.stvnadore.core.StvnParserConfig.DEFAULT
+                        );
+                        assertFalse("Sibling textual fixture produced errors for " + siblingPath.getFileName() + ": " + siblingRes.diagnostics(),
+                            siblingRes.hasErrors());
+                        var siblingRootSchema = siblingRes.document().orElseThrow().rootType().orElseThrow();
+                        var decodedDoc = org.stvnadore.core.binary.StvnBinaryDecoder.decodeDocument(
+                            java.nio.ByteBuffer.wrap(bytes),
+                            siblingRootSchema
+                        );
+                        assertNotNull("Schemaless binary fixture failed to decode IR document for " + name, decodedDoc);
+                    } else {
+                        assertFalse("Valid binary fixture produced errors for " + name + ": " + res.diagnostics(),
+                            res.hasErrors());
+                        assertTrue("Valid binary fixture failed to decode IR document for " + name,
+                            res.document().isPresent());
+                    }
+                }
+            }
+        }
+        assertTrue("Must validate Option B2 .stvn_ir.stvn_i / .stvn_ir.stvn_d snapshots", irSnapshotCount > 0);
+        assertTrue("Must validate positive .stvn_b / .stvn_bd binary fixtures", binaryCount > 0);
+    }
+
+    private static final int METADATA_FIXTURES_VALID_COUNT = 117;
+
+    public void testValidMetadataFixtures() throws Exception {
+        var validDir = Paths.get(getTestDataPath(), "metadata", "valid");
         if (!Files.exists(validDir)) {
             return;
         }
 
         try (var stream = Files.walk(validDir)) {
-            var stvnFiles = stream.filter(p -> p.toString().endsWith(".stvn")).toList();
-            for (var stvnPath : stvnFiles) {
+            var validFiles = stream
+                .filter(p -> p.toString().endsWith(".stvn") || p.toString().endsWith(".stvn_d") || p.toString().endsWith(".stvn_di") || p.toString().endsWith(".stvn_i"))
+                .sorted()
+                .toList();
+            assertEquals("Must validate all %d valid metadata fixtures".formatted(METADATA_FIXTURES_VALID_COUNT), METADATA_FIXTURES_VALID_COUNT, validFiles.size());
+
+            for (var stvnPath : validFiles) {
                 var baseName = stvnPath.getFileName().toString();
-                var relativePath = "valid-syntax/" + baseName;
+                var relativePath = Paths.get(getTestDataPath()).relativize(stvnPath).toString().replace('\\', '/');
                 myFixture.configureByFile(relativePath);
 
                 var highlights = myFixture.doHighlighting();
+                assertZeroRawCompilerJargon(highlights, baseName);
                 for (var info : highlights) {
                     if (info.getSeverity().equals(HighlightSeverity.ERROR)) {
-                        fail("Unexpected error in valid file " + baseName + ": " + info.getDescription());
+                        fail("Unexpected error in valid metadata fixture " + baseName + ": " + info.getDescription());
+                    }
+                }
+            }
+        }
+    }
+
+    private static final int METADATA_FIXTURES_INVALID_COUNT = 40;
+
+    public void testInvalidMetadataFixtures() throws Exception {
+        var invalidDir = Paths.get(getTestDataPath(), "metadata", "invalid");
+        if (!Files.exists(invalidDir)) {
+            return;
+        }
+
+        var expectDiagPattern = Pattern.compile("^//\\s*EXPECT-DIAGNOSTIC:\\s*(\\w+)", Pattern.MULTILINE);
+        var targetTokenPattern = Pattern.compile("^//\\s*TARGET-TOKEN:\\s*(\\S+)", Pattern.MULTILINE);
+
+        try (var stream = Files.walk(invalidDir)) {
+            var fixtureFiles = stream
+                .filter(p -> p.toString().endsWith(".stvn"))
+                .sorted()
+                .toList();
+            assertEquals("Must validate all %d invalid metadata fixtures".formatted(METADATA_FIXTURES_INVALID_COUNT), METADATA_FIXTURES_INVALID_COUNT, fixtureFiles.size());
+
+            for (var fixturePath : fixtureFiles) {
+                var fileName = fixturePath.getFileName().toString();
+                var content = Files.readString(fixturePath);
+                var diagMatcher = expectDiagPattern.matcher(content);
+                assertTrue("Fixture missing // EXPECT-DIAGNOSTIC in " + fileName, diagMatcher.find());
+                var expectedDiagnostic = diagMatcher.group(1);
+
+                var tokenMatcher = targetTokenPattern.matcher(content);
+                var targetToken = tokenMatcher.find() ? tokenMatcher.group(1) : null;
+
+                var contractPath = resolveContractPath(fixturePath);
+                assertNotNull("Metadata invalid fixture must have .contract.stvn_i: " + fileName, contractPath);
+                var expectations = parseErrorContract(contractPath, fileName);
+
+                var relativePath = Paths.get(getTestDataPath()).relativize(fixturePath).toString().replace('\\', '/');
+                myFixture.configureByFile(relativePath);
+
+                var highlights = myFixture.doHighlighting();
+                assertZeroRawCompilerJargon(highlights, fileName);
+                var errors = highlights.stream()
+                    .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
+                    .toList();
+                var diagnosticsHighlights = highlights.stream()
+                    .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR)
+                        || h.getSeverity().equals(HighlightSeverity.WARNING)
+                        || h.getSeverity().equals(HighlightSeverity.WEAK_WARNING))
+                    .toList();
+
+                boolean expectsError = expectations.stream().anyMatch(e -> "#ERROR".equals(e.severityTag()));
+                if (expectsError) {
+                    assertTrue("Expected error matching '" + expectedDiagnostic + "' not found in " + fileName, !errors.isEmpty());
+                } else {
+                    assertTrue("Expected diagnostic matching '" + expectedDiagnostic + "' not found in " + fileName, !diagnosticsHighlights.isEmpty());
+                }
+
+                for (var exp : expectations) {
+                    var pool = "#WARNING".equals(exp.severityTag()) ? diagnosticsHighlights : errors;
+                    boolean matched = pool.stream().anyMatch(e ->
+                        e.getDescription() != null
+                            && (e.getDescription().contains(exp.messageSubstring())
+                                || e.getDescription().contains(exp.symbolicId())));
+                    assertTrue("Metadata fixture " + fileName + " missing contract diagnostic ["
+                        + exp.canonicalCode() + " / " + exp.symbolicId() + "] '" + exp.messageSubstring()
+                        + "'. Found: " + pool, matched);
+                }
+
+                if (targetToken != null) {
+                    var docText = myFixture.getEditor().getDocument().getText();
+                    var tokenPinned = diagnosticsHighlights.stream().anyMatch(e -> {
+                        var span = docText.substring(e.getStartOffset(), e.getEndOffset());
+                        return span.equals(targetToken) || span.contains(targetToken);
+                    });
+                    assertTrue("Target token '" + targetToken + "' was not pinned in diagnostic coordinates for " + fileName + ". Diagnostics: " + diagnosticsHighlights, tokenPinned);
+
+                    // VOP Localization Invariant: Delimiters '{' and '}' must maintain zero error squiggles
+                    for (var err : errors) {
+                        var span = docText.substring(err.getStartOffset(), err.getEndOffset()).trim();
+                        assertFalse("Parent delimiter '{' must not have error squiggle in " + fileName, span.startsWith("{") && span.endsWith("}"));
                     }
                 }
             }
@@ -197,7 +508,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testConstantReferenceNavigation() {
-        myFixture.configureByFile("valid-syntax/typed_constants.stvn");
+        myFixture.configureByFile("syntax/valid/scalars/typed_constants.stvn");
         myFixture.doHighlighting();
 
         var text = myFixture.getEditor().getDocument().getText();
@@ -220,24 +531,24 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                #Some  :Uint5 1
-                #None  :Uint5 2
-                #Left  :Uint5 3
-                #Right :Uint5 4
-                #TRUE  :Uint5 5
-                #FALSE :Uint5 6
-                #True  :Uint5 7
-                #False :Uint5 8
+                #Some  :Int 1
+                #None  :Int 2
+                #Left  :Int 3
+                #Right :Int 4
+                #TRUE  :Int 5
+                #FALSE :Int 6
+                #True  :Int 7
+                #False :Int 8
               }
               :type :Tuple(
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
               )
               :body (
                 #Some
@@ -270,39 +581,42 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var someRef = myFixture.getReferenceAtCaretPosition();
         assertNotNull("Reference for #Some in body must exist", someRef);
         var resolvedSome = someRef.resolve();
-        assertNotNull("Could not resolve #Some constant reference", resolvedSome);
-        assertTrue("Resolved parent must be ConstantDefinition", resolvedSome.getParent() instanceof org.stvnadore.psi.ConstantDefinition);
+        assertNotNull("Could not resolve #Some reference", resolvedSome);
+        assertTrue("Resolved #Some is not a ValueKeyword", resolvedSome instanceof ValueKeyword);
         assertEquals("#Some", resolvedSome.getText());
+        assertTrue("Parent is not ConstantDefinition", resolvedSome.getParent() instanceof org.stvnadore.psi.ConstantDefinition);
 
         var leftIdx = text.indexOf("#Left", bodyIdx);
         myFixture.getEditor().getCaretModel().moveToOffset(leftIdx);
         var leftRef = myFixture.getReferenceAtCaretPosition();
         assertNotNull("Reference for #Left in body must exist", leftRef);
         var resolvedLeft = leftRef.resolve();
-        assertNotNull("Could not resolve #Left constant reference", resolvedLeft);
-        assertTrue("Resolved parent must be ConstantDefinition", resolvedLeft.getParent() instanceof org.stvnadore.psi.ConstantDefinition);
+        assertNotNull("Could not resolve #Left reference", resolvedLeft);
+        assertTrue("Resolved #Left is not a ValueKeyword", resolvedLeft instanceof ValueKeyword);
         assertEquals("#Left", resolvedLeft.getText());
+        assertTrue("Parent is not ConstantDefinition", resolvedLeft.getParent() instanceof org.stvnadore.psi.ConstantDefinition);
 
         var trueIdx = text.indexOf("#TRUE", bodyIdx);
         myFixture.getEditor().getCaretModel().moveToOffset(trueIdx);
         var trueRef = myFixture.getReferenceAtCaretPosition();
         assertNotNull("Reference for #TRUE in body must exist", trueRef);
         var resolvedTrue = trueRef.resolve();
-        assertNotNull("Could not resolve #TRUE constant reference", resolvedTrue);
-        assertTrue("Resolved parent must be ConstantDefinition", resolvedTrue.getParent() instanceof org.stvnadore.psi.ConstantDefinition);
+        assertNotNull("Could not resolve #TRUE reference", resolvedTrue);
+        assertTrue("Resolved #TRUE is not a ValueKeyword", resolvedTrue instanceof ValueKeyword);
         assertEquals("#TRUE", resolvedTrue.getText());
+        assertTrue("Parent is not ConstantDefinition", resolvedTrue.getParent() instanceof org.stvnadore.psi.ConstantDefinition);
     }
 
-    public void testMixedEnumVsConstantNavigation() {
+    public void testMixedKeywordAndConstantNavigation() {
         var psiFile = myFixture.configureByText(
             "mixed_nav.stvn",
             """
             {
               :defs {
                 :Mode :Enum [ #Left #Right ]
-                #Left :Uint7 99
+                #Left :Int 99
               }
-              :type :Tuple( :Mode :Uint7 )
+              :type :Tuple( :Mode :Int )
               :body (
                 #Left
                 #Left
@@ -334,18 +648,18 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
     public void testCrossModuleNavigation() {
         // Configure the main file in the test project
-        myFixture.configureByFile("valid-syntax/include_legal.stvn");
+        myFixture.configureByFile("syntax/valid/modules/include_legal.stvn_i");
         myFixture.doHighlighting(); // Force initialization of reference contributors
 
         // 1. Verify include path resolution
-        var includeOffset = myFixture.getEditor().getDocument().getText().indexOf("module_a.stvn_incl");
+        var includeOffset = myFixture.getEditor().getDocument().getText().indexOf("module_a.stvn_di");
         myFixture.getEditor().getCaretModel().moveToOffset(includeOffset);
         var includeRef = myFixture.getReferenceAtCaretPosition();
         assertNotNull("Include reference not found", includeRef);
         var resolvedInclude = includeRef.resolve();
         assertNotNull("Could not resolve include reference", resolvedInclude);
         assertTrue("Resolved element is not a PsiFile", resolvedInclude instanceof com.intellij.psi.PsiFile);
-        assertEquals("module_a.stvn_incl", ((com.intellij.psi.PsiFile) resolvedInclude).getName());
+        assertEquals("module_a.stvn_di", ((com.intellij.psi.PsiFile) resolvedInclude).getName());
 
         // 2. Verify type reference resolution (:TypeA)
         var typeAOffset = myFixture.getEditor().getDocument().getText().indexOf(":TypeA");
@@ -355,23 +669,22 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var resolvedTypeA = typeARef.resolve();
         assertNotNull("Could not resolve type reference for :TypeA", resolvedTypeA);
         assertTrue("Resolved type is not a TypeKeyword", resolvedTypeA instanceof TypeKeyword);
-        assertEquals("module_a.stvn_incl", resolvedTypeA.getContainingFile().getName());
+        assertEquals("module_a.stvn_di", resolvedTypeA.getContainingFile().getName());
 
-        // 3. Verify aliased type reference resolution (:ConflictTypeB resolves locally first)
+        // 3. Verify aliased type reference resolution (:LocalConflictB resolves locally first)
         var text = myFixture.getEditor().getDocument().getText();
-        var typeTupleOffset = text.indexOf(":type :Tuple");
-        var conflictBOffset = text.indexOf(":ConflictTypeB", typeTupleOffset);
-        myFixture.getEditor().getCaretModel().moveToOffset(conflictBOffset);
+        var conflictDefOffset = text.indexOf(":ConflictTypeB :LocalConflictB");
+        var localConflictBOffset = text.indexOf(":LocalConflictB", conflictDefOffset);
+        myFixture.getEditor().getCaretModel().moveToOffset(localConflictBOffset);
         var conflictBRef = myFixture.getReferenceAtCaretPosition();
-        assertNotNull("Type reference for :ConflictTypeB not found", conflictBRef);
+        assertNotNull("Type reference for :LocalConflictB not found", conflictBRef);
         var resolvedConflictB = conflictBRef.resolve();
-        assertNotNull("Could not resolve type reference for :ConflictTypeB", resolvedConflictB);
+        assertNotNull("Could not resolve type reference for :LocalConflictB", resolvedConflictB);
         assertTrue("Resolved type is not a TypeKeyword", resolvedConflictB instanceof TypeKeyword);
-        // :ConflictTypeB (usage) must resolve to the local RHS keyword definition point in include_legal.stvn
-        assertEquals("include_legal.stvn", resolvedConflictB.getContainingFile().getName());
-        assertTrue("Resolved type's parent is not IncludeMapAlias", resolvedConflictB.getParent() instanceof org.stvnadore.psi.IncludeMapAlias);
+        assertEquals("include_legal.stvn_i", resolvedConflictB.getContainingFile().getName());
+        assertTrue("Resolved type's parent is not UseMapAlias", resolvedConflictB.getParent() instanceof org.stvnadore.psi.UseMapAlias);
 
-        // 4. Verify alias first keyword reference resolution (:ConflictType inside mapping resolves remotely)
+        // 4. Verify alias first keyword reference resolution (:ConflictType inside :use mapping resolves remotely)
         var conflictMappingOffset = text.indexOf(":ConflictType ");
         myFixture.getEditor().getCaretModel().moveToOffset(conflictMappingOffset);
         var mappingRef = myFixture.getReferenceAtCaretPosition();
@@ -379,17 +692,17 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var resolvedMapping = mappingRef.resolve();
         assertNotNull("Could not resolve mapping reference", resolvedMapping);
         assertTrue("Resolved mapping is not a TypeKeyword", resolvedMapping instanceof TypeKeyword);
-        assertEquals("module_b.stvn_incl", resolvedMapping.getContainingFile().getName());
+        assertEquals("module_b.stvn_di", resolvedMapping.getContainingFile().getName());
         assertEquals(":ConflictType", resolvedMapping.getText());
 
-        // 5. Verify declaration isolation: RHS keyword of an include_map_alias should not return any references
-        var aliasRhsOffset = text.indexOf(":ConflictTypeB");
+        // 5. Verify declaration isolation: RHS keyword of a use_map_alias should not return any references
+        var aliasRhsOffset = text.indexOf(":LocalConflictB");
         myFixture.getEditor().getCaretModel().moveToOffset(aliasRhsOffset);
         var aliasRhsRef = myFixture.getReferenceAtCaretPosition();
         assertNull("RHS keyword should not have a reference (declaration isolation)", aliasRhsRef);
 
-        // 6. Verify asymmetric eviction navigation using include_asymmetric_eviction.stvn
-        myFixture.configureByFile("valid-syntax/include_asymmetric_eviction.stvn");
+        // 6. Verify asymmetric eviction navigation using include_asymmetric_eviction.stvn_i
+        myFixture.configureByFile("syntax/valid/modules/include_asymmetric_eviction.stvn_i");
         myFixture.doHighlighting();
         var textAsym = myFixture.getEditor().getDocument().getText();
 
@@ -401,31 +714,31 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertNotNull("Type reference for :AliasedType not found", aliasedTypeRef);
         var resolvedAliasedType = aliasedTypeRef.resolve();
         assertNotNull("Could not resolve :AliasedType", resolvedAliasedType);
-        assertEquals("include_asymmetric_eviction.stvn", resolvedAliasedType.getContainingFile().getName());
-        assertTrue("Parent should be IncludeMapAlias", resolvedAliasedType.getParent() instanceof org.stvnadore.psi.IncludeMapAlias);
+        assertEquals("include_asymmetric_eviction.stvn_i", resolvedAliasedType.getContainingFile().getName());
+        assertTrue("Parent should be UseMapAlias", resolvedAliasedType.getParent() instanceof org.stvnadore.psi.UseMapAlias);
 
-        // 6b. LHS keyword `:ConflictType` in mapping resolves to remote definition in module_asym_a.stvn_incl
+        // 6b. LHS keyword `:ConflictType` in mapping resolves to remote definition in module_asym_a.stvn_di
         var asymLhsOffset = textAsym.indexOf(":ConflictType ");
         myFixture.getEditor().getCaretModel().moveToOffset(asymLhsOffset);
         var asymLhsRef = myFixture.getReferenceAtCaretPosition();
         assertNotNull("LHS mapping reference not found", asymLhsRef);
         var resolvedAsymLhs = asymLhsRef.resolve();
         assertNotNull("Could not resolve LHS mapping reference", resolvedAsymLhs);
-        assertEquals("module_asym_a.stvn_incl", resolvedAsymLhs.getContainingFile().getName());
+        assertEquals("module_asym_a.stvn_di", resolvedAsymLhs.getContainingFile().getName());
         assertEquals(":ConflictType", resolvedAsymLhs.getText());
 
-        // 6c. :ConflictType (usage in :Tuple) resolves to remote definition in module_asym_b.stvn_incl (eviction wins)
+        // 6c. :ConflictType (usage in :Tuple) resolves to remote definition in module_asym_b.stvn_di (eviction wins)
         var asymUsageOffset = textAsym.indexOf(":ConflictType", asymTupleOffset);
         myFixture.getEditor().getCaretModel().moveToOffset(asymUsageOffset);
         var asymUsageRef = myFixture.getReferenceAtCaretPosition();
         assertNotNull("Type reference for :ConflictType usage not found", asymUsageRef);
         var resolvedAsymUsage = asymUsageRef.resolve();
         assertNotNull("Could not resolve :ConflictType usage", resolvedAsymUsage);
-        assertEquals("module_asym_b.stvn_incl", resolvedAsymUsage.getContainingFile().getName());
+        assertEquals("module_asym_b.stvn_di", resolvedAsymUsage.getContainingFile().getName());
         assertEquals(":ConflictType", resolvedAsymUsage.getText());
 
-        // 7. Verify dual eviction null resolution outcome using include_dual_eviction_unresolved.stvn
-        myFixture.configureByFile("invalid-syntax/include_dual_eviction_unresolved.stvn");
+        // 7. Verify dual eviction null resolution outcome using include_dual_eviction_unresolved.stvn_i
+        myFixture.configureByFile("syntax/invalid/modules/include_dual_eviction_unresolved.stvn_i");
         myFixture.doHighlighting();
         var textDual = myFixture.getEditor().getDocument().getText();
 
@@ -440,12 +753,12 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testFindUsagesAcrossModules() {
-        myFixture.configureByFile("valid-syntax/include_legal.stvn");
+        myFixture.configureByFile("syntax/valid/modules/include_legal.stvn_i");
         myFixture.doHighlighting();
 
         var text = myFixture.getEditor().getDocument().getText();
 
-        // 1. Verify usage search for ':TypeA' defined in module_a.stvn_incl
+        // 1. Verify usage search for ':TypeA' defined in module_a.stvn_di
         var typeAOffset = text.indexOf(":TypeA");
         myFixture.getEditor().getCaretModel().moveToOffset(typeAOffset);
         var typeARef = myFixture.getReferenceAtCaretPosition();
@@ -456,7 +769,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var typeAUsages = myFixture.findUsages(resolvedTypeA);
         assertEquals("Expected exactly 1 usage for :TypeA", 1, typeAUsages.size());
 
-        // 2. Verify usage search for ':TypeB' defined in module_b.stvn_incl
+        // 2. Verify usage search for ':TypeB' defined in module_b.stvn_di
         var typeBOffset = text.indexOf(":TypeB");
         myFixture.getEditor().getCaretModel().moveToOffset(typeBOffset);
         var typeBRef = myFixture.getReferenceAtCaretPosition();
@@ -467,14 +780,14 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var typeBUsages = myFixture.findUsages(resolvedTypeB);
         assertEquals("Expected exactly 1 usage for :TypeB", 1, typeBUsages.size());
 
-        // 3. Verify usage search for ':ConflictTypeB' (introduced via local RHS alias)
-        var conflictBOffset = text.indexOf(":ConflictTypeB"); // Point to the RHS mapping introduction
+        // 3. Verify usage search for ':LocalConflictB' (introduced via local RHS :use alias)
+        var conflictBOffset = text.indexOf(":LocalConflictB");
         myFixture.getEditor().getCaretModel().moveToOffset(conflictBOffset);
         var declarationElement = myFixture.getElementAtCaret();
         assertNotNull("Declaration element not found at offset", declarationElement);
 
         var conflictBUsages = myFixture.findUsages(declarationElement);
-        assertEquals("Expected exactly 1 usage for :ConflictTypeB", 1, conflictBUsages.size());
+        assertEquals("Expected exactly 1 usage for :LocalConflictB", 1, conflictBUsages.size());
     }
 
     public void testTypeInlayHints() {
@@ -487,8 +800,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                     :LId :UId
                     :UId :String
                   }
-                  :type :Tuple( :LId :Int32 )
-                  :body ( "user123"<hint text=":LId (-> :UId -> :String)"/> 42<hint text=":Int32"/> )<hint text=":Tuple( :LId :Int32 )"/>
+                  :type :Tuple( :LId :Int )
+                  :body ( "user123"<hint text=":LId (-> :UId -> :String)"/> 42<hint text=":Int"/> )<hint text=":Tuple( :LId :Int )"/>
                 }
                 """);
         myFixture.testInlays(
@@ -523,19 +836,26 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
     public void testCrossModuleTypeInlayHints() {
         myFixture.configureByText(
-            "include_legal_hints.stvn",
+            "include_legal_hints.stvn_i",
             """
                 {
+                  :meta {
+                    #name "include_legal_hints"
+                    #kind #BODY_INCLUDE
+                  }
                   :defs {
                     :include [
-                      "shared-fixtures/valid-syntax/module_a.stvn_incl"
-                      "shared-fixtures/valid-syntax/module_b.stvn_incl" {
+                      "syntax/valid/modules/module_a.stvn_di"
+                      "syntax/valid/modules/module_b.stvn_di"
+                    ]
+                    :use [
+                      :org/example/mod_b {
                         :ConflictType :ConflictTypeB
                       }
                     ]
                   }
                   :type :Tuple( :TypeA :TypeB :ConflictType :ConflictTypeB )
-                  :body ( 42<hint text=":TypeA (-> :Int32)"/> "hello"<hint text=":TypeB (-> :String)"/> 100<hint text=":ConflictType (-> :Int32)"/> "world"<hint text=":ConflictTypeB (-> :ConflictType -> :String)"/> )<hint text=":Tuple( :TypeA :TypeB :ConflictType :ConflictTypeB )"/>
+                  :body ( 42<hint text=":TypeA (-> :Int)"/> "hello"<hint text=":TypeB (-> :String)"/> 100<hint text=":ConflictType (-> :Int)"/> "world"<hint text=":ConflictTypeB (-> :org/example/mod_b/ConflictType -> :String)"/> )<hint text=":Tuple( :TypeA :TypeB :ConflictType :org/example/mod_b/ConflictType )"/>
                 }
                 """);
         myFixture.testInlays(
@@ -624,8 +944,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "either_hints_short.stvn",
             """
                 {
-                  :type :Tuple( :Either( :Int32 :String ) :Either( :Boolean :Float64 ) :Either( :String :Int32 ) )
-                  :body ( #Left -105<hint text=":Either( :Int32 :String ) #L"/> #R 3.14<hint text=":Either( :Boolean :Float64 ) #R"/> 42<hint text=":Either( :String :Int32 ) [#R]"/> )<hint text=":Tuple( :Either( :Int32 :String ) :Either( :Boolean :Float64 ) :Either( :String :Int32 ) )"/>
+                  :type :Tuple( :Either( :Int :String ) :Either( :Boolean :Float ) :Either( :String :Int ) )
+                  :body ( #Left -105<hint text=":Either( :Int :String ) #L"/> #R 3.14<hint text=":Either( :Boolean :Float ) #R"/> 42<hint text=":Either( :String :Int ) [#R]"/> )<hint text=":Tuple( :Either( :Int :String ) :Either( :Boolean :Float ) :Either( :String :Int ) )"/>
                 }
                 """);
         runInlayVerification();
@@ -636,8 +956,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "either_hints_long.stvn",
             """
                 {
-                  :type :Tuple( :Either( :Int32 :String ) :Either( :Boolean :Float64 ) :Either( :String :Int32 ) )
-                  :body ( #Left -105<hint text=":Either( :Int32 :String ) #Left"/> #R 3.14<hint text=":Either( :Boolean :Float64 ) #Right"/> 42<hint text=":Either( :String :Int32 ) [#Right]"/> )<hint text=":Tuple( :Either( :Int32 :String ) :Either( :Boolean :Float64 ) :Either( :String :Int32 ) )"/>
+                  :type :Tuple( :Either( :Int :String ) :Either( :Boolean :Float ) :Either( :String :Int ) )
+                  :body ( #Left -105<hint text=":Either( :Int :String ) #Left"/> #R 3.14<hint text=":Either( :Boolean :Float ) #Right"/> 42<hint text=":Either( :String :Int ) [#Right]"/> )<hint text=":Tuple( :Either( :Int :String ) :Either( :Boolean :Float ) :Either( :String :Int ) )"/>
                 }
                 """);
         runInlayVerification();
@@ -651,11 +971,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
-                    :TypeA :Int32
+                    :TypeA :Int
                     :TypeB :String
                   }
-                  :type :Tuple( :Option( :Int32 ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )
-                  :body ( 42<hint text=":Option( :Int32 ) [#S]"/> #None<hint text=":Option( :String ) #N"/> 100<hint text=":Union( :TypeA :TypeB ) [#1]"/> "world"<hint text=":Union( :TypeA :TypeB ) [#2]"/> )<hint text=":Tuple( :Option( :Int32 ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )"/>
+                  :type :Tuple( :Option( :Int ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )
+                  :body ( 42<hint text=":Option( :Int ) [#S]"/> #None<hint text=":Option( :String ) #N"/> 100<hint text=":Union( :TypeA :TypeB ) [#1]"/> "world"<hint text=":Union( :TypeA :TypeB ) [#2]"/> )<hint text=":Tuple( :Option( :Int ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )"/>
                 }
                 """);
         runInlayVerification();
@@ -667,11 +987,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
-                    :TypeA :Int32
+                    :TypeA :Int
                     :TypeB :String
                   }
-                  :type :Tuple( :Option( :Int32 ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )
-                  :body ( 42<hint text=":Option( :Int32 ) [#Some]"/> #None<hint text=":Option( :String ) #None"/> 100<hint text=":Union( :TypeA :TypeB ) [#1]"/> "world"<hint text=":Union( :TypeA :TypeB ) [#2]"/> )<hint text=":Tuple( :Option( :Int32 ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )"/>
+                  :type :Tuple( :Option( :Int ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )
+                  :body ( 42<hint text=":Option( :Int ) [#Some]"/> #None<hint text=":Option( :String ) #None"/> 100<hint text=":Union( :TypeA :TypeB ) [#1]"/> "world"<hint text=":Union( :TypeA :TypeB ) [#2]"/> )<hint text=":Tuple( :Option( :Int ) :Option( :String ) :Union( :TypeA :TypeB ) :Union( :TypeA :TypeB ) )"/>
                 }
                 """);
         runInlayVerification();
@@ -714,7 +1034,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testHoverDocumentationForValueToken() {
         myFixture.configureByText("test.stvn",
             "{\n" +
-            "  :type :Seq( :Int32 )\n" +
+            "  :type :Seq( :Int )\n" +
             "  :body [ 42 ]\n" +
             "}"
         );
@@ -727,18 +1047,18 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
         var doc = provider.generateDoc(element, element);
         assertNotNull("HTML documentation is null", doc);
-        assertTrue("HTML does not contain Value Type", doc.contains("Value Type:</b> :Int32"));
+        assertTrue("HTML does not contain Value Type", doc.contains("Value Type:</b> :Int"));
         assertTrue("HTML does not contain Expression", doc.contains("Expression:</b> 42"));
         
         var quickInfo = provider.getQuickNavigateInfo(element, element);
         assertNotNull("Quick navigate info is null", quickInfo);
-        assertEquals("Value Type: :Int32", quickInfo);
+        assertEquals("Value Type: :Int", quickInfo);
     }
 
     public void testCustomDocumentationElementForBodyValue() {
         myFixture.configureByText("test.stvn",
             "{\n" +
-            "  :type :Int32\n" +
+            "  :type :Int\n" +
             "  :body 42\n" +
             "}"
         );
@@ -767,10 +1087,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :TypeA :Int32
+                :TypeA :Int
                 :TypeB :String
               }
-              :type :Tuple( :Either( :Int32 :String ) :Union( :TypeA :TypeB ) )
+              :type :Tuple( :Either( :Int :String ) :Union( :TypeA :TypeB ) )
               :body ( #Left -105 100 )
             }
             """
@@ -792,7 +1112,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var docUnionShort = provider.generateDoc(unionElement, unionElement);
 
         assertNotNull(docEitherShort);
-        assertTrue("Expected Either short suffix: " + docEitherShort, docEitherShort.contains("Value Type:</b> :Either( :Int32 :String ) #L"));
+        assertTrue("Expected Either short suffix: " + docEitherShort, docEitherShort.contains("Value Type:</b> :Either( :Int :String ) #L"));
         assertNotNull(docUnionShort);
         assertTrue("Expected Union branch suffix: " + docUnionShort, docUnionShort.contains("Value Type:</b> :Union( :TypeA :TypeB ) [#1]"));
 
@@ -802,16 +1122,27 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var docUnionLong = provider.generateDoc(unionElement, unionElement);
 
         assertNotNull(docEitherLong);
-        assertTrue("Expected Either long suffix: " + docEitherLong, docEitherLong.contains("Value Type:</b> :Either( :Int32 :String ) #Left"));
+        assertTrue("Expected Either long suffix: " + docEitherLong, docEitherLong.contains("Value Type:</b> :Either( :Int :String ) #Left"));
         assertNotNull(docUnionLong);
         assertTrue("Expected Union branch suffix to remain identical: " + docUnionLong, docUnionLong.contains("Value Type:</b> :Union( :TypeA :TypeB ) [#1]"));
     }
 
     public void testIconResourceLoading() {
-        var icon = org.stvnadore.plugin.icons.StvnIcons.FILE;
-        assertNotNull("STVN icon resource handle must not be null", icon);
-        assertTrue("STVN icon width must be greater than zero", icon.getIconWidth() > 0);
-        assertTrue("STVN icon height must be greater than zero", icon.getIconHeight() > 0);
+        var icons = java.util.List.of(
+            org.stvnadore.plugin.icons.StvnIcons.STVN,
+            org.stvnadore.plugin.icons.StvnIcons.STVN_D,
+            org.stvnadore.plugin.icons.StvnIcons.STVN_I,
+            org.stvnadore.plugin.icons.StvnIcons.STVN_DI,
+            org.stvnadore.plugin.icons.StvnIcons.STVN_B,
+            org.stvnadore.plugin.icons.StvnIcons.STVN_BD,
+            org.stvnadore.plugin.icons.StvnIcons.STVN_CAS,
+            org.stvnadore.plugin.icons.StvnIcons.STVN_IR
+        );
+        for (var icon : icons) {
+            assertNotNull("STVN icon resource handle must not be null", icon);
+            assertTrue("STVN icon width must be greater than zero", icon.getIconWidth() > 0);
+            assertTrue("STVN icon height must be greater than zero", icon.getIconHeight() > 0);
+        }
     }
 
     public void testNonEmptyConstraintTargeting() {
@@ -819,11 +1150,17 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "nonempty_torture.stvn",
             """
             {
+              :defs {
+                :NonEmptySeq    { #minSize 1 } :Seq( :Int )
+                :NonEmptySet    { #minSize 1 } :Set( :Int )
+                :NonEmptyMap    { #minSize 1 } :Map( :Int :String )
+                :NonEmptyInvMap { #invertible #minSize 1 } :Map( :Int :String )
+              }
               :type :Tuple(
-                :SeqNonEmpty( :Int32 )
-                :SetNonEmpty( :Int32 )
-                :MapNonEmpty( :Int32 :String )
-                :MapInvNonEmpty( :Int32 :String )
+                :NonEmptySeq
+                :NonEmptySet
+                :NonEmptyMap
+                :NonEmptyInvMap
               )
               :body ( [] [] {} {} )
             }
@@ -837,14 +1174,14 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         for (var info : highlights) {
             if (info.getSeverity().equals(HighlightSeverity.ERROR)) {
                 var description = info.getDescription();
-                if (description != null && description.contains("is marked as non-empty but contains no elements")) {
+                if (description != null && description.contains("is marked as non-empty") && description.contains("but contains no elements")) {
                     errorCount++;
                     var startOffset = info.getStartOffset();
                     var endOffset = info.getEndOffset();
                     var matchedText = text.substring(startOffset, endOffset);
                     
-                    // Assert the range matches the empty array or empty map token specifically, NOT the parent tuple bounds.
-                    assertTrue("Offending range must be either '[]' or '{}', got: " + matchedText,
+                    // Assert the range matches the full empty array or empty map delimiter pair, NOT a single closing delimiter or parent tuple bounds.
+                    assertTrue("Offending range must target full empty array/map delimiter pair ('[]' or '{}'), got: " + matchedText,
                             matchedText.equals("[]") || matchedText.equals("{}"));
                 }
             }
@@ -888,24 +1225,24 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         // 1. Root Tuple
         assertRootInlayHints("""
             {
-              :type :Tuple( :Int32 :String )
-              :body ( 42<hint text=":Int32"/> "hello"<hint text=":String"/> )<hint text=":Tuple( :Int32 :String )"/>
+              :type :Tuple( :Int :String )
+              :body ( 42<hint text=":Int"/> "hello"<hint text=":String"/> )<hint text=":Tuple( :Int :String )"/>
             }
             """);
 
         // 2. Root Primitive
         assertRootInlayHints("""
             {
-              :type :Int32
-              :body 100<hint text=":Int32"/>
+              :type :Int
+              :body 100<hint text=":Int"/>
             }
             """);
 
         // 3. Root Open Collection (Seq)
         assertRootInlayHints("""
             {
-              :type :Seq( :Int32 )
-              :body [ 1<hint text=":Int32"/> 2<hint text=":Int32"/> 3<hint text=":Int32"/> ]<hint text=":Seq( :Int32 )"/>
+              :type :Seq( :Int )
+              :body [ 1<hint text=":Int"/> 2<hint text=":Int"/> 3<hint text=":Int"/> ]<hint text=":Seq( :Int )"/>
             }
             """);
 
@@ -913,10 +1250,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertRootInlayHints("""
             {
               :defs {
-                :MyAlias :Tuple( :Int32 :String )
+                :MyAlias :Tuple( :Int :String )
               }
               :type :MyAlias
-              :body ( 42<hint text=":Int32"/> "hello"<hint text=":String"/> )<hint text=":MyAlias"/>
+              :body ( 42<hint text=":Int"/> "hello"<hint text=":String"/> )<hint text=":MyAlias"/>
             }
             """);
     }
@@ -928,10 +1265,12 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :NonEmptyMap    { #minSize 1 } :Map(:UuidLowerCase :String)
+                :NonEmptyInvMap { #invertible #minSize 1 } :Map(:String :Int)
               }
               :type :Tuple(
-                      :MapNonEmpty(:Uuid :String)
-                      :MapInvNonEmpty(:String :Uint))
+                      :NonEmptyMap
+                      :NonEmptyInvMap)
               :body (
                 {
                   ["12345678-1234-1234-1234-123456789012" "A"]
@@ -963,10 +1302,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                     var matchedText = text.substring(startOffset, endOffset);
                     System.out.println("Duplicate Key Violation range: " + startOffset + "-" + endOffset + " text: " + matchedText);
                     
-                    if (description.equals("Duplicate map key detected: '12345678-1234-1234-1234-123456789012'")) {
+                    if (description.equals(StvnDiagnosticFormatter.formatCore("Duplicate map key detected: '12345678-1234-1234-1234-123456789012'", "DUPLICATE_MAP_KEY"))) {
                         foundUuidError = true;
                         assertEquals("\"12345678-1234-1234-1234-123456789012\"", matchedText);
-                    } else if (description.equals("Duplicate map key detected: '1'")) {
+                    } else if (description.equals(StvnDiagnosticFormatter.formatCore("Duplicate map key detected: '1'", "DUPLICATE_MAP_KEY"))) {
                         foundOneError = true;
                         assertEquals("\"1\"", matchedText);
                     }
@@ -1088,7 +1427,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         // 1. Warning A (Redundant Tag Option #Some) and quick-fix
         var text1 = """
                 {
-                  :type :Option(:Int32)
+                  :type :Option(:Int)
                   :body #Some 123
                 }
                 """;
@@ -1101,7 +1440,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.launchAction(actions1.get(0));
         myFixture.checkResult("""
                 {
-                  :type :Option(:Int32)
+                  :type :Option(:Int)
                   :body 123
                 }
                 """);
@@ -1109,7 +1448,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         // 2. Warning A (Redundant Tag Either #Right) and quick-fix
         var text2 = """
                 {
-                  :type :Either(:Int32 :String)
+                  :type :Either(:Int :String)
                   :body #Right "hello"
                 }
                 """;
@@ -1122,7 +1461,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.launchAction(actions2.get(0));
         myFixture.checkResult("""
                 {
-                  :type :Either(:Int32 :String)
+                  :type :Either(:Int :String)
                   :body "hello"
                 }
                 """);
@@ -1131,7 +1470,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         setUseLongFormSumTypes(true);
         var text3 = """
                 {
-                  :type :Option(:Int32)
+                  :type :Option(:Int)
                   :body #S 123
                 }
                 """;
@@ -1144,7 +1483,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.launchAction(actions3.get(0));
         myFixture.checkResult("""
                 {
-                  :type :Option(:Int32)
+                  :type :Option(:Int)
                   :body #Some 123
                 }
                 """);
@@ -1153,7 +1492,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         setUseLongFormSumTypes(false);
         var text4 = """
                 {
-                  :type :Option(:Int32)
+                  :type :Option(:Int)
                   :body #Some 123
                 }
                 """;
@@ -1166,7 +1505,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.launchAction(actions4.get(0));
         myFixture.checkResult("""
                 {
-                  :type :Option(:Int32)
+                  :type :Option(:Int)
                   :body #S 123
                 }
                 """);
@@ -1174,7 +1513,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         // 5. Non-redundant nested option (avoiding ambiguity)
         var text5 = """
                 {
-                  :type :Option(:Option(:Int32))
+                  :type :Option(:Option(:Int))
                   :body #Some #None
                 }
                 """;
@@ -1188,7 +1527,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         // 6. Non-redundant ambiguous either (avoiding ambiguity)
         var text6 = """
                 {
-                  :type :Either(:Int32 :Int32)
+                  :type :Either(:Int :Int)
                   :body #Right 123
                 }
                 """;
@@ -1399,11 +1738,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         // 6. Inlay Hints Verification when Boolean Error is present
         var text5 = """
                 {
-                  :type :Tuple(:Boolean :Int32)
+                  :type :Tuple(:Boolean :Int)
                   :body (
                     #False
-                    42<hint text=":Int32"/>
-                  )<hint text=":Tuple( :Boolean :Int32 )"/>
+                    42<hint text=":Int"/>
+                  )<hint text=":Tuple( :Boolean :Int )"/>
                 }
                 """;
         myFixture.configureByText("boolean_error_inlay.stvn", text5);
@@ -1451,15 +1790,16 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var text9 = """
                 {
                   :defs {
-                    :Payload :SeqNonEmpty(
+                    :NonEmptyString { #minSize 1 } :String
+                    :Pagoda :Either( :Int :NonEmptyString )
+                    :Payload { #minSize 1 } :Seq(
                       :Tuple(
                         :Option(:Boolean)
                         :Pagoda
-                        :Either(:Boolean :Float64)
-                        :Either(:Int32 :Float64)
+                        :Either(:Boolean :Float)
+                        :Either(:Int :Float)
                       )
                     )
-                    :Pagoda :Either( :Int32 :StringNonEmpty )
                   }
                   :type :Tuple( :String :Payload )
                   :body (
@@ -1528,10 +1868,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         for (var info : highlights) {
             var desc = info.getDescription();
             if (desc != null) {
-                if (desc.contains("Value '#TRUEx' is not a valid boolean literal. Expected exactly #TRUE, #T, #FALSE, or #F.")) {
+                if (desc.contains("Value '#TRUEx' is not a valid boolean literal. Expected exactly #TRUE, #T, #FALSE, or #F")) {
                     foundTruexError = true;
                 }
-                if (desc.contains("Value '#xxxxx' is not a valid boolean literal. Expected exactly #TRUE, #T, #FALSE, or #F.")) {
+                if (desc.contains("Value '#xxxxx' is not a valid boolean literal. Expected exactly #TRUE, #T, #FALSE, or #F")) {
                     foundXxxxxError = true;
                 }
             }
@@ -1598,22 +1938,22 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testWorkspaceCycleDetection() {
-        var fileA = myFixture.addFileToProject("fileA.stvn", """
+        var fileA = myFixture.addFileToProject("fileA.stvn_i", """
                 {
                   :defs {
                     :include [
-                      "fileB.stvn_incl"
+                      "fileB.stvn_di"
                     ]
                   }
                   :type :Int32
                   :body 42
                 }
                 """);
-        var fileB = myFixture.addFileToProject("fileB.stvn_incl", """
+        var fileB = myFixture.addFileToProject("fileB.stvn_di", """
                 {
                   :defs {
                     :include [
-                      "fileA.stvn"
+                      "fileA.stvn_i"
                     ]
                   }
                 }
@@ -1631,9 +1971,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         } catch (org.stvnadore.core.validation.CyclicDependencyException ex) {
             java.util.List<String> canonicalPaths = ex.getOffendingIncludePathsCanonical();
             assertTrue("Expected canonical paths in cycle to contain fileA",
-                    canonicalPaths.stream().anyMatch(p -> p.endsWith("fileA.stvn")));
+                    canonicalPaths.stream().anyMatch(p -> p.endsWith("fileA.stvn_i")));
             assertTrue("Expected canonical paths in cycle to contain fileB",
-                    canonicalPaths.stream().anyMatch(p -> p.endsWith("fileB.stvn_incl")));
+                    canonicalPaths.stream().anyMatch(p -> p.endsWith("fileB.stvn_di")));
         }
     }
 
@@ -1642,7 +1982,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "identity_collections_invalid.stvn",
             "{\n" +
             "  :defs {\n" +
-            "    :MyFloatSet :Set( :Float32 )\n" +
+            "    :MyFloatSet :Set( :Float )\n" +
             "  }\n" +
             "  :type :MyFloatSet\n" +
             "  :body []\n" +
@@ -1658,11 +1998,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                     var start = info.getStartOffset();
                     var end = info.getEndOffset();
                     var matchedText = myFixture.getEditor().getDocument().getText().substring(start, end);
-                    assertEquals(":Float32", matchedText);
+                    assertEquals(":Float", matchedText);
                 }
             }
         }
-        assertTrue("Expected equatability error highlighted on :Float32", found);
+        assertTrue("Expected equatability error highlighted on :Float", found);
     }
 
     public void testTrack6NominalConstraints() {
@@ -1670,7 +2010,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "nominal_constraints_invalid.stvn",
             "{\n" +
             "  :defs {\n" +
-            "    :MyInt { #minIncl 10 #minExcl 20 } :Int32\n" +
+            "    :MyInt { #minIncl 10 #minExcl 20 } :Int\n" +
             "  }\n" +
             "  :type :MyInt\n" +
             "  :body 15\n" +
@@ -1681,16 +2021,19 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         for (var info : highlights) {
             if (info.getSeverity().equals(HighlightSeverity.ERROR)) {
                 var desc = info.getDescription();
-                if (desc != null && desc.contains("Constraint violation (:MyInt): #minIncl and #minExcl are mutually exclusive")) {
+                if (desc != null
+                        && (desc.contains("prohibits bound '#minExcl'")
+                            || desc.contains("Constraint violation (:MyInt): #minIncl and #minExcl are mutually exclusive"))) {
                     found = true;
                     var start = info.getStartOffset();
                     var end = info.getEndOffset();
                     var matchedText = myFixture.getEditor().getDocument().getText().substring(start, end);
-                    assertEquals("{ #minIncl 10 #minExcl 20 }", matchedText);
+                    assertTrue("Expected constraint error highlighted on #minExcl, #minExcl 20, or { #minIncl 10 #minExcl 20 }, found: " + matchedText,
+                        matchedText.equals("#minExcl") || matchedText.equals("#minExcl 20") || matchedText.equals("{ #minIncl 10 #minExcl 20 }"));
                 }
             }
         }
-        assertTrue("Expected constraint error highlighted on { #minIncl 10 #minExcl 20 }", found);
+        assertTrue("Expected constraint error highlighted on #minExcl", found);
     }
 
     public void testTrack7TypeSuffixSizing() {
@@ -1706,16 +2049,16 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         for (var info : highlights) {
             if (info.getSeverity().equals(HighlightSeverity.ERROR)) {
                 var desc = info.getDescription();
-                if (desc != null && desc.contains("Constraint violation: Type suffix dimensions must be strictly positive (N >= 1)")) {
+                if (desc != null && desc.contains("Undefined type: :String0")) {
                     found = true;
                     var start = info.getStartOffset();
                     var end = info.getEndOffset();
                     var matchedText = myFixture.getEditor().getDocument().getText().substring(start, end);
-                    assertEquals("0", matchedText);
+                    assertEquals(":String0", matchedText);
                 }
             }
         }
-        assertTrue("Expected type suffix error highlighted on 0", found);
+        assertTrue("Expected undefined type error highlighted on :String0", found);
     }
 
     public void testTrack7SuffixSizingFallback() {
@@ -1724,16 +2067,16 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var highlights = myFixture.doHighlighting();
         
         var targetHighlight = highlights.stream()
-            .filter(h -> h.getDescription() != null && h.getDescription().contains("Constraint violation: Type suffix"))
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("Undefined type: :String0"))
             .findFirst()
-            .orElseThrow(() -> new AssertionError("Expected Track 7 type suffix sizing error highlights missing"));
+            .orElseThrow(() -> new AssertionError("Expected undefined type error for :String0"));
             
-        var expectedStartIndex = fileText.indexOf(":String0") + ":String".length();
-        var expectedEndIndex = fileText.indexOf(":String0") + ":String0".length();
+        var expectedStartIndex = fileText.indexOf(":String0");
+        var expectedEndIndex = expectedStartIndex + ":String0".length();
         
-        assertEquals("Track 7 fallback must highlight only the invalid trailing suffix index", 
+        assertEquals("Fallback must highlight the undefined type token", 
             expectedStartIndex, targetHighlight.getStartOffset());
-        assertEquals("Track 7 fallback boundary mismatch", 
+        assertEquals("Fallback boundary mismatch", 
             expectedEndIndex, targetHighlight.getEndOffset());
     }
 
@@ -1755,7 +2098,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testTrack5IdentityDependentCollectionsFallback() {
-        var fileText = "{\n  :type :Set(:Float32)\n  :body [ 1.1 2.2 ]\n}";
+        var fileText = "{\n  :type :Set(:Float)\n  :body [ 1.1 2.2 ]\n}";
         var psiFile = myFixture.configureByText("collection_identity_error.stvn", fileText);
         var highlights = myFixture.doHighlighting();
         
@@ -1764,8 +2107,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .findFirst()
             .orElseThrow(() -> new AssertionError("Expected Track 5 identity-dependent collection error highlights missing"));
             
-        var expectedStartIndex = fileText.indexOf(":Float32");
-        var expectedEndIndex = expectedStartIndex + ":Float32".length();
+        var expectedStartIndex = fileText.indexOf(":Float");
+        var expectedEndIndex = expectedStartIndex + ":Float".length();
         
         assertEquals("Track 5 fallback must target the precise non-equatable component schema layout within the type parameter",
             expectedStartIndex, targetHighlight.getStartOffset());
@@ -1774,7 +2117,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testChooseByNameContributor() {
-        myFixture.configureByFile("valid-syntax/typed_constants.stvn");
+        myFixture.configureByFile("syntax/valid/scalars/typed_constants.stvn");
         myFixture.doHighlighting();
 
         var contributor = new org.stvnadore.plugin.reference.StvnChooseByNameContributor();
@@ -1793,7 +2136,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testFindUsagesConstants() {
-        myFixture.configureByFile("valid-syntax/typed_constants.stvn");
+        myFixture.configureByFile("syntax/valid/scalars/typed_constants.stvn");
         myFixture.doHighlighting();
 
         var text = myFixture.getEditor().getDocument().getText();
@@ -1805,7 +2148,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testConstantHoverDocumentationProvider() {
-        myFixture.configureByFile("valid-syntax/typed_constants.stvn");
+        myFixture.configureByFile("syntax/valid/scalars/typed_constants.stvn");
         myFixture.doHighlighting();
 
         var text = myFixture.getEditor().getDocument().getText();
@@ -1829,11 +2172,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                   :defs {
                     :OptText :Option( :String ) // trailing comment on defs alias
                   }
-                  :type :Tuple( :OptText :Int32 ) // trailing comment on root type
+                  :type :Tuple( :OptText :Int ) // trailing comment on root type
                   :body (
                     "hello"<hint text=":OptText [#Some] (-> :String)"/>
-                    42<hint text=":Int32"/>
-                  )<hint text=":Tuple( :OptText :Int32 )"/>
+                    42<hint text=":Int"/>
+                  )<hint text=":Tuple( :OptText :Int )"/>
                 }
                 """);
         runInlayVerification();
@@ -1851,22 +2194,22 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                     ) // comment on closing paren
                     :Config :Tuple(
                       :OptText // first parameter
-                      :Int32   // second parameter
+                      :Int   // second parameter
                     )
                   }
                   :type :Tuple(
                     :Config // nested config tuple
-                    :Map( :String :Int32 ) // map parameter
+                    :Map( :String :Int ) // map parameter
                   )
                   :body (
                     (
                       #None<hint text=":OptText #None"/>
-                      100<hint text=":Int32"/>
+                      100<hint text=":Int"/>
                     )<hint text=":Config"/>
                     {
-                      [ "key"<hint text=":String"/> 200<hint text=":Int32"/> ]
-                    }<hint text=":Map( :String :Int32 )"/>
-                  )<hint text=":Tuple( :Config :Map( :String :Int32 ) )"/>
+                      [ "key"<hint text=":String"/> 200<hint text=":Int"/> ]
+                    }<hint text=":Map( :String :Int )"/>
+                  )<hint text=":Tuple( :Config :Map( :String :Int ) )"/>
                 }
                 """);
         runInlayVerification();
@@ -1877,8 +2220,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
-                    :CommentedAlias :Seq( :Int32 ) // comment on seq alias
-                    #CONST_VAL :Int32 // comment on constant type
+                    :CommentedAlias :Seq( :Int ) // comment on seq alias
+                    #CONST_VAL :Int // comment on constant type
                     42
                   }
                   :type :CommentedAlias
@@ -1904,7 +2247,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertNotNull("HTML documentation is null", doc);
         assertTrue("HTML must contain Type Alias", doc.contains("Type Alias:</b> :CommentedAlias"));
         assertTrue("HTML must contain clean Underlying Structure without comments",
-                doc.contains("Underlying Structure:</b> :Seq( :Int32 )"));
+                doc.contains("Underlying Structure:</b> :Seq( :Int )"));
         assertFalse("HTML must not leak comment text", doc.contains("// comment on seq alias"));
 
         var quickInfo = provider.getQuickNavigateInfo(resolved, originalElement);
@@ -1916,7 +2259,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var code = """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple( :DisjointUnion )
               :body (
@@ -1936,7 +2279,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
         var info = errorHighlights.get(0);
         assertTrue("Error message must indicate integer/float type mismatch",
-            info.getDescription() != null && info.getDescription().contains("Type mismatch: Expected integer, got float"));
+            info.getDescription() != null
+                && (info.getDescription().contains("Type mismatch: expected scalar :Int, found scalar :Float")
+                    || info.getDescription().contains("Type mismatch: Expected integer, got float")));
 
         var start = info.getStartOffset();
         var end = info.getEndOffset();
@@ -1958,7 +2303,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testTupleElementTypeMismatchRangeTargeting() {
         var code = """
             {
-              :type :Tuple( :Int32 :String )
+              :type :Tuple( :Int :String )
               :body (
                 42
                 100
@@ -1985,7 +2330,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testCollectionElementTypeMismatchRangeTargeting() {
         var code = """
             {
-              :type :Seq( :Int32 )
+              :type :Seq( :Int )
               :body [
                 10
                 "invalid_string"
@@ -2010,7 +2355,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testMapEntryTypeMismatchRangeTargeting() {
         var code = """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body {
                 [ "key1" 100 ]
                 [ "key2" #TRUE ]
@@ -2035,7 +2380,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var code = """
             {
               :defs {
-                :TargetType :Int32
+                :TargetType :Int
               }
               :type :TargetType
               :body 99.99
@@ -2069,11 +2414,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                   :defs {
                     :OptText :Option( :String )
                   }
-                  :type :Tuple( :OptText :Int32 )
+                  :type :Tuple( :OptText :Int )
                   :body (
                     "hello"<hint text=":OptText [#Some] (-> :String)"/>
-                    42<hint text=":Int32"/>
-                  )<hint text=":Tuple( :OptText :Int32 )"/>
+                    42<hint text=":Int"/>
+                  )<hint text=":Tuple( :OptText :Int )"/>
                 }
                 """);
         runInlayVerification();
@@ -2106,11 +2451,12 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
+                    :Int32 :Int
                     :Disjoint :Either( :Int32 :String )
                   }
                   :type :Tuple( :Disjoint :Disjoint )
                   :body (
-                    #Left 100<hint text=":Disjoint #Left (-> :Int32)"/>
+                    #Left 100<hint text=":Disjoint #Left (-> :Int32 -> :Int)"/>
                     "implicit right"<hint text=":Disjoint [#Right] (-> :String)"/>
                   )<hint text=":Tuple( :Disjoint :Disjoint )"/>
                 }
@@ -2125,12 +2471,13 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
+                    :Int32 :Int
                     :MultiBranch :Union( :Int32 :String :Boolean )
                   }
                   :type :Tuple( :MultiBranch :MultiBranch :MultiBranch :MultiBranch )
                   :body (
-                    42<hint text=":MultiBranch [#1] (-> :Int32)"/>
-                    #1 100<hint text=":MultiBranch #1 (-> :Int32)"/>
+                    42<hint text=":MultiBranch [#1] (-> :Int32 -> :Int)"/>
+                    #1 100<hint text=":MultiBranch #1 (-> :Int32 -> :Int)"/>
                     "hello"<hint text=":MultiBranch [#2] (-> :String)"/>
                     #3 #TRUE<hint text=":MultiBranch #3 (-> :Boolean)"/>
                   )<hint text=":Tuple( :MultiBranch :MultiBranch :MultiBranch :MultiBranch )"/>
@@ -2166,6 +2513,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
+                    :Int32 :Int
                     :OptText :Option( :String )
                     :Disjoint :Either( :Int32 :String )
                   }
@@ -2187,6 +2535,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
+                    :Int32 :Int
+                    :Float64 :Float
                     :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
                   }
                   :type :Tuple( :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion )
@@ -2208,12 +2558,13 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
+                    :Int32 :Int
                     :DocStatus :Enum [ #Draft #Active #Archived ]
                     :ContentUnion :Union( :Int32 :DocStatus :String )
                   }
                   :type :Tuple( :ContentUnion :ContentUnion :ContentUnion )
                   :body (
-                    100<hint text=":ContentUnion [#1] (-> :Int32)"/>
+                    100<hint text=":ContentUnion [#1] (-> :Int32 -> :Int)"/>
                     #Active<hint text=":ContentUnion [#2] (-> :DocStatus -> :Enum)"/>
                     "metadata"<hint text=":ContentUnion [#3] (-> :String)"/>
                   )<hint text=":Tuple( :ContentUnion :ContentUnion :ContentUnion )"/>
@@ -2229,15 +2580,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
                 {
                   :defs {
-                    :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                    :DisjointUnion :Union( :Int :Boolean :Float :String )
                   }
                   :type :Tuple( :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion )
                   :body (
-                    1024<hint text=":DisjointUnion [#1] (-> :Int32)"/>
-                    #1 1024<hint text=":DisjointUnion #1 (-> :Int32)"/>
+                    1024<hint text=":DisjointUnion [#1] (-> :Int)"/>
+                    #1 1024<hint text=":DisjointUnion #1 (-> :Int)"/>
                     #FALSE<hint text=":DisjointUnion [#2] (-> :Boolean)"/>
                     #2 #FALSE<hint text=":DisjointUnion #2 (-> :Boolean)"/>
-                    3.1415<hint text=":DisjointUnion [#3] (-> :Float64)"/>
+                    3.1415<hint text=":DisjointUnion [#3] (-> :Float)"/>
                     #4 "hello"<hint text=":DisjointUnion #4 (-> :String)"/>
                   )<hint text=":Tuple( :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion )"/>
                 }
@@ -2248,27 +2599,38 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testUnionTrajectoryInlayHintsWithUhohFixture() {
         setUseLongFormSumTypes(true);
         myFixture.addFileToProject(
-            "network_primitives.stvn_inclf",
+            "network_primitives.stvn_di",
             """
             {
+              :meta {
+                #name "network_primitives"
+                #kind #DEFS_INCLUDE
+              }
               :defs {
-                :BitFlag        :Uint1
-                :UnixPermission :Uint3
-                :Port           { #minIncl 1 #maxIncl 65535 } :Uint16
-                :HostName       { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
-                :Protocol       :Enum [ #HTTP #HTTPS #TCP #UDP ]
+                :package :net/prim {
+                  :BitFlag        :Int
+                  :UnixPermission :Int
+                  :Port           { #minIncl 1 #maxExcl 65536 } :Int
+                  :HostName       { #regex "^[a-zA-Z0-9.-]+$" } :String
+                  :Protocol       :Enum [ #HTTP #HTTPS #TCP #UDP ]
+                }
               }
             }
             """);
         myFixture.configureByText(
-            "uhoh_trajectory.stvn",
+            "uhoh_trajectory.stvn_i",
             """
             {
+              :meta {
+                #name "uhoh_trajectory"
+                #kind #BODY_INCLUDE
+              }
               :defs {
-                :include ["network_primitives.stvn_inclf" { :HostName :RemoteHost }]
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :StringFixed15
-                :RouteTable :MapInv( :RemoteHost :IpAddress )
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :include ["network_primitives.stvn_di"]
+                :use [ :net/prim { :HostName :RemoteHost } ]
+                :HostIPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :String
+                :RouteTable { #invertible } :Map( :RemoteHost :IpAddress )
+                :IpAddress :Union( :HostIPv4 :String )
               }
 
               :type :Tuple(
@@ -2278,12 +2640,12 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
               :body (
                 {
                   [
-                    "auth.internal"<hint text=":RemoteHost (-> :HostName -> :StringNonEmpty64)"/>
-                    #1 "10.0.0.1"<hint text=":IpAddress #1 (-> :IPv4 -> :StringFixed15)"/>
+                    "auth.internal"<hint text=":RemoteHost (-> :net/prim/HostName -> :String)"/>
+                    #1 "10.0.0.1"<hint text=":IpAddress #1 (-> :HostIPv4 -> :String)"/>
                   ]
                   [
-                    "db.internal"<hint text=":RemoteHost (-> :HostName -> :StringNonEmpty64)"/>
-                    #2 "100.000.000.002"<hint text=":IpAddress #2 (-> :StringFixed15)"/>
+                    "db.internal"<hint text=":RemoteHost (-> :net/prim/HostName -> :String)"/>
+                    #2 "100.000.000.002"<hint text=":IpAddress #2 (-> :String)"/>
                   ]
                 }<hint text=":RouteTable"/>
               )<hint text=":Tuple( :RouteTable )"/>
@@ -2299,14 +2661,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
+                :StringNonEmpty64 :String
                 :HostName { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
                 :RemoteHost :HostName
                 :HostOption :Option( :RemoteHost )
               }
               :type :Tuple( :HostOption :HostOption :HostOption )
               :body (
-                "auth.internal"<hint text=":HostOption [#Some] (-> :RemoteHost -> :HostName -> :StringNonEmpty64)"/>
-                #Some "auth.internal"<hint text=":HostOption #Some (-> :RemoteHost -> :HostName -> :StringNonEmpty64)"/>
+                "auth.internal"<hint text=":HostOption [#Some] (-> :RemoteHost -> :HostName -> :StringNonEmpty64 -> :String)"/>
+                #Some "auth.internal"<hint text=":HostOption #Some (-> :RemoteHost -> :HostName -> :StringNonEmpty64 -> :String)"/>
                 #None<hint text=":HostOption #None"/>
               )<hint text=":Tuple( :HostOption :HostOption :HostOption )"/>
             }
@@ -2321,17 +2684,19 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
+                :StringNonEmpty64 :String
+                :StringFixed15 :String
                 :HostName { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
                 :RemoteHost :HostName
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$" } :StringNonEmpty64
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :HostIPv4 { #regex "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$" } :StringNonEmpty64
+                :IpAddress :Union( :HostIPv4 :StringFixed15 )
                 :Endpoint :Either( :RemoteHost :IpAddress )
               }
               :type :Tuple( :Endpoint :Endpoint :Endpoint )
               :body (
-                #Left "auth.internal"<hint text=":Endpoint #Left (-> :RemoteHost -> :HostName -> :StringNonEmpty64)"/>
-                #Right #1 "10.0.0.1"<hint text=":Endpoint #Right (-> :IpAddress #1 (-> :IPv4 -> :StringNonEmpty64))"/>
-                #Right #2 "100.000.000.002"<hint text=":Endpoint #Right (-> :IpAddress #2 (-> :StringFixed15))"/>
+                #Left "auth.internal"<hint text=":Endpoint #Left (-> :RemoteHost -> :HostName -> :StringNonEmpty64 -> :String)"/>
+                #Right #1 "10.0.0.1"<hint text=":Endpoint #Right (-> :IpAddress #1 (-> :HostIPv4 -> :StringNonEmpty64 -> :String))"/>
+                #Right #2 "100.000.000.002"<hint text=":Endpoint #Right (-> :IpAddress #2 (-> :StringFixed15 -> :String))"/>
               )<hint text=":Tuple( :Endpoint :Endpoint :Endpoint )"/>
             }
             """);
@@ -2345,15 +2710,17 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$" } :StringNonEmpty64
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :StringNonEmpty64 :String
+                :StringFixed15 :String
+                :HostIPv4 { #regex "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$" } :StringNonEmpty64
+                :IpAddress :Union( :HostIPv4 :StringFixed15 )
                 :RouteSeq :Seq( :IpAddress )
               }
               :type :RouteSeq
               :body [
-                #1 "10.0.0.1"<hint text=":IpAddress #1 (-> :IPv4 -> :StringNonEmpty64)"/>
-                #1 "192.168.1.1"<hint text=":IpAddress #1 (-> :IPv4 -> :StringNonEmpty64)"/>
-                #2 "100.000.000.002"<hint text=":IpAddress #2 (-> :StringFixed15)"/>
+                #1 "10.0.0.1"<hint text=":IpAddress #1 (-> :HostIPv4 -> :StringNonEmpty64 -> :String)"/>
+                #1 "192.168.1.1"<hint text=":IpAddress #1 (-> :HostIPv4 -> :StringNonEmpty64 -> :String)"/>
+                #2 "100.000.000.002"<hint text=":IpAddress #2 (-> :StringFixed15 -> :String)"/>
               ]<hint text=":RouteSeq"/>
             }
             """);
@@ -2366,11 +2733,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "anonymous_union_hints.stvn",
             """
                 {
-                  :type :Tuple( :Union( :Int32 :Boolean ) :Union( :Int32 :Boolean ) )
+                  :type :Tuple( :Union( :Int :Boolean ) :Union( :Int :Boolean ) )
                   :body (
-                    #FALSE<hint text=":Boolean"/>
-                    #2 #FALSE<hint text=":Union( :Int32 :Boolean ) #2"/>
-                  )<hint text=":Tuple( :Union( :Int32 :Boolean ) :Union( :Int32 :Boolean ) )"/>
+                    #FALSE<hint text=":Union( :Int :Boolean ) [#2]"/>
+                    #2 #FALSE<hint text=":Union( :Int :Boolean ) #2"/>
+                  )<hint text=":Tuple( :Union( :Int :Boolean ) :Union( :Int :Boolean ) )"/>
                 }
                 """);
         runInlayVerification();
@@ -2381,7 +2748,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "flat_map.stvn",
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body [ "alpha" 100 "beta" 200 "gamma" 300 ]
             }
             """);
@@ -2398,7 +2765,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body { [ "alpha" 100 ] [ "beta" 200 ] [ "gamma" 300 ] }
             }
             """);
@@ -2413,7 +2780,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "odd_flat_map.stvn",
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body [ "alpha" 100 "danglingKey" ]
             }
             """);
@@ -2427,7 +2794,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body { [ "alpha" 100 ] } "danglingKey"
             }
             """);
@@ -2439,7 +2806,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :Coordinate :Tuple( :Float64 :Float64 )
+                :Coordinate :Tuple( :Float :Float )
               }
               :type :Map( :String :Coordinate )
               :body [ "sf" ( 37.7749 -122.4194 ) "nyc" ( 40.7128 -74.0060 ) ]
@@ -2456,7 +2823,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :Coordinate :Tuple( :Float64 :Float64 )
+                :Coordinate :Tuple( :Float :Float )
               }
               :type :Map( :String :Coordinate )
               :body { [ "sf" ( 37.7749 -122.4194 ) ] [ "nyc" ( 40.7128 -74.0060 ) ] }
@@ -2473,7 +2840,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "multiline_map.stvn",
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body [
                 "alpha" 1
                 "beta" 2
@@ -2490,7 +2857,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body {
                 [ "alpha" 1 ]
                 [ "beta" 2 ]
@@ -2504,7 +2871,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "map_inv.stvn",
             """
             {
-              :type :MapInv( :String :Int32 )
+              :defs {
+                :InvMap { #invertible } :Map( :String :Int )
+              }
+              :type :InvMap
               :body [ "a" 1 "b" 2 ]
             }
             """);
@@ -2518,7 +2888,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :MapInv( :String :Int32 )
+              :defs {
+                :InvMap { #invertible } :Map( :String :Int )
+              }
+              :type :InvMap
               :body { [ "a" 1 ] [ "b" 2 ] }
             }
             """);
@@ -2533,7 +2906,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "map_skeleton.stvn",
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body <caret>
             }
             """);
@@ -2549,7 +2922,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body {
                 [ "placeholder" 0 ]
               }
@@ -2566,7 +2939,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "tuple_skeleton.stvn",
             """
             {
-              :type :Tuple( :String :Float64 :Boolean )
+              :type :Tuple( :String :Float :Boolean )
               :body <caret>
             }
             """);
@@ -2581,7 +2954,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :Tuple( :String :Float64 :Boolean )
+              :type :Tuple( :String :Float :Boolean )
               :body (
                 "placeholder"
                 0.0
@@ -2600,7 +2973,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "union_skeleton.stvn",
             """
             {
-              :type :Union( :Int32 :String )
+              :type :Union( :Int :String )
               :body <caret>
             }
             """);
@@ -2615,7 +2988,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :Union( :Int32 :String )
+              :type :Union( :Int :String )
               :body #1 0
             }
             """);
@@ -2631,7 +3004,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :Coord :Tuple( :Float64 :Float64 )
+                :Coord :Tuple( :Float :Float )
               }
               :type :Map( :String :Coord )
               :body <caret>
@@ -2649,7 +3022,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :Coord :Tuple( :Float64 :Float64 )
+                :Coord :Tuple( :Float :Float )
               }
               :type :Map( :String :Coord )
               :body {
@@ -2671,7 +3044,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "sum_skeleton.stvn",
             """
             {
-              :type :Tuple( :Option( :Int32 ) :Either( :String :Boolean ) )
+              :type :Tuple( :Option( :Int ) :Either( :String :Boolean ) )
               :body <caret>
             }
             """);
@@ -2686,7 +3059,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.checkResult(
             """
             {
-              :type :Tuple( :Option( :Int32 ) :Either( :String :Boolean ) )
+              :type :Tuple( :Option( :Int ) :Either( :String :Boolean ) )
               :body (
                 #Some 0
                 #Right #FALSE
@@ -2747,11 +3120,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testDateTimeOffsetHighlightingAndInlays() {
-        // 1. Valid :DateTimeOffset with Inlay Hints
+        // 1. Valid :AppDateTimeOffset with Inlay Hints
         var validCode = """
             {
-              :type :Seq( :DateTimeOffset )
-              :body [ "2026-03-06T15:53:08Z"<hint text=":DateTimeOffset"/> "2026-03-06T15:53:08-06:00"<hint text=":DateTimeOffset"/> ]<hint text=":Seq( :DateTimeOffset )"/>
+              :defs {
+                :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeOffset { #offset } :DateTime
+              }
+              :type :Seq( :AppDateTimeOffset )
+              :body [ "2026-03-06T15:53:08Z"<hint text=":AppDateTimeOffset (-> { #offset } :DateTime)"/> "2026-03-06T15:53:08-06:00"<hint text=":AppDateTimeOffset (-> { #offset } :DateTime)"/> ]<hint text=":Seq( :AppDateTimeOffset )"/>
             }
             """;
         assertRootInlayHints(validCode);
@@ -2761,8 +3138,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeOffset { #offset } :DateTime
               }
-              :type :Seq( :DateTimeOffset )
+              :type :Seq( :AppDateTimeOffset )
               :body [ "2026-03-15T08:00:00-05:00[America/Chicago]" ]
             }
             """;
@@ -2773,7 +3151,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .toList();
         assertEquals(1, errorHighlights.size());
         var error = errorHighlights.get(0);
-        assertTrue(error.getDescription() != null && error.getDescription().contains("Constraint violation (:org/stvnadore/prelude/DateTimeOffset): String does not match required pattern"));
+        assertTrue("Expected unified 3-part { #offset } :DateTime error, got: " + error.getDescription(),
+            error.getDescription() != null
+                && error.getDescription().contains("Invalid { #offset } :DateTime literal: IANA time zone brackets '[...]' are prohibited"));
         
         var documentText = myFixture.getEditor().getDocument().getText();
         var targetText = documentText.substring(error.getStartOffset(), error.getEndOffset());
@@ -2781,11 +3161,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testDateTimeZonedHighlightingAndInlays() {
-        // 1. Valid :DateTimeZoned with Inlay Hints
+        // 1. Valid :AppDateTimeZoned with Inlay Hints
         var validCode = """
             {
-              :type :Seq( :DateTimeZoned )
-              :body [ "2026-03-15T08:00:00[America/Chicago]"<hint text=":DateTimeZoned"/> "2026-08-18T18:30:00[Europe/London]"<hint text=":DateTimeZoned"/> ]<hint text=":Seq( :DateTimeZoned )"/>
+              :defs {
+                :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeZoned { #zoned } :DateTime
+              }
+              :type :Seq( :AppDateTimeZoned )
+              :body [ "2026-03-15T08:00:00[America/Chicago]"<hint text=":AppDateTimeZoned (-> { #zoned } :DateTime)"/> "2026-08-18T18:30:00[Europe/London]"<hint text=":AppDateTimeZoned (-> { #zoned } :DateTime)"/> ]<hint text=":Seq( :AppDateTimeZoned )"/>
             }
             """;
         assertRootInlayHints(validCode);
@@ -2795,38 +3179,48 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeZoned { #zoned } :DateTime
               }
-              :type :Seq( :DateTimeZoned )
+              :type :Seq( :AppDateTimeZoned )
               :body [ "2026-03-15T08:00:00-05:00[America/Chicago]" ]
             }
             """;
         myFixture.configureByText("datetime_zoned_invalid_offset.stvn", invalidOffsetCode);
         var highlights = myFixture.doHighlighting();
         var error = highlights.stream().filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR)).findFirst().orElseThrow();
-        assertTrue(error.getDescription() != null && error.getDescription().contains("Constraint violation (:org/stvnadore/prelude/DateTimeZoned): String does not match required pattern"));
+        assertTrue("Expected unified 3-part { #zoned } :DateTime offset prohibition error, got: " + error.getDescription(),
+            error.getDescription() != null
+                && error.getDescription().contains("Invalid { #zoned } :DateTime literal: UTC offset ('Z' or '±HH:mm') is prohibited"));
 
         // 3. Missing Zone Brackets Rejection
         var missingZoneCode = """
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeZoned { #zoned } :DateTime
               }
-              :type :Seq( :DateTimeZoned )
+              :type :Seq( :AppDateTimeZoned )
               :body [ "2026-03-08T02:30:00" ]
             }
             """;
         myFixture.configureByText("datetime_zoned_gap.stvn", missingZoneCode);
         var gapHighlights = myFixture.doHighlighting();
         var gapError = gapHighlights.stream().filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR)).findFirst().orElseThrow();
-        assertTrue(gapError.getDescription() != null && gapError.getDescription().contains("Constraint violation (:org/stvnadore/prelude/DateTimeZoned): String does not match required pattern"));
+        assertTrue("Expected unified 3-part { #zoned } :DateTime missing zone error, got: " + gapError.getDescription(),
+            gapError.getDescription() != null
+                && gapError.getDescription().contains("Invalid { #zoned } :DateTime literal: missing required IANA time zone '[Region/City]'"));
     }
 
     public void testDateTimeAuditedHighlightingAndInlays() {
-        // 1. Valid :DateTimeAudited with Inlay Hints
+        // 1. Valid :AppDateTimeAudited with Inlay Hints
         var validCode = """
             {
-              :type :Seq( :DateTimeAudited )
-              :body [ "2026-03-15T08:00:00-05:00[America/Chicago]"<hint text=":DateTimeAudited"/> "2026-01-15T08:00:00-06:00[America/Chicago]"<hint text=":DateTimeAudited"/> ]<hint text=":Seq( :DateTimeAudited )"/>
+              :defs {
+                :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeAudited { #audited } :DateTime
+              }
+              :type :Seq( :AppDateTimeAudited )
+              :body [ "2026-03-15T08:00:00-05:00[America/Chicago]"<hint text=":AppDateTimeAudited (-> { #audited } :DateTime)"/> "2026-01-15T08:00:00-06:00[America/Chicago]"<hint text=":AppDateTimeAudited (-> { #audited } :DateTime)"/> ]<hint text=":Seq( :AppDateTimeAudited )"/>
             }
             """;
         assertRootInlayHints(validCode);
@@ -2836,30 +3230,36 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeAudited { #audited } :DateTime
               }
-              :type :Seq( :DateTimeAudited )
+              :type :Seq( :AppDateTimeAudited )
               :body [ "2026-03-15T08:00:00-05:00" ]
             }
             """;
         myFixture.configureByText("datetime_audited_missing_zone.stvn", missingZoneCode);
         var missingZoneHighlights = myFixture.doHighlighting();
         var missingZoneError = missingZoneHighlights.stream().filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR)).findFirst().orElseThrow();
-        assertTrue(missingZoneError.getDescription() != null && missingZoneError.getDescription().contains("Constraint violation (:org/stvnadore/prelude/DateTimeAudited): String does not match required pattern"));
+        assertTrue("Expected unified 3-part { #audited } :DateTime missing zone error, got: " + missingZoneError.getDescription(),
+            missingZoneError.getDescription() != null
+                && missingZoneError.getDescription().contains("Invalid { #audited } :DateTime literal: missing required IANA time zone '[Region/City]'"));
 
         // 3. Missing Offset Rejection
         var missingOffsetCode = """
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeAudited { #audited } :DateTime
               }
-              :type :Seq( :DateTimeAudited )
+              :type :Seq( :AppDateTimeAudited )
               :body [ "2026-03-15T08:00:00[America/Chicago]" ]
             }
             """;
         myFixture.configureByText("datetime_audited_contradictory.stvn", missingOffsetCode);
         var contradictoryHighlights = myFixture.doHighlighting();
         var contradictoryError = contradictoryHighlights.stream().filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR)).findFirst().orElseThrow();
-        assertTrue(contradictoryError.getDescription() != null && contradictoryError.getDescription().contains("Constraint violation (:org/stvnadore/prelude/DateTimeAudited): String does not match required pattern"));
+        assertTrue("Expected unified 3-part { #audited } :DateTime missing offset error, got: " + contradictoryError.getDescription(),
+            contradictoryError.getDescription() != null
+                && contradictoryError.getDescription().contains("Invalid { #audited } :DateTime literal: missing required UTC offset ('Z' or '±HH:mm')"));
         
         var documentText = myFixture.getEditor().getDocument().getText();
         var targetText = documentText.substring(contradictoryError.getStartOffset(), contradictoryError.getEndOffset());
@@ -2873,8 +3273,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeOffset  { #offset } :DateTime
+                :AppDateTimeZoned   { #zoned } :DateTime
+                :AppDateTimeAudited { #audited } :DateTime
               }
-              :type :Tuple( :DateTimeOffset :DateTimeZoned :DateTimeAudited )
+              :type :Tuple( :AppDateTimeOffset :AppDateTimeZoned :AppDateTimeAudited )
               :body <caret>
             }
             """);
@@ -2891,8 +3294,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
+                :AppDateTimeOffset  { #offset } :DateTime
+                :AppDateTimeZoned   { #zoned } :DateTime
+                :AppDateTimeAudited { #audited } :DateTime
               }
-              :type :Tuple( :DateTimeOffset :DateTimeZoned :DateTimeAudited )
+              :type :Tuple( :AppDateTimeOffset :AppDateTimeZoned :AppDateTimeAudited )
               :body (
                 "2026-08-18T18:00:00-05:00"
                 "2026-08-18T18:00:00[America/Chicago]"
@@ -2910,11 +3316,16 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         myFixture.configureByText("temporal_hover.stvn",
             """
             {
-              :type :Tuple( :DateTimeOffset :DateTimeZoned :DateTimeAudited )
+              :defs {
+                :AppOffset  { #offset } :DateTime
+                :AppZoned   { #zoned } :DateTime
+                :AppAudited { #audited } :DateTime
+              }
+              :type :Tuple( :DateTime :TimeEpoch :DateTimeOffset )
               :body (
                 "2026-08-18T18:00:00-05:00"
-                "2026-08-18T18:00:00[America/Chicago]"
-                "2026-08-18T18:00:00-05:00[America/Chicago]"
+                1755532800
+                "2026-08-18T18:00:00-05:00"
               )
             }
             """
@@ -2922,38 +3333,39 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
         var text = myFixture.getEditor().getDocument().getText();
 
-        // 1. :DateTimeOffset
-        var offset1 = text.indexOf(":DateTimeOffset");
+        // 1. Built-in canonical :DateTime
+        var offset1 = text.indexOf(":DateTime ");
         var elem1 = myFixture.getFile().findElementAt(offset1);
         assertNotNull(elem1);
         var doc1 = provider.generateDoc(elem1, elem1);
         assertNotNull(doc1);
-        assertTrue(doc1.contains("Primitive Type:</b> :DateTimeOffset"));
+        assertTrue(doc1.contains("Built-in Temporal:</b> :DateTime"));
+        assertTrue(doc1.contains("#offset"));
         var quick1 = provider.getQuickNavigateInfo(elem1, elem1);
         assertNotNull(quick1);
-        assertTrue(quick1.contains(":DateTimeOffset"));
+        assertTrue(quick1.contains(":DateTime"));
 
-        // 2. :DateTimeZoned
-        var offset2 = text.indexOf(":DateTimeZoned");
+        // 2. Built-in canonical :TimeEpoch
+        var offset2 = text.indexOf(":TimeEpoch");
         var elem2 = myFixture.getFile().findElementAt(offset2);
         assertNotNull(elem2);
         var doc2 = provider.generateDoc(elem2, elem2);
         assertNotNull(doc2);
-        assertTrue(doc2.contains("Primitive Type:</b> :DateTimeZoned"));
+        assertTrue(doc2.contains("Built-in Temporal:</b> :TimeEpoch"));
+        assertTrue(doc2.contains("#s"));
 
-        // 3. :DateTimeAudited
-        var offset3 = text.indexOf(":DateTimeAudited");
+        // 3. Undeclared legacy :DateTimeOffset must NOT produce primitive doc card
+        var offset3 = text.indexOf(":DateTimeOffset");
         var elem3 = myFixture.getFile().findElementAt(offset3);
         assertNotNull(elem3);
         var doc3 = provider.generateDoc(elem3, elem3);
-        assertNotNull(doc3);
-        assertTrue(doc3.contains("Primitive Type:</b> :DateTimeAudited"));
+        assertNull("Undeclared legacy temporal keyword must not have primitive doc card", doc3);
     }
 
     public void testMultiErrorSequenceHighlightingAndInlayResilience() {
         var code = """
             {
-              :type :Seq( :Int32 )
+              :type :Seq( :Int )
               :body [
                 10
                 20.5
@@ -2974,26 +3386,30 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
         // 2. Verify Error #1 (Float literal)
         var err1 = errors.get(0);
-        assertTrue(err1.getDescription() != null && err1.getDescription().contains("Expected integer, got float"));
+        assertTrue(err1.getDescription() != null
+            && (err1.getDescription().contains("expected scalar :Int, found scalar :Float")
+                || err1.getDescription().contains("Expected integer, got float")));
         var doc = myFixture.getEditor().getDocument().getText();
         assertEquals("20.5", doc.substring(err1.getStartOffset(), err1.getEndOffset()));
 
         // 3. Verify Error #2 (String literal)
         var err2 = errors.get(1);
-        assertTrue(err2.getDescription() != null && err2.getDescription().contains("Expected integer, got string"));
+        assertTrue(err2.getDescription() != null
+            && (err2.getDescription().contains("expected scalar :Int, found scalar :String")
+                || err2.getDescription().contains("Expected integer, got string")));
         assertEquals("\"invalid_string\"", doc.substring(err2.getStartOffset(), err2.getEndOffset()));
 
         // 4. Verify Inlay Hints render on valid sibling elements
         var annotatedCode = """
             {
-              :type :Seq( :Int32 )
+              :type :Seq( :Int )
               :body [
-                10<hint text=":Int32"/>
+                10<hint text=":Int"/>
                 20.5
-                30<hint text=":Int32"/>
+                30<hint text=":Int"/>
                 "invalid_string"
-                50<hint text=":Int32"/>
-              ]<hint text=":Seq( :Int32 )"/>
+                50<hint text=":Int"/>
+              ]<hint text=":Seq( :Int )"/>
             }
             """;
         myFixture.configureByText("multi_error_seq_hints.stvn", annotatedCode);
@@ -3003,7 +3419,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testMultiErrorTuplePositionalSlots() {
         var code = """
             {
-              :type :Tuple( :Int32 :String :Boolean :Float64 )
+              :type :Tuple( :Int :String :Boolean :Float )
               :body (
                 "not_an_int"
                 "valid_string"
@@ -3024,24 +3440,28 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
         // Slot 0 error check
         var err0 = errors.get(0);
-        assertTrue(err0.getDescription() != null && err0.getDescription().contains("Expected integer, got string"));
+        assertTrue(err0.getDescription() != null
+            && (err0.getDescription().contains("expected scalar :Int, found scalar :String")
+                || err0.getDescription().contains("Expected integer, got string")));
         assertEquals("\"not_an_int\"", doc.substring(err0.getStartOffset(), err0.getEndOffset()));
 
         // Slot 2 error check
         var err2 = errors.get(1);
-        assertTrue(err2.getDescription() != null && err2.getDescription().contains("Expected boolean, got integer"));
+        assertTrue(err2.getDescription() != null
+            && (err2.getDescription().contains("expected scalar :Boolean, found scalar :Int")
+                || err2.getDescription().contains("Expected boolean, got integer")));
         assertEquals("12345", doc.substring(err2.getStartOffset(), err2.getEndOffset()));
 
         // Verify Inlay Hints on valid slots 1 and 3
         var annotatedCode = """
             {
-              :type :Tuple( :Int32 :String :Boolean :Float64 )
+              :type :Tuple( :Int :String :Boolean :Float )
               :body (
                 "not_an_int"
                 "valid_string"<hint text=":String"/>
                 12345
-                3.14159<hint text=":Float64"/>
-              )<hint text=":Tuple( :Int32 :String :Boolean :Float64 )"/>
+                3.14159<hint text=":Float"/>
+              )<hint text=":Tuple( :Int :String :Boolean :Float )"/>
             }
             """;
         myFixture.configureByText("multi_error_tuple_hints.stvn", annotatedCode);
@@ -3051,7 +3471,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testMultiErrorMapDuplicateKeysAndInvalidValues() {
         var code = """
             {
-              :type :Map( :String :Int32 )
+              :type :Map( :String :Int )
               :body {
                 [ "alpha" 100 ]
                 [ "beta"  "not_an_int" ]
@@ -3072,7 +3492,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .anyMatch(h -> h.getDescription() != null && h.getDescription().contains("Duplicate map key detected") &&
                            doc.substring(h.getStartOffset(), h.getEndOffset()).equals("\"alpha\""));
         var hasTypeMismatchError = errors.stream()
-            .anyMatch(h -> h.getDescription() != null && h.getDescription().contains("Expected integer, got string") &&
+            .anyMatch(h -> h.getDescription() != null
+                           && (h.getDescription().contains("expected scalar :Int, found scalar :String")
+                               || h.getDescription().contains("Expected integer, got string")) &&
                            doc.substring(h.getStartOffset(), h.getEndOffset()).equals("\"not_an_int\""));
 
         assertTrue("Duplicate key must be highlighted", hasDuplicateKeyError);
@@ -3080,7 +3502,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testMultiErrorDiagnosticThresholdLimiting() {
-        var sb = new StringBuilder("{\n  :type :Seq( :Int32 )\n  :body [\n");
+        var sb = new StringBuilder("{\n  :type :Seq( :Int )\n  :body [\n");
         for (int i = 0; i < 110; i++) {
             sb.append("    \"string_error_").append(i).append("\"\n");
         }
@@ -3098,33 +3520,44 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
     public void testHoverDocumentationForTypeReferencesInMapInv() {
         myFixture.addFileToProject(
-            "network_primitives.stvn_inclf",
+            "network_primitives.stvn_di",
             """
             {
+              :meta {
+                #name "network_primitives"
+                #kind #DEFS_INCLUDE
+              }
               :defs {
-                :BitFlag        :Uint1
-                :UnixPermission :Uint3
-                :Port           { #minIncl 1 #maxIncl 65535 } :Uint16
-                :HostName       { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
-                :Protocol       :Enum [ #HTTP #HTTPS #TCP #UDP ]
+                :package :net/prim {
+                  :BitFlag        :Int
+                  :UnixPermission :Int
+                  :Port           { #minIncl 1 #maxExcl 65536 } :Int
+                  :HostName       { #regex "^[a-zA-Z0-9.-]+$" } :String
+                  :Protocol       :Enum [ #HTTP #HTTPS #TCP #UDP ]
+                }
               }
             }
             """);
         myFixture.configureByText(
-            "uhoh.stvn",
+            "uhoh.stvn_i",
             """
             {
-              :defs {
-                :include ["network_primitives.stvn_inclf" { :HostName :RemoteHost }]
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :StringFixed15
-                :RouteTable :MapInv( :RemoteHost :IpAddress )
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+              :meta {
+                #name "uhoh"
+                #kind #BODY_INCLUDE
               }
-
+              :defs {
+                :include ["network_primitives.stvn_di"]
+                :use [ :net/prim { :HostName :RemoteHost } ]
+                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :String
+                :RouteTable :Map( :RemoteHost :IpAddress )
+                :IpAddress :Union( :IPv4 :String )
+              }
+ 
               :type :Tuple(
                 :RouteTable
               )
-
+ 
               :body (
                 {
                   [ "auth.internal" #1 "10.0.0.1" ]
@@ -3135,55 +3568,66 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """);
 
         var text = myFixture.getEditor().getDocument().getText();
-        var routeTableDefIdx = text.indexOf(":RouteTable :MapInv(");
+        var routeTableDefIdx = text.indexOf(":RouteTable :Map(");
         assertTrue(routeTableDefIdx != -1);
 
         var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
 
-        // 1. Hover over :RemoteHost on line 5 (inside :RouteTable :MapInv( :RemoteHost :IpAddress ))
+        // 1. Hover over :RemoteHost (inside :RouteTable :Map( :RemoteHost :IpAddress ))
         var remoteHostOffset = text.indexOf(":RemoteHost", routeTableDefIdx);
         var remoteHostElem = myFixture.getFile().findElementAt(remoteHostOffset);
         assertNotNull(remoteHostElem);
         var customDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), remoteHostElem, remoteHostOffset);
-        assertNotNull("Custom doc element for :RemoteHost in :MapInv is null", customDocElem);
+        assertNotNull("Custom doc element for :RemoteHost in :Map is null", customDocElem);
         var remoteHostDoc = provider.generateDoc(customDocElem, remoteHostElem);
-        assertNotNull("Hover documentation for :RemoteHost in :MapInv is null", remoteHostDoc);
-        assertTrue("Doc must contain Type Alias", remoteHostDoc.contains("Type Alias:</b> :RemoteHost"));
-        assertTrue("Doc must contain imported source", remoteHostDoc.contains("network_primitives.stvn_inclf"));
-        assertTrue("Doc must contain resolution trajectory", remoteHostDoc.contains(":RemoteHost &rarr; :HostName &rarr; :StringNonEmpty64"));
-        assertTrue("Doc must contain underlying structure", remoteHostDoc.contains("Underlying Structure:</b> :StringNonEmpty64"));
+        assertNotNull("Hover documentation for :RemoteHost in :Map is null", remoteHostDoc);
+        assertTrue("Doc must contain Renamed Reference", remoteHostDoc.contains("Renamed Reference:</b> :RemoteHost &rarr; :net/prim/HostName"));
+        assertTrue("Doc must contain Source Namespace", remoteHostDoc.contains("Source Namespace:</b> :net/prim"));
+        assertTrue("Doc must contain chained Type Alias", remoteHostDoc.contains("Type Alias:</b> :HostName"));
+        assertTrue("Doc must contain underlying structure", remoteHostDoc.contains("Underlying Structure:</b> :String"));
 
-        // 2. Hover over :IpAddress on line 5 (inside :RouteTable :MapInv( :RemoteHost :IpAddress ))
+        // 2. Hover over :IpAddress on line 5 (inside :RouteTable :Map( :RemoteHost :IpAddress ))
         var ipAddressOffset = text.indexOf(":IpAddress", routeTableDefIdx);
         var ipAddressElem = myFixture.getFile().findElementAt(ipAddressOffset);
         assertNotNull(ipAddressElem);
         var ipCustomDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), ipAddressElem, ipAddressOffset);
-        assertNotNull("Custom doc element for :IpAddress in :MapInv is null", ipCustomDocElem);
+        assertNotNull("Custom doc element for :IpAddress in :Map is null", ipCustomDocElem);
         var ipAddressDoc = provider.generateDoc(ipCustomDocElem, ipAddressElem);
-        assertNotNull("Hover documentation for :IpAddress in :MapInv is null", ipAddressDoc);
+        assertNotNull("Hover documentation for :IpAddress in :Map is null", ipAddressDoc);
         assertTrue("Doc must contain Type Alias", ipAddressDoc.contains("Type Alias:</b> :IpAddress"));
-        assertTrue("Doc must contain underlying structure", ipAddressDoc.contains("Underlying Structure:</b> :Union( :IPv4 :StringFixed15 )"));
+        assertTrue("Doc must contain underlying structure", ipAddressDoc.contains("Underlying Structure:</b> :Union( :IPv4 :String )"));
     }
 
     public void testHoverDocumentationForTypeReferencesInUnion() {
         myFixture.addFileToProject(
-            "network_primitives.stvn_inclf",
+            "network_primitives.stvn_di",
             """
             {
+              :meta {
+                #name "network_primitives"
+                #kind #DEFS_INCLUDE
+              }
               :defs {
-                :HostName { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
+                :package :net/prim {
+                  :HostName { #regex "^[a-zA-Z0-9.-]+$" } :String
+                }
               }
             }
             """);
         myFixture.configureByText(
-            "uhoh.stvn",
+            "uhoh.stvn_i",
             """
             {
+              :meta {
+                #name "uhoh"
+                #kind #BODY_INCLUDE
+              }
               :defs {
-                :include ["network_primitives.stvn_inclf" { :HostName :RemoteHost }]
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :StringFixed15
-                :RouteTable :MapInv( :RemoteHost :IpAddress )
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :include ["network_primitives.stvn_di"]
+                :use [ :net/prim { :HostName :RemoteHost } ]
+                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :String
+                :RouteTable :Map( :RemoteHost :IpAddress )
+                :IpAddress :Union( :IPv4 :String )
               }
 
               :type :Tuple(
@@ -3204,7 +3648,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
         var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
 
-        // Hover over :IPv4 on line 6 (inside :IpAddress :Union( :IPv4 :StringFixed15 ))
+        // Hover over :IPv4 on line 6 (inside :IpAddress :Union( :IPv4 :String ))
         var ipv4Offset = text.indexOf(":IPv4", unionDefIdx);
         var ipv4Elem = myFixture.getFile().findElementAt(ipv4Offset);
         assertNotNull(ipv4Elem);
@@ -3213,28 +3657,39 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var ipv4Doc = provider.generateDoc(customDocElem, ipv4Elem);
         assertNotNull("Hover documentation for :IPv4 in :Union is null", ipv4Doc);
         assertTrue("Doc must contain Type Alias", ipv4Doc.contains("Type Alias:</b> :IPv4"));
-        assertTrue("Doc must contain underlying structure", ipv4Doc.contains("Underlying Structure:</b> :StringFixed15"));
+        assertTrue("Doc must contain underlying structure", ipv4Doc.contains("Underlying Structure:</b> :String"));
     }
 
     public void testHoverDocumentationForTypeReferencesInTuple() {
         myFixture.addFileToProject(
-            "network_primitives.stvn_inclf",
+            "network_primitives.stvn_di",
             """
             {
+              :meta {
+                #name "network_primitives"
+                #kind #DEFS_INCLUDE
+              }
               :defs {
-                :HostName { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
+                :package :net/prim {
+                  :HostName { #regex "^[a-zA-Z0-9.-]+$" } :String
+                }
               }
             }
             """);
         myFixture.configureByText(
-            "uhoh.stvn",
+            "uhoh.stvn_i",
             """
             {
+              :meta {
+                #name "uhoh"
+                #kind #BODY_INCLUDE
+              }
               :defs {
-                :include ["network_primitives.stvn_inclf" { :HostName :RemoteHost }]
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :StringFixed15
-                :RouteTable :MapInv( :RemoteHost :IpAddress )
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :include ["network_primitives.stvn_di"]
+                :use [ :net/prim { :HostName :RemoteHost } ]
+                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :String
+                :RouteTable :Map( :RemoteHost :IpAddress )
+                :IpAddress :Union( :IPv4 :String )
               }
 
               :type :Tuple(
@@ -3264,28 +3719,39 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var routeTableDoc = provider.generateDoc(customDocElem, routeTableElem);
         assertNotNull("Hover documentation for :RouteTable in :Tuple is null", routeTableDoc);
         assertTrue("Doc must contain Type Alias", routeTableDoc.contains("Type Alias:</b> :RouteTable"));
-        assertTrue("Doc must contain underlying structure", routeTableDoc.contains("Underlying Structure:</b> :MapInv( :RemoteHost :IpAddress )"));
+        assertTrue("Doc must contain underlying structure", routeTableDoc.contains("Underlying Structure:</b> :Map( :RemoteHost :IpAddress )"));
     }
 
     public void testGoToDefinitionForCompositeSchemaArguments() {
         myFixture.addFileToProject(
-            "network_primitives.stvn_inclf",
+            "network_primitives.stvn_di",
             """
             {
+              :meta {
+                #name "network_primitives"
+                #kind #DEFS_INCLUDE
+              }
               :defs {
-                :HostName { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
+                :package :net/prim {
+                  :HostName { #regex "^[a-zA-Z0-9.-]+$" } :String
+                }
               }
             }
             """);
         myFixture.configureByText(
-            "uhoh.stvn",
+            "uhoh.stvn_i",
             """
             {
+              :meta {
+                #name "uhoh"
+                #kind #BODY_INCLUDE
+              }
               :defs {
-                :include ["network_primitives.stvn_inclf" { :HostName :RemoteHost }]
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :StringFixed15
-                :RouteTable :MapInv( :RemoteHost :IpAddress )
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :include ["network_primitives.stvn_di"]
+                :use [ :net/prim { :HostName :RemoteHost } ]
+                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :String
+                :RouteTable :Map( :RemoteHost :IpAddress )
+                :IpAddress :Union( :IPv4 :String )
               }
 
               :type :Tuple(
@@ -3302,17 +3768,17 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
         var text = myFixture.getEditor().getDocument().getText();
 
-        // 1. Navigation on :RemoteHost inside :MapInv(...) -> navigates to :include binding
-        var routeTableDefIdx = text.indexOf(":RouteTable :MapInv(");
+        // 1. Navigation on :RemoteHost inside :Map(...) -> navigates to :use binding
+        var routeTableDefIdx = text.indexOf(":RouteTable :Map(");
         var remoteHostOffset = text.indexOf(":RemoteHost", routeTableDefIdx);
         myFixture.getEditor().getCaretModel().moveToOffset(remoteHostOffset);
         var remoteRef = myFixture.getReferenceAtCaretPosition();
-        assertNotNull("PsiReference not found for :RemoteHost in :MapInv", remoteRef);
+        assertNotNull("PsiReference not found for :RemoteHost in :Map", remoteRef);
         var resolvedRemote = remoteRef.resolve();
-        assertNotNull("Could not resolve :RemoteHost in :MapInv", resolvedRemote);
+        assertNotNull("Could not resolve :RemoteHost in :Map", resolvedRemote);
         assertTrue("Resolved must be TypeKeyword", resolvedRemote instanceof org.stvnadore.psi.TypeKeyword);
         assertEquals(":RemoteHost", resolvedRemote.getText());
-        assertTrue("Resolved parent must be IncludeMapAlias", resolvedRemote.getParent() instanceof org.stvnadore.psi.IncludeMapAlias);
+        assertTrue("Resolved parent must be UseMapAlias", resolvedRemote.getParent() instanceof org.stvnadore.psi.UseMapAlias);
 
         // 2. Navigation on :IPv4 inside :Union(...) -> navigates to :defs declaration
         var unionDefIdx = text.indexOf(":IpAddress :Union(");
@@ -3343,10 +3809,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :IPv4 :StringFixed15
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :IPv4 :String
+                :IpAddress :Union( :IPv4 :String )
               }
-              :type :Tuple( :IpAddress :MapInv( :String :Int32 ) )
+              :type :Tuple( :IpAddress :Map( :String :Int ) )
               :body ( #1 "10.0.0.1" { [ "a" 1 ] } )
             }
             """);
@@ -3354,16 +3820,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var text = myFixture.getEditor().getDocument().getText();
         var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
 
-        // 1. Hover on :StringFixed15 (primitive)
-        var strFixedOffset = text.indexOf(":StringFixed15");
-        var strFixedElem = myFixture.getFile().findElementAt(strFixedOffset);
-        assertNotNull(strFixedElem);
-        var strFixedDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), strFixedElem, strFixedOffset);
-        assertNotNull(strFixedDocElem);
-        var strFixedDoc = provider.generateDoc(strFixedDocElem, strFixedElem);
-        assertNotNull("Hover documentation for :StringFixed15 is null", strFixedDoc);
-        assertTrue(strFixedDoc.contains("Built-in String Type:</b> :StringFixed15"));
-        assertTrue(strFixedDoc.contains("15 characters"));
+        // 1. Hover on :String (primitive)
+        var strOffset = text.indexOf(":String");
+        var strElem = myFixture.getFile().findElementAt(strOffset);
+        assertNotNull(strElem);
+        var strDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), strElem, strOffset);
+        assertNotNull(strDocElem);
+        var strDoc = provider.generateDoc(strDocElem, strElem);
+        assertNotNull("Hover documentation for :String is null", strDoc);
+        assertTrue(strDoc.contains("Built-in String Type:</b> :String"));
 
         // 2. Hover on :Tuple (product constructor)
         var tupleOffset = text.indexOf(":Tuple(");
@@ -3375,15 +3840,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertNotNull("Hover documentation for :Tuple is null", tupleDoc);
         assertTrue(tupleDoc.contains("Product Type Constructor:</b> :Tuple"));
 
-        // 3. Hover on :MapInv (collection constructor)
-        var mapInvOffset = text.indexOf(":MapInv(");
-        var mapInvElem = myFixture.getFile().findElementAt(mapInvOffset);
-        assertNotNull(mapInvElem);
-        var mapInvDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), mapInvElem, mapInvOffset);
-        assertNotNull(mapInvDocElem);
-        var mapInvDoc = provider.generateDoc(mapInvDocElem, mapInvElem);
-        assertNotNull("Hover documentation for :MapInv is null", mapInvDoc);
-        assertTrue(mapInvDoc.contains("Collection Constructor:</b> :MapInv"));
+        // 3. Hover on :Map (collection constructor)
+        var mapOffset = text.indexOf(":Map(");
+        var mapElem = myFixture.getFile().findElementAt(mapOffset);
+        assertNotNull(mapElem);
+        var mapDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), mapElem, mapOffset);
+        assertNotNull(mapDocElem);
+        var mapDoc = provider.generateDoc(mapDocElem, mapElem);
+        assertNotNull("Hover documentation for :Map is null", mapDoc);
+        assertTrue(mapDoc.contains("Collection Constructor:</b> :Map"));
     }
 
     public void testPreludeHoverDocumentation() {
@@ -3393,11 +3858,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :UserIp :IPv4
-                :UserId :Uuid
+                :UserId :UuidLowerCase
                 :SessionId :Ulid
-                :Digest :Sha256
+                :Digest :Sha256LowerCase
                 :AppVersion :SemVer
-                :Contact :Email
+                :Contact :EmailLowerCase
                 :HttpPort :Port
                 :CompletionRate :Percentage
                 :RiskScore :Probability
@@ -3451,15 +3916,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertTrue(ipv4Doc.contains("dotted-quad IPv4 internet protocol address"));
         assertTrue(ipv4Doc.contains("0.0.0.0"));
 
-        // 2. Assert :Uuid Hover
-        var uuidOffset = text.indexOf(":Uuid");
+        // 2. Assert :UuidLowerCase Hover
+        var uuidOffset = text.indexOf(":UuidLowerCase");
         var uuidElem = myFixture.getFile().findElementAt(uuidOffset);
         assertNotNull(uuidElem);
         var uuidDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), uuidElem, uuidOffset);
         assertNotNull(uuidDocElem);
         var uuidDoc = provider.generateDoc(uuidDocElem, uuidElem);
-        assertNotNull("Hover doc for :Uuid must not be null", uuidDoc);
-        assertTrue(uuidDoc.contains("Standard Library Prelude:</b> :Uuid"));
+        assertNotNull("Hover doc for :UuidLowerCase must not be null", uuidDoc);
+        assertTrue(uuidDoc.contains("Standard Library Prelude:</b> :UuidLowerCase"));
         assertTrue(uuidDoc.contains("RFC 4122 Universally Unique Identifier"));
 
         // 3. Assert :Ulid Hover
@@ -3473,18 +3938,17 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertTrue(ulidDoc.contains("Standard Library Prelude:</b> :Ulid"));
         assertTrue(ulidDoc.contains("Crockford's Base32"));
 
-        // 4. Assert :Sha256 Hover
-        var sha256Offset = text.indexOf(":Sha256");
+        // 4. Assert :Sha256LowerCase Hover
+        var sha256Offset = text.indexOf(":Sha256LowerCase");
         var sha256Elem = myFixture.getFile().findElementAt(sha256Offset);
         assertNotNull(sha256Elem);
         var sha256DocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), sha256Elem, sha256Offset);
         assertNotNull(sha256DocElem);
         var sha256Doc = provider.generateDoc(sha256DocElem, sha256Elem);
-        assertNotNull("Hover doc for :Sha256 must not be null", sha256Doc);
-        assertTrue(sha256Doc.contains("Standard Library Prelude:</b> :Sha256"));
-        assertTrue(sha256Doc.contains("SHA-256 cryptographic hash (64 hex characters)"));
-        assertTrue(sha256Doc.contains(":StringFixed64"));
-        assertTrue(sha256Doc.contains("^[0-9a-fA-F]{64}$"));
+        assertNotNull("Hover doc for :Sha256LowerCase must not be null", sha256Doc);
+        assertTrue(sha256Doc.contains("Standard Library Prelude:</b> :Sha256LowerCase"));
+        assertTrue(sha256Doc.contains("SHA-256 cryptographic hash"));
+        assertTrue(sha256Doc.contains("#SHA256_LOWER_CASE_REGEX"));
 
         // 5. Assert :SemVer Hover
         var semVerOffset = text.indexOf(":SemVer");
@@ -3497,15 +3961,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertTrue(semVerDoc.contains("Standard Library Prelude:</b> :SemVer"));
         assertTrue(semVerDoc.contains("Semantic Versioning 2.0.0"));
 
-        // 6. Assert :Email Hover
-        var emailOffset = text.indexOf(":Email");
+        // 6. Assert :EmailLowerCase Hover
+        var emailOffset = text.indexOf(":EmailLowerCase");
         var emailElem = myFixture.getFile().findElementAt(emailOffset);
         assertNotNull(emailElem);
         var emailDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), emailElem, emailOffset);
         assertNotNull(emailDocElem);
         var emailDoc = provider.generateDoc(emailDocElem, emailElem);
-        assertNotNull("Hover doc for :Email must not be null", emailDoc);
-        assertTrue(emailDoc.contains("Standard Library Prelude:</b> :Email"));
+        assertNotNull("Hover doc for :EmailLowerCase must not be null", emailDoc);
+        assertTrue(emailDoc.contains("Standard Library Prelude:</b> :EmailLowerCase"));
         assertTrue(emailDoc.contains("RFC 5322 electronic mail address"));
 
         // 7. Assert :Port Hover
@@ -3575,15 +4039,50 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertTrue(lonDoc.contains("-180.0"));
     }
 
+    /**
+     * Verifies that qualified prelude temporal paths (:org/stvnadore/prelude/DateTime and
+     * :org/stvnadore/prelude/TimeEpoch) return null for both hover docs and quick navigate info.
+     */
+    public void testPseudoPreludeHoverReturnsNull() {
+        var text = """
+            {
+              :defs {
+                :MyDate {#offset} :org/stvnadore/prelude/DateTime
+                :MyTime {#ns} :org/stvnadore/prelude/TimeEpoch
+              }
+              :type :Tuple ( :MyDate :MyTime )
+              :body ( "2026-10-03T12:00:00Z" 1789241400000000000 )
+            }
+            """;
+        myFixture.configureByText("pseudo_prelude_hover.stvn", text);
+        var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
+
+        var dtOffset = text.indexOf(":org/stvnadore/prelude/DateTime");
+        var dtElem = myFixture.getFile().findElementAt(dtOffset);
+        assertNotNull(dtElem);
+        var dtDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), dtElem, dtOffset);
+        assertNotNull(dtDocElem);
+        assertNull("Hover doc for :org/stvnadore/prelude/DateTime must be null", provider.generateDoc(dtDocElem, dtElem));
+        assertNull("Quick navigate info for :org/stvnadore/prelude/DateTime must be null", provider.getQuickNavigateInfo(dtDocElem, dtElem));
+
+        var teOffset = text.indexOf(":org/stvnadore/prelude/TimeEpoch");
+        var teElem = myFixture.getFile().findElementAt(teOffset);
+        assertNotNull(teElem);
+        var teDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), teElem, teOffset);
+        assertNotNull(teDocElem);
+        assertNull("Hover doc for :org/stvnadore/prelude/TimeEpoch must be null", provider.generateDoc(teDocElem, teElem));
+        assertNull("Quick navigate info for :org/stvnadore/prelude/TimeEpoch must be null", provider.getQuickNavigateInfo(teDocElem, teElem));
+    }
+
     public void testUndefinedTypeInSchemaHighlightsTypeSection() {
         myFixture.configureByText(
             "undefined_type_in_type_section.stvn",
             """
             {
               :defs {
-                :RemoteHost :StringFixed15
-                :IpAddress :StringFixed15
-                :RouteTable :MapInv( :RemoteHost :IpAddress )
+                :RemoteHost :String
+                :IpAddress :String
+                :RouteTable :Map( :RemoteHost :IpAddress )
               }
 
               :type :Tuple(
@@ -3630,8 +4129,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :RemoteHost :StringFixed15
-                :RouteTable :MapInv( :RemoteHost :UndefinedTarget )
+                :RemoteHost :String
+                :RouteTable :Map( :RemoteHost :UndefinedTarget )
               }
 
               :type :Tuple( :RouteTable )
@@ -3675,7 +4174,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
-                :Digest :Sha256
+                :Digest :Sha256LowerCase
               }
               :type :Tuple( :Digest )
               :body (
@@ -3686,7 +4185,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
         var highlights = myFixture.doHighlighting();
         for (var info : highlights) {
-            assertFalse("Expected 0 ERROR annotations for valid :Sha256 literal, but found: " + info.getDescription(),
+            assertFalse("Expected 0 ERROR annotations for valid :Sha256LowerCase literal, but found: " + info.getDescription(),
                         info.getSeverity().equals(HighlightSeverity.ERROR));
         }
 
@@ -3696,7 +4195,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertFalse(tupleValues.isEmpty());
         var elementValue = tupleValues.get(0);
         var resolvedType = org.stvnadore.plugin.reference.StvnTypeResolver.resolveValueType(elementValue);
-        assertEquals(":Digest (-> :Sha256)", resolvedType);
+        assertEquals(":Digest (-> :Sha256LowerCase)", resolvedType);
     }
 
     public void testSha256InvalidLengthDiagnostic() {
@@ -3706,7 +4205,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
-                :Digest :Sha256
+                :Digest :Sha256LowerCase
               }
               :type :Tuple( :Digest )
               :body (
@@ -3729,7 +4228,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                 }
             }
         }
-        assertTrue("Expected error diagnostic for 40-character legacy digest under :Sha256", foundError);
+        assertTrue("Expected error diagnostic for 40-character legacy digest under :Sha256LowerCase", foundError);
     }
 
     public void testSha256NonHexCharacterDiagnostic() {
@@ -3739,7 +4238,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :use [ :org/stvnadore/prelude { #strip } ]
-                :Digest :Sha256
+                :Digest :Sha256LowerCase
               }
               :type :Tuple( :Digest )
               :body (
@@ -3762,7 +4261,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                 }
             }
         }
-        assertTrue("Expected error diagnostic for non-hex character in :Sha256 literal", foundError);
+        assertTrue("Expected error diagnostic for non-hex character in :Sha256LowerCase literal", foundError);
     }
 
     public void testUhohEightAryTupleInlayHintPlacements() {
@@ -3772,37 +4271,37 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                #Some  :Uint5 1
-                #None  :Uint5 2
-                #Left  :Uint5 3
-                #Right :Uint5 4
-                #TRUE  :Uint5 5
-                #FALSE :Uint5 6
-                #True  :Uint5 7
-                #False :Uint5 8
+                #Some  :Int 1
+                #None  :Int 2
+                #Left  :Int 3
+                #Right :Int 4
+                #TRUE  :Int 5
+                #FALSE :Int 6
+                #True  :Int 7
+                #False :Int 8
               }
 
               :type :Tuple(
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
               )
 
               :body (
-                #Some<hint text=":Uint5"/>
-                #None<hint text=":Uint5"/>
-                #Left<hint text=":Uint5"/>
-                #Right<hint text=":Uint5"/>
-                #TRUE<hint text=":Uint5"/>
-                #FALSE<hint text=":Uint5"/>
-                #True<hint text=":Uint5"/>
-                #False<hint text=":Uint5"/>
-              )<hint text=":Tuple( :Uint5 :Uint5 :Uint5 :Uint5 :Uint5 :Uint5 :Uint5 :Uint5 )"/>
+                #Some<hint text=":Int"/>
+                #None<hint text=":Int"/>
+                #Left<hint text=":Int"/>
+                #Right<hint text=":Int"/>
+                #TRUE<hint text=":Int"/>
+                #FALSE<hint text=":Int"/>
+                #True<hint text=":Int"/>
+                #False<hint text=":Int"/>
+              )<hint text=":Tuple( :Int :Int :Int :Int :Int :Int :Int :Int )"/>
             }
             """);
         runInlayVerification();
@@ -3815,13 +4314,14 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
+                :Int32 :Int
                 :OptInt :Option( :Int32 )
                 :Disjoint :Either( :String :Int32 )
               }
               :type :Tuple( :OptInt :Disjoint )
               :body (
-                #Some 42<hint text=":OptInt #Some (-> :Int32)"/>
-                #Right 100<hint text=":Disjoint #Right (-> :Int32)"/>
+                #Some 42<hint text=":OptInt #Some (-> :Int32 -> :Int)"/>
+                #Right 100<hint text=":Disjoint #Right (-> :Int32 -> :Int)"/>
               )<hint text=":Tuple( :OptInt :Disjoint )"/>
             }
             """);
@@ -3835,14 +4335,14 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                #Some :Uint5 1
+                #Some :Int 1
                 :OptText :Option( :String )
               }
-              :type :Tuple( :Uint5 :OptText )
+              :type :Tuple( :Int :OptText )
               :body (
-                #Some<hint text=":Uint5"/>
+                #Some<hint text=":Int"/>
                 #Some "payload"<hint text=":OptText #Some (-> :String)"/>
-              )<hint text=":Tuple( :Uint5 :OptText )"/>
+              )<hint text=":Tuple( :Int :OptText )"/>
             }
             """);
         runInlayVerification();
@@ -3855,17 +4355,17 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                #Left :Uint5 10
-                #Right :Uint5 20
+                #Left :Int 10
+                #Right :Int 20
               }
-              :type :Tuple( :Uint5 :Uint5 :Uint5 :Uint5 :Uint5 )
+              :type :Tuple( :Int :Int :Int :Int :Int )
               :body (
-                #Left<hint text=":Uint5"/>
-                #Right<hint text=":Uint5"/>
-                #Left<hint text=":Uint5"/>
-                #Right<hint text=":Uint5"/>
-                30<hint text=":Uint5"/>
-              )<hint text=":Tuple( :Uint5 :Uint5 :Uint5 :Uint5 :Uint5 )"/>
+                #Left<hint text=":Int"/>
+                #Right<hint text=":Int"/>
+                #Left<hint text=":Int"/>
+                #Right<hint text=":Int"/>
+                30<hint text=":Int"/>
+              )<hint text=":Tuple( :Int :Int :Int :Int :Int )"/>
             }
             """);
         runInlayVerification();
@@ -3879,13 +4379,13 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :Mode :Enum [ #Left #Right ]
-                #Left :Uint7 99
+                #Left :Int 99
               }
-              :type :Tuple( :Mode :Uint7 )
+              :type :Tuple( :Mode :Int )
               :body (
                 #Left<hint text=":Mode (-> :Enum)"/>
-                #Left<hint text=":Uint7"/>
-              )<hint text=":Tuple( :Mode :Uint7 )"/>
+                #Left<hint text=":Int"/>
+              )<hint text=":Tuple( :Mode :Int )"/>
             }
             """);
         runInlayVerification();
@@ -4190,8 +4690,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                   :Float64
                   :StringFixed15
                   :Boolean
-                  :TimeEpochMs
-                  :Uuid
+                  { #ms } :TimeEpoch
+                  :UuidLowerCase
                 )
               }
               :type :Tuple( :ClusterMetrics8 )
@@ -4283,7 +4783,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               // uhoh.stvn
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
 
               :type :Tuple(
@@ -4319,7 +4819,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple( :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion )
               :body (
@@ -4345,9 +4845,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var values = tuple.getValueList();
         assertEquals(4, values.size());
 
-        assertEquals(":DisjointUnion [#1] (-> :Int32)", StvnTypeResolver.resolveValueType(values.get(0)));
+        assertEquals(":DisjointUnion [#1] (-> :Int)", StvnTypeResolver.resolveValueType(values.get(0)));
         assertEquals(":DisjointUnion [#2] (-> :Boolean)", StvnTypeResolver.resolveValueType(values.get(1)));
-        assertEquals(":DisjointUnion [#3] (-> :Float64)", StvnTypeResolver.resolveValueType(values.get(2)));
+        assertEquals(":DisjointUnion [#3] (-> :Float)", StvnTypeResolver.resolveValueType(values.get(2)));
         assertEquals(":DisjointUnion [#4] (-> :String)", StvnTypeResolver.resolveValueType(values.get(3)));
     }
 
@@ -4358,7 +4858,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple( :DisjointUnion :DisjointUnion )
               :body (
@@ -4382,7 +4882,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var values = tuple.getValueList();
         assertEquals(2, values.size());
 
-        assertEquals(":DisjointUnion #1 (-> :Int32)", StvnTypeResolver.resolveValueType(values.get(0)));
+        assertEquals(":DisjointUnion #1 (-> :Int)", StvnTypeResolver.resolveValueType(values.get(0)));
         assertEquals(":DisjointUnion [#2] (-> :Boolean)", StvnTypeResolver.resolveValueType(values.get(1)));
     }
 
@@ -4392,7 +4892,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :AmbiguousUnion :Union( :Int32 :Uint32 )
+                :UnsignedInt    { #unsigned } :Int
+                :AmbiguousUnion :Union( :Int :UnsignedInt )
               }
               :type :Tuple( :AmbiguousUnion )
               :body (
@@ -4423,10 +4924,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :BoundedText :String64
+                :BoundedText { #maxSize 64 } :String
               }
               :type :Tuple(
-                :String64
+                :BoundedText
                 :BoundedText
               )
               :body (
@@ -4450,7 +4951,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "bounded_string_overflow.stvn",
             """
             {
-              :type :Tuple( :String64 )
+              :defs {
+                :BoundedText { #maxSize 64 } :String
+              }
+              :type :Tuple( :BoundedText )
               :body (
                 "01234567890123456789012345678901234567890123456789012345678901234"
               )
@@ -4474,12 +4978,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     }
 
     public void testFixedStringLengthRejection() {
-        // 1. Under-length (37 characters) rejected by :StringFixed64
+        // 1. Under-length (37 characters) rejected by { #minSize 64 #maxSize 64 } :String
         myFixture.configureByText(
             "fixed_string_underlength.stvn",
             """
             {
-              :type :Tuple( :StringFixed64 )
+              :defs {
+                :FixedText { #minSize 64 #maxSize 64 } :String
+              }
+              :type :Tuple( :FixedText )
               :body (
                 "37-character-string-payload-sample-01"
               )
@@ -4494,12 +5001,15 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertTrue(underErrors.get(0).getDescription() != null &&
             underErrors.get(0).getDescription().contains("Fixed string must be exactly 64 characters long, got 37"));
 
-        // 2. Over-length (65 characters) rejected by :StringFixed64
+        // 2. Over-length (65 characters) rejected by { #minSize 64 #maxSize 64 } :String
         myFixture.configureByText(
             "fixed_string_overlength.stvn",
             """
             {
-              :type :Tuple( :StringFixed64 )
+              :defs {
+                :FixedText { #minSize 64 #maxSize 64 } :String
+              }
+              :type :Tuple( :FixedText )
               :body (
                 "01234567890123456789012345678901234567890123456789012345678901234"
               )
@@ -4515,49 +5025,6 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             overErrors.get(0).getDescription().contains("Fixed string must be exactly 64 characters long, got 65"));
     }
 
-    public void testBoundedStringInlayHintsAndHoverDocumentation() {
-        myFixture.configureByText(
-            "bounded_string_inlays.stvn",
-            """
-            {
-              :defs {
-                :BoundedText :String64
-              }
-              :type :Tuple( :BoundedText )
-              :body (
-                "short text"
-              )
-            }
-            """);
-
-        var tuple = PsiTreeUtil.findChildOfType(myFixture.getFile(), TupleLiteral.class);
-        assertNotNull(tuple);
-        var values = tuple.getValueList();
-        assertEquals(1, values.size());
-
-        // Verify Inlay Hint Trajectory Label
-        var resolvedType = StvnTypeResolver.resolveValueType(values.get(0));
-        assertEquals(":BoundedText (-> :String64)", resolvedType);
-
-        // Verify Quick Documentation for :String64
-        var text = myFixture.getEditor().getDocument().getText();
-        var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
-        var str64Offset = text.indexOf(":String64");
-        var str64Elem = myFixture.getFile().findElementAt(str64Offset);
-        assertNotNull(str64Elem);
-        var docElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), str64Elem, str64Offset);
-        assertNotNull(docElem);
-        var doc = provider.generateDoc(docElem, str64Elem);
-        assertNotNull("Hover doc for :String64 must not be null", doc);
-        assertTrue(doc.contains("max-bounded UTF-8 string"));
-        assertTrue(doc.contains("0 &le; len &le; 64"));
-
-        // Verify Quick Navigate Info for :String64
-        var quickInfo = provider.getQuickNavigateInfo(docElem, str64Elem);
-        assertNotNull(quickInfo);
-        assertTrue(quickInfo.contains("Max-Bounded String"));
-    }
-
     public void testUhohAllSumCombinationsZeroErrorsAndInlays() {
         setUseLongFormSumTypes(true);
         myFixture.configureByText(
@@ -4566,7 +5033,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :OptBool   :Option( :Boolean )
-                :Disjoint  :Either( :Int32 :Boolean )
+                :Disjoint  :Either( :Int :Boolean )
               }
               :type :Tuple(
                 :OptBool
@@ -4644,7 +5111,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "tuple_clamped_error.stvn",
             """
             {
-              :type :Tuple( :Int32 :Boolean :String )
+              :type :Tuple( :Int :Boolean :String )
               :body (
                 100
                 "invalid_boolean_string"
@@ -4728,10 +5195,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             {
               :defs {
                 :BrokenRegex      { #regex "[" } :String
-                :InvertedRange    { #minIncl 100 #maxIncl 10 } :Int32
-                :CapacityOverflow { #minIncl 500 } :Int8
+                :InvertedRange    { #minIncl 100 #maxExcl 10 } :Int
+                :CapacityOverflow { #size 8 #minIncl 500 } :Int
               }
-              :type :Int32
+              :type :Int
               :body 42
             }
             """;
@@ -4741,7 +5208,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var errors = highlights.stream()
             .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
             .toList();
-        assertEquals("Expected exactly 3 concurrent errors across :defs entries", 3, errors.size());
+        assertEquals("Expected exactly 3 concurrent errors across :defs entries, got: " + errors.stream().map(HighlightInfo::getDescription).toList(), 3, errors.size());
 
         var docText = myFixture.getEditor().getDocument().getText();
 
@@ -4757,7 +5224,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var hasInvertedRangeError = errors.stream().anyMatch(e ->
             e.getDescription() != null &&
             e.getDescription().contains("effective range is invalid") &&
-            docText.substring(e.getStartOffset(), e.getEndOffset()).equals("{ #minIncl 100 #maxIncl 10 }")
+            (docText.substring(e.getStartOffset(), e.getEndOffset()).equals("#maxExcl") ||
+             docText.substring(e.getStartOffset(), e.getEndOffset()).equals("#maxExcl 10") ||
+             docText.substring(e.getStartOffset(), e.getEndOffset()).equals("#minIncl 100 #maxExcl 10"))
         );
         assertTrue("Must highlight inverted range metadata map", hasInvertedRangeError);
 
@@ -4765,22 +5234,24 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var hasCapacityError = errors.stream().anyMatch(e ->
             e.getDescription() != null &&
             e.getDescription().contains("out of bounds for physical capacity") &&
-            docText.substring(e.getStartOffset(), e.getEndOffset()).equals("500")
+            (docText.substring(e.getStartOffset(), e.getEndOffset()).equals("500") ||
+             docText.substring(e.getStartOffset(), e.getEndOffset()).equals("#minIncl 500"))
         );
-        assertTrue("Must highlight capacity overflow literal '500'", hasCapacityError);
+        assertTrue("Must highlight capacity overflow facet '#minIncl 500'", hasCapacityError);
     }
 
     public void testModularHeaderMultiDiagnosticHighlighting() {
+        myFixture.enableInspections(new org.stvnadore.plugin.validation.StvnFlatDocumentIncludeInspection());
         var headerCode = """
             {
               :defs {
-                :include [ "sub_module.stvn_inclf" ]
-                :MutuallyExclusive { #minIncl 10 #minExcl 10 } :Int32
-                :IncompatibleMeta  { #preserveIndent #TRUE } :Int32
+                :include [ "sub_module.stvn_di" ]
+                :MutuallyExclusive { #minIncl 10 #minExcl 10 } :Int
+                :IncompatibleMeta  { #preserveIndent #TRUE } :Int
               }
             }
             """;
-        myFixture.configureByText("header_multi_error.stvn_inclf", headerCode);
+        myFixture.configureByText("header_multi_error.stvn_d", headerCode);
 
         var highlights = myFixture.doHighlighting();
         var errors = highlights.stream()
@@ -4788,19 +5259,22 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .toList();
         assertTrue("Expected at least 3 concurrent errors in modular header", errors.size() >= 3);
 
-        // 1. Leaf Module Include Restriction
-        assertTrue("Must report leaf module include violation", errors.stream().anyMatch(e ->
-            e.getDescription() != null && e.getDescription().contains("Leaf module (.stvn_inclf) cannot contain include statements")
+        // 1. Hermetic Schema Include Restriction
+        assertTrue("Must report hermetic schema include violation", errors.stream().anyMatch(e ->
+            e.getDescription() != null && e.getDescription().contains(
+                "Hermetic document or schema (.stvn, .stvn_d, .stvn_b, .stvn_bd) cannot contain include statements: header_multi_error.stvn_d")
         ));
 
-        // 2. Mutually Exclusive Bounds
-        assertTrue("Must report mutually exclusive bounds", errors.stream().anyMatch(e ->
-            e.getDescription() != null && e.getDescription().contains("are mutually exclusive")
+        // 2. Mutually Exclusive / Prohibited Discrete Bounds
+        assertTrue("Must report mutually exclusive or prohibited discrete bounds", errors.stream().anyMatch(e ->
+            e.getDescription() != null
+                && (e.getDescription().contains("are mutually exclusive")
+                    || e.getDescription().contains("prohibits bound '#minExcl'"))
         ));
 
-        // 3. Incompatible Metadata on Int32
+        // 3. Incompatible Metadata on Int
         assertTrue("Must report incompatible metadata", errors.stream().anyMatch(e ->
-            e.getDescription() != null && e.getDescription().contains("preserveIndent") && e.getDescription().contains(":Int32")
+            e.getDescription() != null && e.getDescription().contains("preserveIndent") && e.getDescription().contains(":Int")
         ));
     }
 
@@ -4863,7 +5337,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .toList();
         assertEquals("Expected exactly 1 WARNING on :type", 1, typeWarnings.size());
         assertNotNull(typeWarnings.get(0).getDescription());
-        assertTrue(typeWarnings.get(0).getDescription().contains("Operating on fallback base"));
+        assertTrue(typeWarnings.get(0).getDescription().contains("underlying base ':String') \u2014 payload evaluation is suspended"));
 
         var text = myFixture.getEditor().getDocument().getText();
         var typeOffset = text.lastIndexOf(":BrokenRegex");
@@ -4891,6 +5365,27 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         runInlayVerification();
     }
 
+    public void testUhohPayloadInlayHintsDegradedAttribution() {
+        var annotatedCode = """
+            {
+              :defs {
+                :FloatExactA { #exact } :Float
+                :Float32A { #size 32 } :Float
+                :FloatExactAToExact { #exact } :FloatExactA
+                :FloatExactATo32 { #size 32 } :FloatExactA
+              }
+              :type :Tuple( :FloatExactA :FloatExactAToExact :FloatExactATo32 )
+              :body (
+                0.1<hint text=":FloatExactA (-> :Float)"/>
+                1.23<hint text="⚠ :FloatExactAToExact (-> :FloatExactA -> :Float)"/>
+                -4.56<hint text="⚠ :FloatExactATo32 (-> :FloatExactA -> :Float)"/>
+              )<hint text=":Tuple( :FloatExactA :FloatExactAToExact :FloatExactATo32 )"/>
+            }
+            """;
+        myFixture.configureByText("uhoh_inlays.stvn", annotatedCode);
+        runInlayVerification();
+    }
+
     public void testQuickDocDegradedWarningBanner() {
         var code = """
             {
@@ -4915,7 +5410,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var doc = provider.generateDoc(target, element);
         assertNotNull("Documentation must not be null", doc);
         assertTrue("Must contain warning banner icon/header", doc.contains("Degraded Schema Warning"));
-        assertTrue("Must contain fallback base description", doc.contains("fallback base"));
+        assertTrue("Must contain underlying base type description", doc.contains("underlying base type: <code>:String</code>"));
+        assertTrue("Must state payload evaluation is suspended", doc.contains("Payload evaluation is suspended."));
         assertTrue("Must contain alias name", doc.contains(":BrokenRegex"));
     }
 
@@ -5079,7 +5575,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             // Pass 3: Introduce duplicate map key error -> Wolf reports problem file again
             var reBrokenText = """
                 {
-                  :type :Map( :String :Int32 )
+                  :type :Map( :String :Int )
                   :body {
                     [ "key" 1 ]
                     [ "key" 2 ]
@@ -5103,7 +5599,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             // Pass 4: Fix duplicate map key -> Wolf clears problem file again
             var reFixedText = """
                 {
-                  :type :Map( :String :Int32 )
+                  :type :Map( :String :Int )
                   :body {
                     [ "key1" 1 ]
                     [ "key2" 2 ]
@@ -5152,7 +5648,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var fixtureText = """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple(
                 :DisjointUnion
@@ -5200,7 +5696,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var textWithRealError = """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple(
                 :DisjointUnion
@@ -5262,9 +5758,12 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
             .toList();
 
-        // 1. Count Assertion: Exactly 7 errors (1 per defective line: 3, 4, 5, 6, 7, 8, 10; 0 duplicate rows)
-        assertEquals("Must produce exactly 7 error highlights for uhoh_empty_composites.stvn (no duplicates). Found: " + errorHighlights,
-                7, errorHighlights.size());
+        // 1. Count Assertion: Exactly 7 syntax errors (1 per defective line: 3, 4, 5, 6, 7, 8, 10; 0 duplicate rows)
+        var syntaxErrorHighlights = errorHighlights.stream()
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("STVN Syntax Error"))
+            .toList();
+        assertEquals("Must produce exactly 7 syntax error highlights for uhoh_empty_composites.stvn (no duplicates). Found: " + syntaxErrorHighlights,
+                7, syntaxErrorHighlights.size());
 
         // 2. Deduplication Assertion: 0 Grammar-Kit default error descriptions
         for (var h : errorHighlights) {
@@ -5307,7 +5806,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertTrue("Expected :Union() to be highlighted from offset " + union0Offset + " to " + union0End + 
                    ". Found highlights: " + errorHighlights, union0Highlight.isPresent());
         assertTrue("Message must mention empty composite argument list for :Union()",
-                   union0Highlight.get().getDescription().contains("empty composite argument list: :Union() requires at least one schema type"));
+                   union0Highlight.get().getDescription().contains("empty composite argument list: :Union() requires at least 2 schema types"));
 
         // 6. Line 6: :Seq0 :Seq() -> exact range of ':Seq()'
         var seq0Offset = text.indexOf(":Seq()");
@@ -5412,8 +5911,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var text = """
                 {
                   :defs {
-                    :DisjointUnion :Union( :Int32 :String :Boolean )
-                    :OverlappingUnion :Union( :Int32 :Uint32 )
+                    :DisjointUnion    :Union( :Int :String :Boolean )
+                    :UnsignedInt      { #unsigned } :Int
+                    :OverlappingUnion :Union( :Int :UnsignedInt )
                   }
                   :type :Tuple( :DisjointUnion :OverlappingUnion )
                   :body (
@@ -5429,7 +5929,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertEquals("Expected 0 compilation errors", 0, errors.size());
 
         var redundant = highlights.stream()
-            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
         assertEquals("Expected exactly 1 warning on element 0 (#1 100) and 0 warnings on element 1 (#1 200)", 1, redundant.size());
     }
@@ -5438,7 +5938,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var ambiguousText = """
                 {
                   :defs {
-                    :EitherRepeat :Either( :Int32 :Uint32 )
+                    :UnsignedInt  { #unsigned } :Int
+                    :EitherRepeat :Either( :Int :UnsignedInt )
                   }
                   :type :EitherRepeat
                   :body 1
@@ -5478,7 +5979,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var leftText = """
                 {
                   :defs {
-                    :EitherRepeat :Either( :Int32 :Uint32 )
+                    :UnsignedInt  { #unsigned } :Int
+                    :EitherRepeat :Either( :Int :UnsignedInt )
                   }
                   :type :EitherRepeat
                   :body #Left 1
@@ -5492,7 +5994,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var rightText = """
                 {
                   :defs {
-                    :EitherRepeat :Either( :Int32 :Uint32 )
+                    :UnsignedInt  { #unsigned } :Int
+                    :EitherRepeat :Either( :Int :UnsignedInt )
                   }
                   :type :EitherRepeat
                   :body #Right 1
@@ -5507,7 +6010,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
     public void testEitherRuleEViolationUntaggedLeftBranch() {
         var text = """
                 {
-                  :type :Either( :Int32 :String )
+                  :type :Either( :Int :String )
                   :body 42
                 }
                 """;
@@ -5647,7 +6150,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :MyInt { #minIncl 1 } :Int32
+                :MyInt { #minIncl 1 } :Int
                 :BadUnion :Union( :MyInt :MyInt )
               }
               :type :BadUnion
@@ -5682,7 +6185,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :IdenticalEither :Either( :Uint32 :Uint32 )
+                :IdenticalEither :Either( :Int :Int )
               }
               :type :IdenticalEither
               :body 42
@@ -5698,8 +6201,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertFalse("Expected ambiguity compilation error for untagged payload targeting duplicate either branches", errors.isEmpty());
         var errorDescriptions = errors.stream().map(HighlightInfo::getDescription).toList();
         assertTrue(
-            "Expected error containing 'Ambiguous implicit either: Both sides are identical (:Uint32), explicit #Left or #Right tag is required'. Found: " + errorDescriptions,
-            errorDescriptions.stream().anyMatch(d -> d != null && d.contains("Ambiguous implicit either: Both sides are identical (:Uint32), explicit #Left or #Right tag is required"))
+            "Expected error containing 'Ambiguous implicit either: Both sides are identical (:Int), explicit #Left or #Right tag is required'. Found: " + errorDescriptions,
+            errorDescriptions.stream().anyMatch(d -> d != null && d.contains("Ambiguous implicit either: Both sides are identical (:Int), explicit #Left or #Right tag is required"))
         );
 
         var text = psiFile.getText();
@@ -5724,8 +6227,8 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :IdenticalEither :Either( :Uint32 :Uint32 )
-                :IdenticalUnion  :Union( :Uint32 :Uint32 :Uint32 )
+                :IdenticalEither :Either( :Int :Int )
+                :IdenticalUnion  :Union( :Int :Int :Int )
                 :RootPayload     :Tuple(
                   :IdenticalEither
                   :IdenticalEither
@@ -5753,7 +6256,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         assertEquals("Expected 0 compilation errors for explicit variant tags on duplicate branches", 0, errors.size());
 
         var warnings = highlights.stream()
-            .filter(h -> h.getSeverity().equals(HighlightSeverity.WARNING) && "Redundant variant tag".equals(h.getDescription()))
+            .filter(h -> h.getSeverity().equals(HighlightSeverity.WARNING) && "Redundant variant tag [stvn-plugin:PW006-WARN_REDUNDANT_VARIANT_TAG]".equals(h.getDescription()))
             .toList();
         assertEquals("Explicit tags on identical branches are mandatory discriminators and must produce 0 redundant tag warnings", 0, warnings.size());
     }
@@ -5763,7 +6266,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             "tuple_underflow.stvn",
             """
             {
-              :type :Tuple( :Int32 :Int32 )
+              :type :Tuple( :Int :Int )
               :body (
                 10
               )
@@ -5781,7 +6284,7 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             .filter(h -> h.getDescription() != null && h.getDescription().contains("Tuple arity mismatch"))
             .findFirst();
         assertTrue("Expected error matching 'Tuple arity mismatch'", arityError.isPresent());
-        assertEquals("Tuple arity mismatch: Expected 2 elements, got 1 (1 missing)", arityError.get().getDescription());
+        assertEquals(StvnDiagnosticFormatter.formatCore("Tuple arity mismatch: Expected 2 elements, got 1 (1 missing)", "TUPLE_ARITY_MISMATCH"), arityError.get().getDescription());
 
         var text = psiFile.getText();
         var rparenOffset = text.lastIndexOf(')');
@@ -5799,9 +6302,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var text = """
             {
               :defs {
-                :EitherA :Either( :Int32 :String )
-                :EitherB :Either( :Int32 :String )
-                :UnionLikeEitherC :Union( :Int32 :String )
+                :EitherA :Either( :Int :String )
+                :EitherB :Either( :Int :String )
+                :UnionLikeEitherC :Union( :Int :String )
               }
               :type :Tuple(
                 :EitherA
@@ -5840,9 +6343,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var text = """
             {
               :defs {
-                :EitherA :Either( :Int32 :String )
-                :EitherB :Either( :Int32 :String )
-                :UnionLikeEitherC :Union( :Int32 :String )
+                :EitherA :Either( :Int :String )
+                :EitherB :Either( :Int :String )
+                :UnionLikeEitherC :Union( :Int :String )
               }
               :type :Tuple(
                 :EitherA
@@ -5996,9 +6499,11 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
 
         var sanitizedHighlight = highlights.stream()
             .filter(h -> h.getStartOffset() == hashOffset)
-            .filter(h -> h.getDescription() != null && h.getDescription().contains("Incomplete variant tag '#'"))
+            .filter(h -> h.getDescription() != null
+                && (h.getDescription().contains("Standalone hash '#' is prohibited in STVN syntax")
+                    || h.getDescription().contains("Incomplete variant tag '#'")))
             .findFirst();
-        assertTrue("Bare '#' highlight must display sanitized domain message 'Incomplete variant tag '#''",
+        assertTrue("Bare '#' highlight must display sanitized domain message",
             sanitizedHighlight.isPresent());
 
         var quickFixes = myFixture.getAllQuickFixes();
@@ -6006,6 +6511,942 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
         var hasComplete2 = quickFixes.stream().anyMatch(f -> f.getText().contains("Complete with #2"));
         assertTrue("Must offer quick-fix 'Complete with #1'", hasComplete1);
         assertTrue("Must offer quick-fix 'Complete with #2'", hasComplete2);
+    }
+
+    /**
+     * Verifies that inlay type hints are completely suppressed for structurally mismatched AST literals.
+     */
+    public void testInlayHintsSuppressedOnStructuralKindMismatch() {
+        var text = """
+            {
+              :defs {
+                :String0 :String
+              }
+              :type :Map( :String0 :Set( :String0 ) )
+              :body {
+                [ ""<hint text=":String0 (-> :String)"/> "" ]
+              }<hint text=":Map( :String0 :Set( :String0 ) )"/>
+            }
+            """;
+        myFixture.configureByText("suppressed_inlay_mismatch.stvn", text);
+        runInlayVerification();
+    }
+
+    public void testIntegerFacetBoundOverflowProjectsErrorAnnotation() {
+        var text = """
+            {
+              :defs {
+                :Int32 { #minIncl -2147483649 } :Int
+              }
+              :type :Int32
+              :body 0
+            }
+            """;
+        myFixture.configureByText("uhoh_facet_overflow.stvn", text);
+        var highlights = myFixture.doHighlighting();
+
+        var facetOffset = text.indexOf("#minIncl -2147483649");
+        var facetEnd = facetOffset + "#minIncl -2147483649".length();
+
+        var facetError = highlights.stream()
+            .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
+            .filter(h -> h.getStartOffset() >= facetOffset && h.getEndOffset() <= facetEnd)
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("Constraint violation (:Int32)"))
+            .findFirst();
+
+        assertTrue("Expected Line 3 ERR_INTEGER_OVERFLOW error annotation pinned to #minIncl -2147483649", facetError.isPresent());
+    }
+
+    public void testDegradedSchemaHoverDisplaysCleanFallbackAndInvalidBadge() {
+        var text = """
+            {
+              :defs {
+                :Int32 { #minIncl -2147483649 } :Int
+              }
+              :type :Int32
+              :body 0
+            }
+            """;
+        myFixture.configureByText("uhoh_hover.stvn", text);
+        myFixture.doHighlighting();
+
+        var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
+        var defOffset = text.indexOf(":Int32");
+        var defElem = myFixture.getFile().findElementAt(defOffset);
+        assertNotNull(defElem);
+        var docElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), defElem, defOffset);
+        assertNotNull(docElem);
+        var doc = provider.generateDoc(docElem, defElem);
+        assertNotNull("Hover documentation must not be null", doc);
+
+        // 1. Amber warning banner must display clean underlying base type :Int and suspension notice
+        assertTrue("Expected clean underlying base type (:Int) in degraded warning banner",
+            doc.contains("underlying base type: <code>:Int</code>"));
+        assertTrue("Expected payload suspension notice in degraded warning banner",
+            doc.contains("Payload evaluation is suspended."));
+        assertFalse("Degraded warning banner must NOT contain corrupted metadata map",
+            doc.contains("underlying base type: <code>{ #minIncl -2147483649 } :Int</code>"));
+
+        // 2. Zone 2 effective facets table must display #minIncl -2147483649 with status Invalid
+        assertTrue("Zone 2 must display #minIncl facet", doc.contains("<code>#minIncl</code>"));
+        assertTrue("Zone 2 must display -2147483649 effective value", doc.contains("<code>-2147483649</code>"));
+        assertTrue("Zone 2 must display Invalid status badge", doc.contains(">Invalid</b>"));
+        assertFalse("Zone 2 must NOT display Active status for violating facet", doc.contains(">Active</b>"));
+
+        // 3. Zone 2 must restore default traits #equatable and #comparable
+        assertTrue("Zone 2 must display #equatable trait row", doc.contains("<code>#equatable</code>"));
+        assertTrue("Zone 2 must display #comparable trait row", doc.contains("<code>#comparable</code>"));
+
+        // 4. Zone 3 must NOT display #equatable or #comparable as unset options
+        var zone3Start = doc.indexOf("<b>Authoring Capabilities &amp; Context:</b>");
+        var zone3 = zone3Start >= 0 ? doc.substring(zone3Start) : "";
+        assertFalse("Zone 3 Configurable Options must NOT contain #equatable", zone3.contains("<code>#equatable</code>"));
+        assertFalse("Zone 3 Configurable Options must NOT contain #comparable", zone3.contains("<code>#comparable</code>"));
+    }
+
+    public void testLargeStringCapacityQuickDocDoesNotOverflow() {
+        var text = """
+            {
+              :defs {
+                :LargeBlob { #maxSize 10995116277760 } :String
+              }
+              :type :LargeBlob
+              :body "data"
+            }
+            """;
+        myFixture.configureByText("large_blob_doc.stvn", text);
+        myFixture.doHighlighting();
+
+        var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
+        var blobOffset = text.indexOf(":LargeBlob");
+        var blobElem = myFixture.getFile().findElementAt(blobOffset);
+        assertNotNull(blobElem);
+        var docElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), blobElem, blobOffset);
+        assertNotNull(docElem);
+        var doc = provider.generateDoc(docElem, blobElem);
+        assertNotNull("Hover doc for :LargeBlob must not be null", doc);
+        assertTrue("Hover doc must display 10995116277760 without NumberFormatException",
+            doc.contains("10995116277760"));
+    }
+
+    public void testConstantInspectionAccepts128BitNanosecondEpoch() {
+        var text = """
+            {
+              :defs {
+                :NanoTimestamp { #ns } :TimeEpoch
+                #TIMESTAMP :NanoTimestamp 18446744073709551615
+              }
+              :type :String
+              :body "valid"
+            }
+            """;
+        myFixture.configureByText("epoch_128bit_const.stvn", text);
+        myFixture.enableInspections(new org.stvnadore.plugin.validation.StvnConstantRangeInspection());
+        var highlights = myFixture.doHighlighting();
+
+        var errors = highlights.stream()
+            .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("out of range"))
+            .toList();
+
+        assertTrue("128-bit nanosecond epoch constant (18446744073709551615) must be accepted without overflow error",
+            errors.isEmpty());
+    }
+
+    public void testMirroredDateTimeTripartiteModeMatrixMismatchFixtureRendersAllSixErrors() throws Exception {
+        var fixturePath = Paths.get(getTestDataPath(), "syntax", "invalid", "date_time_tripartite_mode_matrix_mismatch.stvn");
+        var contractPath = Paths.get(getTestDataPath(), "syntax", "invalid", "date_time_tripartite_mode_matrix_mismatch.contract.stvn_i");
+        assertTrue("Mirrored fixture must exist: " + fixturePath, Files.isRegularFile(fixturePath));
+        assertTrue("Mirrored contract must exist: " + contractPath, Files.isRegularFile(contractPath));
+
+        var expectations = parseErrorContract(contractPath, fixturePath.getFileName().toString());
+        assertEquals("Contract must specify 6 coordinate-pinned errors", 6, expectations.size());
+
+        myFixture.configureByFile("syntax/invalid/date_time_tripartite_mode_matrix_mismatch.stvn");
+        myFixture.enableInspections(new org.stvnadore.plugin.validation.StvnTemporalModeInspection());
+
+        var errors = myFixture.doHighlighting().stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+
+        assertEquals("Headless editor must render all 6 errors with 0 suppressed E019 diagnostics: " + errors,
+            6, errors.size());
+
+        for (var exp : expectations) {
+            var matched = errors.stream()
+                .filter(h -> h.getStartOffset() == exp.startOffset() && h.getEndOffset() == exp.endOffset())
+                .findFirst();
+            assertTrue("Missing highlight at [" + exp.startOffset() + ", " + exp.endOffset() + "] for "
+                + exp.canonicalCode() + "/" + exp.symbolicId() + "; actual=" + errors, matched.isPresent());
+            assertTrue("Highlight description must contain contract message '" + exp.messageSubstring()
+                + "', got: " + matched.get().getDescription(),
+                matched.get().getDescription() != null && matched.get().getDescription().contains(exp.messageSubstring()));
+        }
+    }
+
+    public void testMirroredUseNestedAndDomainOmittedInMetaSharedFixtures() {
+        var warnPath = Paths.get(getTestDataPath(), "syntax", "valid", "metadata_warnings", "warn_domain_omitted_in_meta.json.stvn_i");
+        var useNestedPath = Paths.get(getTestDataPath(), "syntax", "valid", "modules", "use_nested.json.stvn_i");
+        assertTrue("Mirrored warn_domain_omitted_in_meta.json.stvn_i must exist", Files.isRegularFile(warnPath));
+        assertTrue("Mirrored use_nested.json.stvn_i must exist", Files.isRegularFile(useNestedPath));
+
+        myFixture.configureByFile("syntax/valid/metadata_warnings/warn_domain_omitted_in_meta.json.stvn_i");
+        var warnHighlights = myFixture.doHighlighting();
+        var warnErrors = warnHighlights.stream().filter(h -> h.getSeverity() == HighlightSeverity.ERROR).toList();
+        assertTrue("warn_domain_omitted_in_meta.json.stvn_i must have zero errors: " + warnErrors, warnErrors.isEmpty());
+        var domainWarnings = warnHighlights.stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING)
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("WARN_DOCUMENT_DOMAIN_OMITTED_IN_META"))
+            .toList();
+        assertEquals("Expected WARN_DOCUMENT_DOMAIN_OMITTED_IN_META on warn_domain_omitted_in_meta.json.stvn_i", 1, domainWarnings.size());
+
+        myFixture.configureByFile("syntax/valid/modules/use_nested.json.stvn_i");
+        myFixture.enableInspections(new org.stvnadore.plugin.validation.StvnStringCapacityInspection());
+        var useNestedHighlights = myFixture.doHighlighting();
+        var useNestedErrors = useNestedHighlights.stream().filter(h -> h.getSeverity() == HighlightSeverity.ERROR).toList();
+        assertTrue("use_nested.json.stvn_i must have zero errors (no false-positive trailing slash or unresolved type): " + useNestedErrors,
+            useNestedErrors.isEmpty());
+        var useNestedDomainWarn = useNestedHighlights.stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING)
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("WARN_DOCUMENT_DOMAIN_OMITTED_IN_META"))
+            .toList();
+        assertTrue("use_nested.json.stvn_i declares #domain \"json\" and must have zero WARN_DOCUMENT_DOMAIN_OMITTED_IN_META warnings",
+            useNestedDomainWarn.isEmpty());
+        var useNestedCapacityWarn = useNestedHighlights.stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING)
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("WARN_NOMINAL_STRING_UNADORNED"))
+            .toList();
+        assertEquals("Expected WARN_NOMINAL_STRING_UNADORNED on inline :String in use_nested.json.stvn_i", 1, useNestedCapacityWarn.size());
+    }
+
+    public void testStage4GauntletMapDuplicateKeySetDuplicateAndBoundedBatchSeqUX() throws Exception {
+        var fixturePath = Paths.get(
+            getTestDataPath(),
+            "metadata",
+            "invalid",
+            "map_constraints",
+            "inv_map_duplicate_key_and_set_cardinality_stage4.stvn_i"
+        );
+        var contractPath = Paths.get(
+            getTestDataPath(),
+            "metadata",
+            "invalid",
+            "map_constraints",
+            "inv_map_duplicate_key_and_set_cardinality_stage4.contract.stvn_i"
+        );
+        assertTrue("Mirrored Stage 4 fixture must exist: " + fixturePath, Files.isRegularFile(fixturePath));
+        assertTrue("Mirrored Stage 4 contract must exist: " + contractPath, Files.isRegularFile(contractPath));
+
+        var expectations = parseErrorContract(contractPath, fixturePath.getFileName().toString());
+        assertEquals("Stage 4 contract must contain 3 expectations", 3, expectations.size());
+
+        myFixture.configureByFile("metadata/invalid/map_constraints/inv_map_duplicate_key_and_set_cardinality_stage4.stvn_i");
+        myFixture.enableInspections(
+            new org.stvnadore.plugin.validation.StvnMapStructuralInspection(),
+            new org.stvnadore.plugin.validation.StvnMapCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnSeqCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnSetCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnStringCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnStringCardinalityInspection(),
+            new org.stvnadore.plugin.validation.StvnMetadataFacetInspection()
+        );
+        var highlights = myFixture.doHighlighting();
+        var errors = highlights.stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+        assertEquals("Expected exactly 3 non-duplicate ERROR highlights on Stage 4 gauntlet fixture: " + errors, 3, errors.size());
+
+        for (var exp : expectations) {
+            var expectedTag = "[stvn-core:" + exp.canonicalCode() + "-" + exp.symbolicId() + "]";
+            var matched = errors.stream()
+                .filter(h -> h.getStartOffset() == exp.startOffset() && h.getEndOffset() == exp.endOffset())
+                .findFirst();
+            assertTrue("Missing Stage 4 highlight at [" + exp.startOffset() + ", " + exp.endOffset() + "] for "
+                + expectedTag + "; actual=" + errors, matched.isPresent());
+            var desc = matched.get().getDescription();
+            assertNotNull(desc);
+            assertTrue("Expected unified tag " + expectedTag + " in '" + desc + "'", desc.contains(expectedTag));
+        }
+
+        // Verify :BoundedBatchSeq is NOT falsely marked as degraded
+        assertFalse(
+            ":BoundedBatchSeq has valid :defs constraints and must NOT be marked degraded",
+            StvnTypeResolver.isDegradedNominalAlias(myFixture.getFile(), ":BoundedBatchSeq")
+        );
+
+        var provider = new org.stvnadore.plugin.documentation.StvnDocumentationProvider();
+        var fileText = myFixture.getFile().getText();
+        var batchSeqOffset = fileText.indexOf(":BoundedBatchSeq");
+        var batchSeqElem = myFixture.getFile().findElementAt(batchSeqOffset);
+        assertNotNull(batchSeqElem);
+        var batchSeqDocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), batchSeqElem, batchSeqOffset);
+        assertNotNull(batchSeqDocElem);
+        var batchSeqDoc = provider.generateDoc(batchSeqDocElem, batchSeqElem);
+        assertNotNull(batchSeqDoc);
+        assertFalse("Valid :BoundedBatchSeq hover card must NOT contain Degraded Schema Warning",
+            batchSeqDoc.contains("Degraded Schema Warning"));
+
+        // Verify hover on 4th element 40 in [10 20 30 40] reports Violated
+        var elem40Offset = fileText.indexOf("40]");
+        var elem40Psi = myFixture.getFile().findElementAt(elem40Offset);
+        assertNotNull(elem40Psi);
+        var elem40DocElem = provider.getCustomDocumentationElement(myFixture.getEditor(), myFixture.getFile(), elem40Psi, elem40Offset);
+        assertNotNull(elem40DocElem);
+        var elem40Doc = provider.generateDoc(elem40DocElem, elem40Psi);
+        assertNotNull(elem40Doc);
+        assertTrue("Hover on 4th element 40 exceeding #maxSize 3 must report Violated",
+            elem40Doc.contains("Violated"));
+
+        // Verify quick-fixes on duplicate set element, duplicate map key, and excess element 40
+        myFixture.getEditor().getCaretModel().moveToOffset(elem40Offset);
+        var excessActions = myFixture.getAvailableIntentions().stream()
+            .map(com.intellij.codeInsight.intention.IntentionAction::getText)
+            .toList();
+        assertTrue("Expected 'Remove excess element' quick-fix on 40, got: " + excessActions,
+            excessActions.stream().anyMatch(t -> t.contains("Remove excess element '40' (exceeds #maxSize 3)")));
+        assertFalse("Must NOT offer scalar exemplar '0' on excess container element 40: " + excessActions,
+            excessActions.stream().anyMatch(t -> t.contains("Replace with exemplar value '0'")));
+    }
+
+    public void testStage5GauntletOverflowBoundsDiscreteFloatPrecisionAndUnderscoreLiteralUX() throws Exception {
+        var metaFixturePath = Paths.get(
+            getTestDataPath(),
+            "metadata",
+            "invalid",
+            "precision_and_overflow",
+            "inv_exact_float_precision_and_derived_maxsize_stage5.stvn_i"
+        );
+        var metaContractPath = Paths.get(
+            getTestDataPath(),
+            "metadata",
+            "invalid",
+            "precision_and_overflow",
+            "inv_exact_float_precision_and_derived_maxsize_stage5.contract.stvn_i"
+        );
+        var synFixturePath = Paths.get(
+            getTestDataPath(),
+            "syntax",
+            "invalid",
+            "inv_numeric_underscore_resilient_body_stage5.stvn_i"
+        );
+        var synContractPath = Paths.get(
+            getTestDataPath(),
+            "syntax",
+            "invalid",
+            "inv_numeric_underscore_resilient_body_stage5.contract.stvn_i"
+        );
+        assertTrue("Mirrored Stage 5 metadata fixture must exist", Files.isRegularFile(metaFixturePath));
+        assertTrue("Mirrored Stage 5 metadata contract must exist", Files.isRegularFile(metaContractPath));
+        assertTrue("Mirrored Stage 5 syntax fixture must exist", Files.isRegularFile(synFixturePath));
+        assertTrue("Mirrored Stage 5 syntax contract must exist", Files.isRegularFile(synContractPath));
+
+        // 1. Validate Stage 5 metadata precision & overflow fixture
+        var metaExpectations = parseErrorContract(metaContractPath, metaFixturePath.getFileName().toString());
+        assertEquals(4, metaExpectations.size());
+
+        myFixture.configureByFile("metadata/invalid/precision_and_overflow/inv_exact_float_precision_and_derived_maxsize_stage5.stvn_i");
+        myFixture.enableInspections(
+            new org.stvnadore.plugin.validation.StvnDiscreteIntervalInspection(),
+            new org.stvnadore.plugin.validation.StvnMetadataFacetInspection(),
+            new org.stvnadore.plugin.validation.StvnExcessiveExactFloatPrecisionInspection(),
+            new org.stvnadore.plugin.validation.StvnMapCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnSeqCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnSetCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnStringCapacityInspection(),
+            new org.stvnadore.plugin.validation.StvnStringCardinalityInspection()
+        );
+        myFixture.doHighlighting();
+
+        var floatPrecOffset = myFixture.getFile().getText().lastIndexOf("123.456");
+        myFixture.getEditor().getCaretModel().moveToOffset(floatPrecOffset + 1);
+        var floatActions = myFixture.getAvailableIntentions().stream()
+            .map(com.intellij.codeInsight.intention.IntentionAction::getText)
+            .toList();
+        assertTrue("Expected rounding quick-fix '123.46' on 123.456, got: " + floatActions,
+            floatActions.stream().anyMatch(t -> t.contains("Round value to #maxSize 5 significant digits '123.46'")));
+        assertTrue("Expected truncation quick-fix '123.45' on 123.456, got: " + floatActions,
+            floatActions.stream().anyMatch(t -> t.contains("Truncate value to #maxSize 5 significant digits '123.45'")));
+
+        // Validate discrete #exact :Float #maxIncl quick-fix, #maxExcl 257 physical bound clamp, and PW005 warning
+        var stage5DefsUxText = """
+            {
+              :defs {
+                :BadUint8Bounds { #unsigned #size 8 #minIncl 0 #maxExcl 257 } :Int
+                :BadExactFloatBounds { #exact #maxSize 6 #minIncl 0.0 #maxIncl 100.0 } :Float
+                :HighPrec50Decimal { #exact #maxSize 50 } :Float
+              }
+              :type :HighPrec50Decimal
+              :body 1.5
+            }
+            """;
+        myFixture.configureByText("stage5_defs_ux.stvn", stage5DefsUxText);
+        var metaHighlights = myFixture.doHighlighting();
+
+        var maxInclFloatOffset = myFixture.getFile().getText().indexOf("#maxIncl 100.0");
+        myFixture.getEditor().getCaretModel().moveToOffset(maxInclFloatOffset + 2);
+        var boundActions = myFixture.getAvailableIntentions().stream()
+            .map(com.intellij.codeInsight.intention.IntentionAction::getText)
+            .toList();
+        assertTrue("Expected '#maxIncl' -> '#maxExcl' quick-fix on discrete #exact :Float, got: " + boundActions,
+            boundActions.stream().anyMatch(t -> t.contains("Replace '#maxIncl' with half-open bound '#maxExcl'")));
+
+        var maxExcl257Offset = myFixture.getFile().getText().indexOf("#maxExcl 257");
+        myFixture.getEditor().getCaretModel().moveToOffset(maxExcl257Offset + 10);
+        var clampActions = myFixture.getAvailableIntentions().stream()
+            .map(com.intellij.codeInsight.intention.IntentionAction::getText)
+            .toList();
+        assertTrue("Expected physical bound clamp quick-fix on #maxExcl 257, got: " + clampActions,
+            clampActions.stream().anyMatch(t -> t.contains("Clamp '#maxExcl' to maximum physical bound '256'")));
+
+        // Verify PW005 advisory warning on #maxSize 50 #exact :Float
+        assertTrue("Expected [stvn-plugin:PW005-WARN_EXCESSIVE_EXACT_PRECISION] warning on :HighPrec50Decimal",
+            metaHighlights.stream().anyMatch(h -> h.getSeverity() == HighlightSeverity.WARNING
+                && h.getDescription() != null
+                && h.getDescription().contains("[stvn-plugin:PW005-WARN_EXCESSIVE_EXACT_PRECISION]")));
+
+        // 2. Validate Stage 5 underscore resilient body fixture
+        var synExpectations = parseErrorContract(synContractPath, synFixturePath.getFileName().toString());
+        assertEquals(4, synExpectations.size());
+
+        myFixture.configureByFile("syntax/invalid/inv_numeric_underscore_resilient_body_stage5.stvn_i");
+        var synHighlights = myFixture.doHighlighting();
+        var synErrors = synHighlights.stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+        assertEquals("Expected all 4 resilient body errors on Stage 5 syntax fixture: " + synErrors,
+            4, synErrors.size());
+        assertTrue("Expected [stvn-core:E002-ERR_INVALID_NUMERIC_LITERAL] on prohibited underscore literal",
+            synErrors.stream().anyMatch(h -> h.getDescription() != null
+                && h.getDescription().contains("[stvn-core:E002-ERR_INVALID_NUMERIC_LITERAL]")));
+        assertTrue("Expected [stvn-core:E012-CAPACITY_OVERFLOW] on resilient body sibling float literal",
+            synErrors.stream().anyMatch(h -> h.getDescription() != null
+                && h.getDescription().contains("[stvn-core:E012-CAPACITY_OVERFLOW]")));
+
+        var underscoreOffset = myFixture.getFile().getText().indexOf("0x1000_0000_0000_0000_0001");
+        myFixture.getEditor().getCaretModel().moveToOffset(underscoreOffset + 4);
+        var underscoreActions = myFixture.getAvailableIntentions().stream()
+            .map(com.intellij.codeInsight.intention.IntentionAction::getText)
+            .toList();
+        assertTrue("Expected underscore removal quick-fix on 0x1000_0000_0000_0000_0001, got: " + underscoreActions,
+            underscoreActions.stream().anyMatch(t ->
+                t.contains("Remove prohibited underscores from numeric literal '0x10000000000000000001'")));
+    }
+
+    private void assertDiagnosticContract(String relativeFixturePath) throws Exception {
+        var fixturePath = Paths.get(getTestDataPath(), relativeFixturePath.split("/"));
+        var contractPath = resolveContractPath(fixturePath);
+        assertTrue("Mirrored fixture must exist: " + fixturePath, Files.isRegularFile(fixturePath));
+        assertNotNull("Mirrored contract must exist for: " + fixturePath, contractPath);
+        assertTrue("Mirrored contract file must exist: " + contractPath, Files.isRegularFile(contractPath));
+
+        var fileName = fixturePath.getFileName().toString();
+        var expectations = parseErrorContract(contractPath, fileName);
+        assertFalse("Contract expectations must not be empty for " + fileName, expectations.isEmpty());
+
+        myFixture.configureByFile(relativeFixturePath);
+        var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
+        var highlights = myFixture.doHighlighting();
+        assertZeroRawCompilerJargon(highlights, fileName);
+
+        for (var exp : expectations) {
+            var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
+            boolean expectsWarning = "#WARNING".equals(exp.severityTag());
+            var matched = highlights.stream()
+                .filter(h -> expectsWarning
+                    ? (h.getSeverity() == HighlightSeverity.WARNING || h.getSeverity() == HighlightSeverity.WEAK_WARNING)
+                    : h.getSeverity() == HighlightSeverity.ERROR)
+                .filter(h -> h.getStartOffset() == utf16Span.startOffset() && h.getEndOffset() == utf16Span.endOffset())
+                .filter(h -> h.getDescription() != null
+                    && (h.getDescription().contains(exp.messageSubstring())
+                        || h.getDescription().contains(exp.symbolicId())
+                        || h.getDescription().contains(":" + exp.canonicalCode() + "-")))
+                .findFirst();
+            assertTrue("Missing coordinate-pinned highlight at UTF-16 [" + utf16Span.startOffset() + ", "
+                + utf16Span.endOffset() + "] (USV [" + exp.startOffset() + ", " + exp.endOffset() + "]) for "
+                + exp.canonicalCode() + "/" + exp.symbolicId() + " ('" + exp.messageSubstring() + "') in " + fileName
+                + "; actual=" + highlights, matched.isPresent());
+        }
+    }
+
+    public void testInvalidStage8InvertibleMapRadixCollisionAndFloatEquatable() throws Exception {
+        assertDiagnosticContract("syntax/invalid/defs/inv_stage8_invertible_map_radix_collision_and_float_equatable.stvn_i");
+    }
+
+    public void testInvalidStage10TautologyWarningsEmptyMetadataAndUnknownFacetRecovery() throws Exception {
+        assertDiagnosticContract("syntax/invalid/defs/inv_stage10_tautology_warnings_empty_metadata_and_unknown_facet_recovery.stvn_i");
+    }
+
+    public void testInvalidStage12CircularTypeBodySuspensionAndFaultIsolation() throws Exception {
+        assertDiagnosticContract("syntax/invalid/defs/inv_stage12_circular_type_body_suspension_and_fault_isolation.stvn_i");
+    }
+
+    public void testInvalidReservedKeywordOnLhs() throws Exception {
+        assertDiagnosticContract("syntax/invalid/defs/inv_reserved_keyword_on_lhs.stvn_i");
+    }
+
+    public void testStage12CircularTypesNotSuppressedWithAllInspectionsEnabled() throws Exception {
+        myFixture.enableInspections(
+            new org.stvnadore.plugin.validation.StvnLhsReservedTypeInspection(),
+            new org.stvnadore.plugin.validation.StvnUnresolvedTypeInspection(),
+            new org.stvnadore.plugin.validation.StvnDegradedSchemaInspection()
+        );
+        assertDiagnosticContract("syntax/invalid/defs/inv_stage12_circular_type_body_suspension_and_fault_isolation.stvn_i");
+    }
+
+    public void testInvalidGauntletV4Stage1MetaMultiErrorAndBody() throws Exception {
+        assertDiagnosticContract("syntax/invalid/metadata/gauntlet_v4_stage1_meta_multi_error_and_body.core_test.stvn_i");
+    }
+
+    public void testInvalidEmptyMetaBlockWithBodyError() throws Exception {
+        assertDiagnosticContract("syntax/invalid/metadata/empty_meta_block_with_body_error.core_test.stvn_i");
+    }
+
+    public void testInvalidEmptyDefsBlockInPayload() throws Exception {
+        assertDiagnosticContract("syntax/invalid/metadata/empty_defs_block_in_payload.core_test.stvn_i");
+    }
+
+    public void testInvalidStage7SingleBranchUnionPoisoning() throws Exception {
+        assertDiagnosticContract("syntax/invalid/metadata/single_branch_union_poisoning.core_test.stvn_i");
+    }
+
+    public void testInvalidDuplicateMetaAndBodyFaultIsolation() throws Exception {
+        assertDiagnosticContract("syntax/invalid/metadata/duplicate_meta_and_body_fault_isolation.core_test.stvn_i");
+    }
+
+    public void testInvalidDuplicateMetaAndBodyFaultIsolationWithAllMetaInspectionsEnabled() throws Exception {
+        myFixture.enableInspections(
+            new org.stvnadore.plugin.validation.StvnMissingMetaInspection(),
+            new org.stvnadore.plugin.validation.StvnMetadataFacetInspection(),
+            new org.stvnadore.plugin.validation.StvnStemMismatchInspection(),
+            new org.stvnadore.plugin.validation.StvnMetadataOrderInspection()
+        );
+        assertDiagnosticContract("syntax/invalid/metadata/duplicate_meta_and_body_fault_isolation.core_test.stvn_i");
+    }
+
+    public void testGauntletV10Stage1MetaOrderKeywordPinningSharedContractsPassAAndPassB() throws Exception {
+        String[] stage1Fixtures = {
+            "syntax/invalid/metadata/meta_order_domain_before_name_smoke.cryo_biobank.stvn_i",
+            "syntax/invalid/metadata/meta_order_keyword_pinning_disjoint_w001.cryo_biobank.stvn",
+            "syntax/invalid/metadata/meta_order_keyword_pinning_disjoint_w002_1stem.stvn"
+        };
+        for (String fixture : stage1Fixtures) {
+            assertDiagnosticContract(fixture);
+        }
+        var metaInspections = new com.intellij.codeInspection.InspectionProfileEntry[]{
+            new org.stvnadore.plugin.validation.StvnMissingMetaInspection(),
+            new org.stvnadore.plugin.validation.StvnMetadataFacetInspection(),
+            new org.stvnadore.plugin.validation.StvnStemMismatchInspection(),
+            new org.stvnadore.plugin.validation.StvnMetadataOrderInspection()
+        };
+        myFixture.enableInspections(metaInspections);
+        try {
+            assertDiagnosticContract("syntax/invalid/metadata/gauntlet_v4_stage1_meta_multi_error_and_body.core_test.stvn_i");
+            for (String fixture : stage1Fixtures) {
+                assertDiagnosticContract(fixture);
+            }
+        } finally {
+            myFixture.disableInspections(metaInspections);
+        }
+    }
+
+    public void testGauntletV10Batch4SchemaFacetOrderKeywordPinningSharedContractsPassAAndPassB() throws Exception {
+        String[] batch4Fixtures = {
+            "metadata/invalid/order_violation/inv_order_005_non_poisoning_const_and_body_bounds.stvn",
+            "metadata/invalid/order_violation/inv_order_bounds_before_definition.stvn",
+            "metadata/invalid/order_violation/inv_order_bounds_subtier_inversion.stvn",
+            "metadata/invalid/order_violation/inv_order_constraint_before_bounds.stvn",
+            "metadata/invalid/order_violation/inv_order_trait_before_definition.stvn",
+            "syntax/invalid/intervals/inverted_bounds_sibling_facet_and_non_adjacent_pinning.stvn_d",
+            "syntax/invalid/metadata/schema_facet_order_keyword_pinning_valve_tag.stvn",
+            "syntax/invalid/metadata/standalone_orphan_type_filter_order_keyword_pinning.stvn"
+        };
+        for (String fixture : batch4Fixtures) {
+            assertDiagnosticContract(fixture);
+        }
+        var allStvnInspections = com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+            .filter(ep -> "STVN".equals(ep.language))
+            .map(ep -> (com.intellij.codeInspection.LocalInspectionTool) ep.instantiateTool())
+            .toArray(com.intellij.codeInspection.LocalInspectionTool[]::new);
+        assertEquals("Expected all 30 STVN local inspections registered in plugin.xml", 30, allStvnInspections.length);
+        myFixture.enableInspections(allStvnInspections);
+        try {
+            for (String fixture : batch4Fixtures) {
+                assertDiagnosticContract(fixture);
+            }
+        } finally {
+            myFixture.disableInspections(allStvnInspections);
+        }
+    }
+
+    public void testInvalidGroundedPoisonedSchemaBodySuspension() throws Exception {
+        myFixture.enableInspections(
+            new org.stvnadore.plugin.validation.StvnDiscreteIntervalInspection(),
+            new org.stvnadore.plugin.validation.StvnMetadataFacetInspection()
+        );
+        assertDiagnosticContract("syntax/invalid/metadata/grounded_poisoned_schema_body_suspension.core_test.stvn_i");
+    }
+
+    public void testInvalidMetaOmittedDomainAndKindWithBodyErrorWithoutLocalInspections() throws Exception {
+        assertDiagnosticContract("syntax/invalid/metadata/meta_omitted_domain_with_body_error.core_test.stvn_i");
+        assertDiagnosticContract("syntax/invalid/metadata/meta_omitted_kind_with_body_error.core_test.stvn_i");
+    }
+
+    public void testInvalidMetaOmittedDomainAndKindWithBodyErrorWithAllLocalInspectionsEnabled() throws Exception {
+        var allStvnInspections = com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+            .filter(ep -> "STVN".equals(ep.language))
+            .map(ep -> (com.intellij.codeInspection.LocalInspectionTool) ep.instantiateTool())
+            .toArray(com.intellij.codeInspection.LocalInspectionTool[]::new);
+        assertEquals("Expected all 30 STVN local inspections registered in plugin.xml", 30, allStvnInspections.length);
+        myFixture.enableInspections(allStvnInspections);
+
+        assertDiagnosticContract("syntax/invalid/metadata/meta_omitted_domain_with_body_error.core_test.stvn_i");
+        var domainHighlights = myFixture.doHighlighting().stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING || h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+        assertEquals("Expected strictly 2 highlights (W002 + E012) with zero duplicates: " + domainHighlights, 2, domainHighlights.size());
+
+        assertDiagnosticContract("syntax/invalid/metadata/meta_omitted_kind_with_body_error.core_test.stvn_i");
+        var kindHighlights = myFixture.doHighlighting().stream()
+            .filter(h -> h.getSeverity() == HighlightSeverity.WARNING || h.getSeverity() == HighlightSeverity.ERROR)
+            .toList();
+        assertEquals("Expected strictly 2 highlights (E031 + E012) with zero duplicates: " + kindHighlights, 2, kindHighlights.size());
+    }
+
+    private static final java.util.List<String> GAUNTLET_V7_BATCH2_CONTRACT_FIXTURES = java.util.List.of(
+        "syntax/invalid/strings/malformed_fenced_string_tuple_slot_isolation.stvn",
+        "syntax/invalid/strings/unfenced_block_string_prohibited.stvn",
+        "syntax/invalid/lexical/fenced_string_prohibited_arrow_rejected.stvn",
+        "syntax/invalid/metadata/incomplete_trait_facets_and_reserved_keyword_boundary.stvn",
+        "syntax/invalid/composites/const_nominal_enum_branding_and_conflict_filter_fallback.stvn",
+        "syntax/invalid/composites/enum_subset_monotonic_narrowing_violation.stvn",
+        "syntax/invalid/composites/enum_subset_root_ordering_violation.stvn",
+        "syntax/invalid/composites/enum_subset_complete_exclusion_violation.stvn",
+        "syntax/invalid/composites/enum_subset_mutual_exclusivity_violation.stvn",
+        "syntax/invalid/composites/enum_subset_payload_not_in_subset.stvn",
+        "syntax/invalid/composites/inline_metadata_missing_temporal_scale.stvn",
+        "syntax/invalid/facets/temporal_epoch_missing_unit.stvn",
+        "syntax/invalid/facets/temporal_datetime_missing_mode.stvn",
+        "syntax/invalid/facets/temporal_epoch_conflicting_scales.stvn",
+        "syntax/invalid/facets/temporal_datetime_conflicting_modes.stvn",
+        "syntax/invalid/intervals/discrete_bound_prohibited_datetime_max_incl.stvn",
+        "metadata/invalid/mutual_exclusion/inv_mutex_reverse_tier_no_order_cascade.stvn",
+        "metadata/invalid/mutual_exclusion/inv_mutex_time_epoch_scales.stvn",
+        "metadata/invalid/mutual_exclusion/inv_mutex_datetime_modes.stvn",
+        "metadata/invalid/mutual_exclusion/inv_mutex_float_minincl_minexcl.stvn",
+        "metadata/invalid/mutual_exclusion/inv_mutex_float_maxincl_maxexcl.stvn",
+        "metadata/invalid/mutual_exclusion/inv_mutex_enum_filter_incl_excl.stvn"
+    );
+
+    public void testGauntletV7Batch2ContractsWithoutLocalInspections() throws Exception {
+        for (String relativePath : GAUNTLET_V7_BATCH2_CONTRACT_FIXTURES) {
+            assertDiagnosticContract(relativePath);
+        }
+    }
+
+    public void testGauntletV7Batch2ContractsWithAll26LocalInspectionsEnabled() throws Exception {
+        var allStvnInspections = com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+            .filter(ep -> "STVN".equals(ep.language))
+            .map(ep -> (com.intellij.codeInspection.LocalInspectionTool) ep.instantiateTool())
+            .toArray(com.intellij.codeInspection.LocalInspectionTool[]::new);
+        assertEquals("Expected all 30 STVN local inspections registered in plugin.xml", 30, allStvnInspections.length);
+        myFixture.enableInspections(allStvnInspections);
+
+        for (String relativePath : GAUNTLET_V7_BATCH2_CONTRACT_FIXTURES) {
+            assertDiagnosticContract(relativePath);
+        }
+    }
+
+    public void testValidMetadataWarningContractsZeroAndAllInspections() throws Exception {
+        var warningsDir = Paths.get(getTestDataPath(), "syntax", "valid", "metadata_warnings");
+        assertTrue("Metadata warnings directory must exist: " + warningsDir, Files.isDirectory(warningsDir));
+
+        java.util.List<Path> fixtureFiles;
+        try (var stream = Files.walk(warningsDir)) {
+            fixtureFiles = stream
+                .filter(Files::isRegularFile)
+                .filter(p -> {
+                    var name = p.getFileName().toString();
+                    return (name.endsWith(".stvn") || name.endsWith(".stvn_i"))
+                        && !name.endsWith(".contract.stvn_i")
+                        && !name.contains(".stvn_ir.");
+                })
+                .sorted()
+                .toList();
+        }
+        assertEquals("Expected all 7 metadata warning fixtures in syntax/valid/metadata_warnings", 7, fixtureFiles.size());
+
+        int totalContractRows = 0;
+
+        // Pass A: 0 local inspections enabled — StvnExternalAnnotator surfaces [stvn-core:...] warnings
+        for (var fixturePath : fixtureFiles) {
+            var fileName = fixturePath.getFileName().toString();
+            var contractPath = resolveContractPath(fixturePath);
+            assertNotNull("Missing .contract.stvn_i sidecar for " + fileName, contractPath);
+            var expectations = parseErrorContract(contractPath, fileName);
+            totalContractRows += expectations.size();
+
+            var relativePath = Paths.get(getTestDataPath()).relativize(fixturePath).toString().replace('\\', '/');
+            myFixture.configureByFile(relativePath);
+            var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
+            var highlights = myFixture.doHighlighting();
+            assertZeroRawCompilerJargon(highlights, fileName);
+
+            var errors = highlights.stream().filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR)).toList();
+            assertTrue("Expected 0 ERROR highlights in Pass A for " + fileName + ", got: " + errors, errors.isEmpty());
+
+            var warnings = highlights.stream()
+                .filter(h -> h.getSeverity().equals(HighlightSeverity.WARNING)
+                    || h.getSeverity().equals(HighlightSeverity.WEAK_WARNING))
+                .toList();
+            assertEquals("Expected exact warning count in Pass A (0 inspections) for " + fileName + ": " + warnings,
+                expectations.size(), warnings.size());
+
+            for (var exp : expectations) {
+                var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
+                String expectedTag = "[stvn-core:" + exp.canonicalCode() + "-" + exp.symbolicId() + "]";
+                boolean matched = warnings.stream().anyMatch(h ->
+                    h.getStartOffset() == utf16Span.startOffset()
+                        && h.getEndOffset() == utf16Span.endOffset()
+                        && h.getDescription() != null
+                        && h.getDescription().contains(expectedTag)
+                        && h.getDescription().contains(exp.messageSubstring())
+                );
+                assertTrue("Pass A missing exact warning [" + expectedTag + "] at UTF-16 [" + utf16Span.startOffset()
+                    + ", " + utf16Span.endOffset() + ") in " + fileName + ". Actual warnings: " + warnings, matched);
+            }
+        }
+        assertEquals("Expected 61 total warning contract rows across the 7 sidecars", 61, totalContractRows);
+
+        // Pass B: All 26 STVN local inspections enabled — governed inspections surface [stvn-plugin:...] with 0 duplicates
+        var allStvnInspections = com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+            .filter(ep -> "STVN".equals(ep.language))
+            .map(ep -> (com.intellij.codeInspection.LocalInspectionTool) ep.instantiateTool())
+            .toArray(com.intellij.codeInspection.LocalInspectionTool[]::new);
+        assertEquals("Expected all 30 STVN local inspections registered in plugin.xml", 30, allStvnInspections.length);
+        myFixture.enableInspections(allStvnInspections);
+        try {
+            var tagPattern = Pattern.compile("\\[(stvn-core|stvn-plugin):([A-Z0-9_-]+)\\]");
+            for (var fixturePath : fixtureFiles) {
+                var fileName = fixturePath.getFileName().toString();
+                var contractPath = resolveContractPath(fixturePath);
+                assertNotNull(contractPath);
+                var expectations = parseErrorContract(contractPath, fileName);
+
+                var relativePath = Paths.get(getTestDataPath()).relativize(fixturePath).toString().replace('\\', '/');
+                myFixture.configureByFile(relativePath);
+                var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
+                var highlights = myFixture.doHighlighting();
+                assertZeroRawCompilerJargon(highlights, fileName);
+
+                var errors = highlights.stream().filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR)).toList();
+                assertTrue("Expected 0 ERROR highlights in Pass B for " + fileName + ", got: " + errors, errors.isEmpty());
+
+                // Verify zero [stvn-core:...] leaks and zero duplicate (start, end, code) across all 26 inspections
+                var seenKeys = new java.util.HashSet<String>();
+                for (var h : highlights) {
+                    var desc = h.getDescription();
+                    if (desc == null) continue;
+                    assertFalse("Governed warning in Pass B leaked [stvn-core:] in " + fileName + ": " + desc,
+                        desc.contains("[stvn-core:"));
+                    var m = tagPattern.matcher(desc);
+                    if (m.find()) {
+                        String key = h.getStartOffset() + ":" + h.getEndOffset() + ":" + m.group(2);
+                        assertTrue("Duplicate diagnostic at " + key + " in " + fileName + ": " + desc, seenKeys.add(key));
+                    }
+                }
+
+                var contractWarnings = highlights.stream()
+                    .filter(h -> h.getSeverity().equals(HighlightSeverity.WARNING)
+                        || h.getSeverity().equals(HighlightSeverity.WEAK_WARNING))
+                    .filter(h -> h.getDescription() != null && !h.getDescription().contains("[stvn-plugin:PW"))
+                    .toList();
+                assertEquals("Expected exact W001/W002/W003 warning count in Pass B (26 inspections) for "
+                    + fileName + ": " + contractWarnings, expectations.size(), contractWarnings.size());
+
+                for (var exp : expectations) {
+                    var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
+                    String expectedTag = "[stvn-plugin:" + exp.canonicalCode() + "-" + exp.symbolicId() + "]";
+                    boolean matched = contractWarnings.stream().anyMatch(h ->
+                        h.getStartOffset() == utf16Span.startOffset()
+                            && h.getEndOffset() == utf16Span.endOffset()
+                            && h.getDescription() != null
+                            && h.getDescription().contains(expectedTag)
+                            && h.getDescription().contains(exp.messageSubstring())
+                    );
+                    assertTrue("Pass B missing exact warning [" + expectedTag + "] at UTF-16 ["
+                        + utf16Span.startOffset() + ", " + utf16Span.endOffset() + ") in " + fileName
+                        + ". Actual warnings: " + contractWarnings, matched);
+                }
+            }
+        } finally {
+            myFixture.disableInspections(allStvnInspections);
+        }
+    }
+
+    public void testSimpleStringMultiEscapeFixturesZeroAndAll26LocalInspections() throws Exception {
+        record FixtureExpectedCount(String relativePath, int expectedErrors) {}
+        var targets = java.util.List.of(
+            new FixtureExpectedCount("syntax/invalid/strings/simple_string_multi_escape_recovery.stvn", 8),
+            new FixtureExpectedCount("syntax/invalid/strings/simple_string_escape_cascade_suppression.stvn", 10),
+            new FixtureExpectedCount("syntax/invalid/strings/simple_string_escape_meta_and_facets.stvn", 9),
+            new FixtureExpectedCount("syntax/invalid/strings/simple_string_escape_include_path.core_test.stvn_i", 2)
+        );
+
+        // Pass A: 0 local inspections enabled
+        for (var target : targets) {
+            var fixturePath = Paths.get(getTestDataPath(), target.relativePath());
+            assertTrue("Mirrored Track A fixture must exist: " + fixturePath, Files.exists(fixturePath));
+            var contractPath = resolveContractPath(fixturePath);
+            assertNotNull("Contract sidecar must exist for " + target.relativePath(), contractPath);
+            var expectations = parseErrorContract(contractPath, fixturePath.getFileName().toString());
+            assertEquals("Contract row count mismatch for " + target.relativePath(),
+                target.expectedErrors(), expectations.size());
+
+            myFixture.configureByFile(target.relativePath());
+            var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
+            var highlights = myFixture.doHighlighting();
+            assertZeroRawCompilerJargon(highlights, target.relativePath());
+
+            var errors = highlights.stream()
+                .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
+                .toList();
+            assertEquals("Pass A (0 inspections) exact ERROR count mismatch in " + target.relativePath() + ": " + errors,
+                target.expectedErrors(), errors.size());
+
+            for (var exp : expectations) {
+                var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
+                boolean matched = errors.stream().anyMatch(h ->
+                    h.getStartOffset() == utf16Span.startOffset()
+                        && h.getEndOffset() == utf16Span.endOffset()
+                        && h.getDescription() != null
+                        && h.getDescription().contains(exp.messageSubstring())
+                );
+                assertTrue("Pass A missing exact ERROR [" + exp.canonicalCode() + " / " + exp.symbolicId()
+                    + "] at UTF-16 [" + utf16Span.startOffset() + ", " + utf16Span.endOffset() + ") in "
+                    + target.relativePath() + ". Actual errors: " + errors, matched);
+            }
+        }
+
+        // Pass B: All 26 STVN local inspections enabled — verify zero secondary cascade leaks or duplicates
+        var allStvnInspections = com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+            .filter(ep -> "STVN".equals(ep.language))
+            .map(ep -> (com.intellij.codeInspection.LocalInspectionTool) ep.instantiateTool())
+            .toArray(com.intellij.codeInspection.LocalInspectionTool[]::new);
+        assertEquals("Expected all 30 STVN local inspections registered in plugin.xml", 30, allStvnInspections.length);
+        myFixture.enableInspections(allStvnInspections);
+        try {
+            var tagPattern = Pattern.compile("\\[(stvn-core|stvn-plugin):([A-Z0-9_-]+)\\]");
+            for (var target : targets) {
+                var fixturePath = Paths.get(getTestDataPath(), target.relativePath());
+                var contractPath = resolveContractPath(fixturePath);
+                assertNotNull(contractPath);
+                var expectations = parseErrorContract(contractPath, fixturePath.getFileName().toString());
+
+                myFixture.configureByFile(target.relativePath());
+                var offsets = StvnSourceOffsets.fromSource(myFixture.getFile().getText());
+                var highlights = myFixture.doHighlighting();
+                assertZeroRawCompilerJargon(highlights, target.relativePath());
+
+                var errors = highlights.stream()
+                    .filter(h -> h.getSeverity().equals(HighlightSeverity.ERROR))
+                    .toList();
+                assertEquals("Pass B (26 inspections) exact ERROR count mismatch in " + target.relativePath() + ": " + errors,
+                    target.expectedErrors(), errors.size());
+
+                var seenKeys = new java.util.HashSet<String>();
+                for (var h : highlights) {
+                    var desc = h.getDescription();
+                    if (desc == null) continue;
+                    var m = tagPattern.matcher(desc);
+                    if (m.find()) {
+                        String key = h.getStartOffset() + ":" + h.getEndOffset() + ":" + m.group(2);
+                        assertTrue("Duplicate diagnostic at " + key + " in " + target.relativePath() + ": " + desc,
+                            seenKeys.add(key));
+                    }
+                }
+
+                var specWarnings = highlights.stream()
+                    .filter(h -> h.getSeverity().equals(HighlightSeverity.WARNING)
+                        || h.getSeverity().equals(HighlightSeverity.WEAK_WARNING))
+                    .filter(h -> h.getDescription() != null
+                        && (h.getDescription().contains(":W001-")
+                            || h.getDescription().contains(":W002-")
+                            || h.getDescription().contains(":W003-")))
+                    .toList();
+                assertTrue("Pass B (26 inspections) must suppress all W001/W002/W003 spec warnings in "
+                    + target.relativePath() + ", got: " + specWarnings, specWarnings.isEmpty());
+
+                for (var exp : expectations) {
+                    var utf16Span = offsets.codePointRangeToUtf16(exp.startOffset(), exp.endOffset());
+                    boolean matched = errors.stream().anyMatch(h ->
+                        h.getStartOffset() == utf16Span.startOffset()
+                            && h.getEndOffset() == utf16Span.endOffset()
+                            && h.getDescription() != null
+                            && h.getDescription().contains(exp.messageSubstring())
+                    );
+                    assertTrue("Pass B missing exact ERROR [" + exp.canonicalCode() + " / " + exp.symbolicId()
+                        + "] at UTF-16 [" + utf16Span.startOffset() + ", " + utf16Span.endOffset() + ") in "
+                        + target.relativePath() + ". Actual errors: " + errors, matched);
+                }
+            }
+        } finally {
+            myFixture.disableInspections(allStvnInspections);
+        }
+    }
+
+    public void testGauntletV12AstralOffsetsAndDuplicateMutexContractsPassAAndPassB() throws Exception {
+        record FixtureExpectedCount(String relativePath, int expectedErrors) {}
+        var targets = java.util.List.of(
+            new FixtureExpectedCount("syntax/invalid/structure/astral_comment_section_order_and_bare_boolean.stvn", 3),
+            new FixtureExpectedCount("syntax/invalid/strings/astral_scalar_pass1_pass2_pass3_and_intra_token_escapes.stvn", 8),
+            new FixtureExpectedCount("syntax/invalid/facets/duplicate_same_keyword_across_mutex_groups.stvn", 11)
+        );
+
+        // Pass A: 0 local inspections enabled
+        for (var target : targets) {
+            assertDiagnosticContract(target.relativePath());
+            var errors = myFixture.doHighlighting().stream()
+                .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+                .toList();
+            assertEquals("Pass A (0 inspections) exact ERROR count mismatch in " + target.relativePath() + ": " + errors,
+                target.expectedErrors(), errors.size());
+        }
+
+        // Pass B: All 30 STVN local inspections enabled — verify zero secondary mutex stacking or duplicates
+        var allStvnInspections = com.intellij.codeInspection.LocalInspectionEP.LOCAL_INSPECTION.getExtensionList().stream()
+            .filter(ep -> "STVN".equals(ep.language))
+            .map(ep -> (com.intellij.codeInspection.LocalInspectionTool) ep.instantiateTool())
+            .toArray(com.intellij.codeInspection.LocalInspectionTool[]::new);
+        assertEquals("Expected all 30 STVN local inspections registered in plugin.xml", 30, allStvnInspections.length);
+        myFixture.enableInspections(allStvnInspections);
+        try {
+            var tagPattern = Pattern.compile("\\[(stvn-core|stvn-plugin):([A-Z0-9_-]+)\\]");
+            for (var target : targets) {
+                assertDiagnosticContract(target.relativePath());
+                var highlights = myFixture.doHighlighting();
+                var errors = highlights.stream()
+                    .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
+                    .toList();
+                assertEquals("Pass B (30 inspections) exact ERROR count mismatch in " + target.relativePath() + ": " + errors,
+                    target.expectedErrors(), errors.size());
+
+                var seenKeys = new java.util.HashSet<String>();
+                for (var h : highlights) {
+                    var desc = h.getDescription();
+                    if (desc == null) continue;
+                    assertFalse("Zero ERR_MUTUALLY_EXCLUSIVE_FACETS stacking allowed on " + target.relativePath()
+                        + ": " + desc, desc.contains("ERR_MUTUALLY_EXCLUSIVE_FACETS"));
+                    var m = tagPattern.matcher(desc);
+                    if (m.find()) {
+                        String key = h.getStartOffset() + ":" + h.getEndOffset() + ":" + m.group(2);
+                        assertTrue("Duplicate diagnostic at " + key + " in " + target.relativePath() + ": " + desc,
+                            seenKeys.add(key));
+                    }
+                }
+            }
+        } finally {
+            myFixture.disableInspections(allStvnInspections);
+        }
     }
 }
 

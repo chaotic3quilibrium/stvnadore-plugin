@@ -3,9 +3,12 @@ package org.stvnadore.plugin.reference;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.plugin.completion.StvnSumInferenceHelper;
+import org.stvnadore.plugin.psi.StvnElementFactory;
 import org.stvnadore.plugin.settings.StvnSettings;
 import org.stvnadore.psi.ListLiteral;
 import org.stvnadore.psi.TupleLiteral;
+import org.stvnadore.psi.TypeEntry;
 import org.stvnadore.psi.Value;
 
 /**
@@ -31,7 +34,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :HostName { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
+                :HostName { #regex "^[a-zA-Z0-9.-]+$" } :String
                 :RemoteHost :HostName
               }
               :type :RemoteHost
@@ -44,7 +47,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var bodyValue = values.iterator().next();
 
         var resolvedType = StvnTypeResolver.resolveValueType(bodyValue);
-        assertEquals(":RemoteHost (-> :HostName -> :StringNonEmpty64)", resolvedType);
+        assertEquals(":RemoteHost (-> :HostName -> :String)", resolvedType);
     }
 
     public void testNominalUnionMultiHopTrajectory() {
@@ -55,8 +58,8 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             {
               :defs {
                 :IPBase :StringFixed15
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :IPBase
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :HostIPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :IPBase
+                :IpAddress :Union( :HostIPv4 :StringFixed15 )
               }
               :type :Tuple( :IpAddress :IpAddress )
               :body (
@@ -74,7 +77,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var firstVariant = tupleValues.get(0);
         var secondVariant = tupleValues.get(1);
 
-        assertEquals(":IpAddress #1 (-> :IPv4 -> :IPBase -> :StringFixed15)", StvnTypeResolver.resolveValueType(firstVariant));
+        assertEquals(":IpAddress #1 (-> :HostIPv4 -> :IPBase -> :StringFixed15)", StvnTypeResolver.resolveValueType(firstVariant));
         assertEquals(":IpAddress #2 (-> :StringFixed15)", StvnTypeResolver.resolveValueType(secondVariant));
     }
 
@@ -124,8 +127,8 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
               :defs {
                 :HostName { #regex "^[a-zA-Z0-9.-]+$" } :StringNonEmpty64
                 :RemoteHost :HostName
-                :IPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :StringFixed15
-                :IpAddress :Union( :IPv4 :StringFixed15 )
+                :HostIPv4 { #regex "^(?:[0-9]{1,3}\\\\.){3}[0-9]{1,3}$" } :StringFixed15
+                :IpAddress :Union( :HostIPv4 :StringFixed15 )
                 :Endpoint :Either( :RemoteHost :IpAddress )
               }
               :type :Tuple( :Endpoint :Endpoint )
@@ -145,7 +148,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var rightValue = tupleValues.get(1);
 
         assertEquals(":Endpoint #Left (-> :RemoteHost -> :HostName -> :StringNonEmpty64)", StvnTypeResolver.resolveValueType(leftValue));
-        assertEquals(":Endpoint #Right (-> :IpAddress #1 (-> :IPv4 -> :StringFixed15))", StvnTypeResolver.resolveValueType(rightValue));
+        assertEquals(":Endpoint #Right (-> :IpAddress #1 (-> :HostIPv4 -> :StringFixed15))", StvnTypeResolver.resolveValueType(rightValue));
     }
 
     public void testMixedEnumVsConstantDisambiguation() {
@@ -155,9 +158,9 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             {
               :defs {
                 :Mode :Enum [ #Left #Right ]
-                #Left :Uint7 99
+                #Left :Int 99
               }
-              :type :Tuple( :Mode :Uint7 )
+              :type :Tuple( :Mode :Int )
               :body (
                 #Left
                 #Left
@@ -182,7 +185,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         assertNotNull(secondVal);
 
         assertEquals(":Mode (-> :Enum)", StvnTypeResolver.resolveValueType(firstVal));
-        assertEquals(":Uint7", StvnTypeResolver.resolveValueType(secondVal));
+        assertEquals(":Int", StvnTypeResolver.resolveValueType(secondVal));
     }
 
     public void testUhohEightAryTupleTypeInlayResolutions() {
@@ -191,24 +194,24 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                #Some  :Uint5 1
-                #None  :Uint5 2
-                #Left  :Uint5 3
-                #Right :Uint5 4
-                #TRUE  :Uint5 5
-                #FALSE :Uint5 6
-                #True  :Uint5 7
-                #False :Uint5 8
+                #Some  :Int 1
+                #None  :Int 2
+                #Left  :Int 3
+                #Right :Int 4
+                #TRUE  :Int 5
+                #FALSE :Int 6
+                #True  :Int 7
+                #False :Int 8
               }
               :type :Tuple(
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
-                :Uint5
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
+                :Int
               )
               :body (
                 #Some
@@ -235,7 +238,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             var valAncestor = PsiTreeUtil.getParentOfType(elem, Value.class);
             assertNotNull("Value ancestor for " + kw + " not found", valAncestor);
             var resolvedType = StvnTypeResolver.resolveValueType(valAncestor);
-            assertEquals("Expected :Uint5 for keyword " + kw, ":Uint5", resolvedType);
+            assertEquals("Expected :Int for keyword " + kw, ":Int", resolvedType);
         }
     }
 
@@ -245,9 +248,9 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                #Some :Uint7 10
+                #Some :Int 10
               }
-              :type :Tuple( :Uint7 :Uint7 )
+              :type :Tuple( :Int :Int )
               :body (
                 #Some
                 42
@@ -263,14 +266,14 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         assertNotNull(someElem);
         var someVal = PsiTreeUtil.getParentOfType(someElem, Value.class);
         assertNotNull(someVal);
-        assertEquals(":Uint7", StvnTypeResolver.resolveValueType(someVal));
+        assertEquals(":Int", StvnTypeResolver.resolveValueType(someVal));
 
         var numIdx = text.indexOf("42", bodyIdx);
         var numElem = psiFile.findElementAt(numIdx);
         assertNotNull(numElem);
         var numVal = PsiTreeUtil.getParentOfType(numElem, Value.class);
         assertNotNull(numVal);
-        assertEquals(":Uint7", StvnTypeResolver.resolveValueType(numVal));
+        assertEquals(":Int", StvnTypeResolver.resolveValueType(numVal));
     }
 
     public void testNominalEnumMultiHopResolution() {
@@ -316,7 +319,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple( :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion )
               :body (
@@ -336,7 +339,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var intInfo = StvnTypeResolver.resolveBaseTypeInfo(values.get(0));
         assertNotNull(intInfo);
         assertEquals(":DisjointUnion", intInfo.getLabel());
-        assertEquals(":DisjointUnion [#1] (-> :Int32)", StvnTypeResolver.resolveValueType(values.get(0)));
+        assertEquals(":DisjointUnion [#1] (-> :Int)", StvnTypeResolver.resolveValueType(values.get(0)));
 
         var boolInfo = StvnTypeResolver.resolveBaseTypeInfo(values.get(1));
         assertNotNull(boolInfo);
@@ -346,7 +349,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var floatInfo = StvnTypeResolver.resolveBaseTypeInfo(values.get(2));
         assertNotNull(floatInfo);
         assertEquals(":DisjointUnion", floatInfo.getLabel());
-        assertEquals(":DisjointUnion [#3] (-> :Float64)", StvnTypeResolver.resolveValueType(values.get(2)));
+        assertEquals(":DisjointUnion [#3] (-> :Float)", StvnTypeResolver.resolveValueType(values.get(2)));
 
         var stringInfo = StvnTypeResolver.resolveBaseTypeInfo(values.get(3));
         assertNotNull(stringInfo);
@@ -360,7 +363,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple( :DisjointUnion :DisjointUnion )
               :body (
@@ -381,7 +384,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         assertNotNull(innerIntVal);
         var intInfo = StvnTypeResolver.resolveBaseTypeInfo(innerIntVal);
         assertNotNull(intInfo);
-        assertEquals(":Int32", intInfo.getLabel());
+        assertEquals(":Int", intInfo.getLabel());
 
         var secondUnion = values.get(1).getExplicitUnionValue();
         assertNotNull(secondUnion);
@@ -398,7 +401,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :DisjointUnion :Union( :Int32 :Boolean :Float64 :String )
+                :DisjointUnion :Union( :Int :Boolean :Float :String )
               }
               :type :Tuple( :DisjointUnion :DisjointUnion :DisjointUnion :DisjointUnion )
               :body (
@@ -415,9 +418,9 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var values = tuple.getValueList();
         assertEquals(4, values.size());
 
-        assertFalse("Int32 must not resolve to boolean", StvnTypeResolver.resolvesToBoolean(values.get(0)));
+        assertFalse("Int must not resolve to boolean", StvnTypeResolver.resolvesToBoolean(values.get(0)));
         assertTrue("Boolean #TRUE must resolve to boolean", StvnTypeResolver.resolvesToBoolean(values.get(1)));
-        assertFalse("Float64 must not resolve to boolean", StvnTypeResolver.resolvesToBoolean(values.get(2)));
+        assertFalse("Float must not resolve to boolean", StvnTypeResolver.resolvesToBoolean(values.get(2)));
         assertFalse("String must not resolve to boolean", StvnTypeResolver.resolvesToBoolean(values.get(3)));
     }
 
@@ -427,7 +430,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :OptInt    :Option( :Int32 )
+                :OptInt    :Option( :Int )
                 :Disjoint  :Either( :String :Boolean )
               }
               :type :Tuple( :OptInt :Disjoint )
@@ -447,7 +450,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var optInfo = StvnTypeResolver.resolveBaseTypeInfo(values.get(0));
         assertNotNull(optInfo);
         assertEquals(":OptInt", optInfo.getLabel());
-        assertEquals(":OptInt [#Some] (-> :Int32)", StvnTypeResolver.resolveValueType(values.get(0)));
+        assertEquals(":OptInt [#Some] (-> :Int)", StvnTypeResolver.resolveValueType(values.get(0)));
 
         // Rule B: resolveBaseTypeInfo returns :Disjoint and resolveValueType unspools [#Right]
         var eitherInfo = StvnTypeResolver.resolveBaseTypeInfo(values.get(1));
@@ -462,7 +465,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :OptInt    :Option( :Int32 )
+                :OptInt    :Option( :Int )
                 :Disjoint  :Either( :String :Boolean )
               }
               :type :Tuple( :OptInt :Disjoint )
@@ -496,8 +499,8 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             {
               :defs {
                 :OptBool   :Option( :Boolean )
-                :Disjoint  :Either( :Int32 :Boolean )
-                :OptInt    :Option( :Int32 )
+                :Disjoint  :Either( :Int :Boolean )
+                :OptInt    :Option( :Int )
               }
               :type :Tuple( :OptBool :Disjoint :OptInt )
               :body (
@@ -590,7 +593,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
     }
 
     public void testPackageEnclaveUnqualifiedLeakFails() {
-        myFixture.addFileToProject("packaged_module.stvn_incl", """
+        myFixture.addFileToProject("packaged_module.stvn_di", """
             {
               :defs {
                 :package :Remote {
@@ -603,7 +606,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var psiFile = myFixture.configureByText("consumer.stvn", """
             {
               :defs {
-                :include [ "packaged_module.stvn_incl" ]
+                :include [ "packaged_module.stvn_di" ]
               }
               :type :LocalPort
               :body 8080
@@ -622,7 +625,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
     }
 
     public void testPackageEnclaveWithStripResolves() {
-        myFixture.addFileToProject("packaged_module_strip.stvn_incl", """
+        myFixture.addFileToProject("packaged_module_strip.stvn_di", """
             {
               :defs {
                 :package :Remote {
@@ -632,10 +635,11 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             }
             """);
 
-        var psiFile = myFixture.configureByText("consumer_strip.stvn", """
+        var psiFile = myFixture.configureByText("consumer_strip.stvn_i", """
             {
               :defs {
-                :include [ "packaged_module_strip.stvn_incl" { #strip } ]
+                :include [ "packaged_module_strip.stvn_di" ]
+                :use [ :Remote { #strip } ]
               }
               :type :LocalPort
               :body 8080
@@ -663,7 +667,7 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
                 :JsonValue :Union(
                   :JsonNull
                   :String
-                  :Int64
+                  :Int
                   :JsonObject
                   :JsonArray
                 )
@@ -681,8 +685,8 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
 
         var mapLit = PsiTreeUtil.findChildOfType(psiFile, org.stvnadore.psi.MapLiteral.class);
         assertNotNull("Root map literal must exist", mapLit);
-        var entries = mapLit.getValueList();
-        assertTrue(entries.size() >= 4);
+        var entries = mapLit.getMapEntryList();
+        assertTrue(entries.size() >= 2);
 
         // Verify root value type resolves
         var rootVal = PsiTreeUtil.getParentOfType(mapLit, Value.class);
@@ -708,8 +712,8 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :IdenticalEither :Either( :Uint32 :Uint32 )
-                :IdenticalUnion  :Union( :Uint32 :Uint32 :Uint32 )
+                :IdenticalEither :Either( :Int :Int )
+                :IdenticalUnion  :Union( :Int :Int :Int )
                 :RootPayload     :Tuple(
                   :IdenticalEither
                   :IdenticalEither
@@ -741,11 +745,11 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         var values = tuple.getValueList();
         assertEquals("Expected 5 tuple elements", 5, values.size());
 
-        assertEquals(":IdenticalEither #Left (-> :Uint32)", StvnTypeResolver.resolveValueType(values.get(0)));
-        assertEquals(":IdenticalEither #Right (-> :Uint32)", StvnTypeResolver.resolveValueType(values.get(1)));
-        assertEquals(":IdenticalUnion #1 (-> :Uint32)", StvnTypeResolver.resolveValueType(values.get(2)));
-        assertEquals(":IdenticalUnion #2 (-> :Uint32)", StvnTypeResolver.resolveValueType(values.get(3)));
-        assertEquals(":IdenticalUnion #3 (-> :Uint32)", StvnTypeResolver.resolveValueType(values.get(4)));
+        assertEquals(":IdenticalEither #Left (-> :Int)", StvnTypeResolver.resolveValueType(values.get(0)));
+        assertEquals(":IdenticalEither #Right (-> :Int)", StvnTypeResolver.resolveValueType(values.get(1)));
+        assertEquals(":IdenticalUnion #1 (-> :Int)", StvnTypeResolver.resolveValueType(values.get(2)));
+        assertEquals(":IdenticalUnion #2 (-> :Int)", StvnTypeResolver.resolveValueType(values.get(3)));
+        assertEquals(":IdenticalUnion #3 (-> :Int)", StvnTypeResolver.resolveValueType(values.get(4)));
     }
 
     public void testNominalBranchPsiIndexResolutionWithoutCrossTalk() {
@@ -754,8 +758,8 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
             """
             {
               :defs {
-                :IdenticalEither :Either( :Uint32 :Uint32 )
-                :IdenticalUnion  :Union( :Uint32 :Uint32 :Uint32 )
+                :IdenticalEither :Either( :Int :Int )
+                :IdenticalUnion  :Union( :Int :Int :Int )
               }
               :type :Tuple( :IdenticalEither :IdenticalUnion )
               :body (
@@ -780,5 +784,126 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
         assertNotNull("Union branch 3 PSI must resolve", unionBranch3);
         assertNotSame("Union branch 1 and 2 must be distinct PSI nodes", unionBranch1, unionBranch2);
         assertNotSame("Union branch 2 and 3 must be distinct PSI nodes", unionBranch2, unionBranch3);
+    }
+
+    public void testOpaqueNominalResolution() {
+        var psiFile = myFixture.configureByText(
+            "opaque_nominal.stvn",
+            """
+            {
+              :defs {
+                :UserId :String
+                :AccountId :UserId
+              }
+              :type :AccountId
+              :body "acc_12345"
+            }
+            """);
+
+        var typeEntry = PsiTreeUtil.findChildOfType(psiFile, org.stvnadore.psi.TypeEntry.class);
+        assertNotNull(typeEntry);
+
+        var resolvedSchema = StvnTypeResolver.resolveNominalSchema(typeEntry.getSchemaType());
+        assertNotNull(resolvedSchema);
+        // Opaque shallow resolution: :AccountId -> :UserId must resolve to :UserId's SchemaType and NOT recursively unwrap to :String
+        assertEquals(":UserId", resolvedSchema.getText().trim());
+        assertFalse(":String".equals(resolvedSchema.getText().trim()));
+    }
+
+    public void testNominalPrefixTypesNeverMisclassifiedAsPrimitives() {
+        var psiFile = myFixture.configureByText(
+            "nominal_prefix_test.stvn",
+            """
+            {
+              :defs {
+                :StringList  :Seq( :String )
+                :BooleanFlag :Enum [ #ENABLED #DISABLED ]
+                :IntCounter  :Seq( :Int )
+              }
+              :type :Tuple( :StringList :BooleanFlag :IntCounter )
+              :body (
+                [ "alpha" "beta" ]
+                #ENABLED
+                [ 42 ]
+              )
+            }
+            """
+        );
+
+        var typeEntry = PsiTreeUtil.findChildOfType(psiFile, TypeEntry.class);
+        assertNotNull(typeEntry);
+        var schema = typeEntry.getSchemaType();
+        assertNotNull(schema);
+
+        var ctor = schema.getSchemaConstructor();
+        assertNotNull(ctor);
+        var prod = ctor.getProductType();
+        assertNotNull(prod);
+        var tupleTypes = prod.getSchemaTypeList();
+        var stringListSchema = tupleTypes.get(0);
+        var booleanFlagSchema = tupleTypes.get(1);
+        var intCounterSchema = tupleTypes.get(2);
+
+        // Verify disjointness between base primitives and nominal types sharing prefix
+        var stringPrimitive = StvnElementFactory.createSchemaType(getProject(), ":String");
+        var booleanPrimitive = StvnElementFactory.createSchemaType(getProject(), ":Boolean");
+        var intPrimitive = StvnElementFactory.createSchemaType(getProject(), ":Int");
+
+        assertTrue(":String and :StringList must be disjoint",
+            StvnSumInferenceHelper.areDisjoint(stringPrimitive, stringListSchema));
+        assertFalse(":String and :String are identical",
+            StvnSumInferenceHelper.areDisjoint(stringPrimitive, stringPrimitive));
+
+        assertTrue(":Boolean and :BooleanFlag must be disjoint",
+            StvnSumInferenceHelper.areDisjoint(booleanPrimitive, booleanFlagSchema));
+
+        assertTrue(":Int and :IntCounter must be disjoint",
+            StvnSumInferenceHelper.areDisjoint(intPrimitive, intCounterSchema));
+    }
+
+    public void testWhitespaceSeparatedCompositeTypeDisjointness() {
+        var seqSpaced = StvnElementFactory.createSchemaType(getProject(), ":Seq ( :Option ( :Int ) )");
+        var mapSpaced = StvnElementFactory.createSchemaType(getProject(), ":Map ( :String :Int )");
+        var setSpaced = StvnElementFactory.createSchemaType(getProject(), ":Set ( :String )");
+
+        var stringPrimitive = StvnElementFactory.createSchemaType(getProject(), ":String");
+        var intPrimitive = StvnElementFactory.createSchemaType(getProject(), ":Int");
+
+        assertTrue(":Seq with whitespace must be disjoint from :String",
+            StvnSumInferenceHelper.areDisjoint(seqSpaced, stringPrimitive));
+        assertTrue(":Map with whitespace must be disjoint from :Int",
+            StvnSumInferenceHelper.areDisjoint(mapSpaced, intPrimitive));
+        assertTrue(":Seq and :Map must be disjoint",
+            StvnSumInferenceHelper.areDisjoint(seqSpaced, mapSpaced));
+        assertFalse(":Seq with whitespace must match another :Seq",
+            StvnSumInferenceHelper.areDisjoint(seqSpaced, seqSpaced));
+    }
+
+    public void testStrictTargetAttributionNominalAncestorNotPoisoned() {
+        var content = """
+            {
+              :defs {
+                :FloatExactA { #exact } :Float
+                :Float32A { #size 32 } :Float
+                :FloatExactAToExact { #exact } :FloatExactA
+                :FloatExactATo32 { #size 32 } :FloatExactA
+              }
+              :type :Int
+              :body 0
+            }
+            """;
+        var psiFile = myFixture.configureByText("strict_attr.stvn", content);
+
+        // Positive assertions: child types are degraded
+        assertTrue("Child :FloatExactAToExact must be marked degraded",
+            StvnTypeResolver.isDegradedNominalAlias(psiFile, ":FloatExactAToExact"));
+        assertTrue("Child :FloatExactATo32 must be marked degraded",
+            StvnTypeResolver.isDegradedNominalAlias(psiFile, ":FloatExactATo32"));
+
+        // Negative assertions: cited ancestor types are clean
+        assertFalse("Clean ancestor :FloatExactA must NEVER be marked degraded",
+            StvnTypeResolver.isDegradedNominalAlias(psiFile, ":FloatExactA"));
+        assertFalse("Clean ancestor :Float32A must NEVER be marked degraded",
+            StvnTypeResolver.isDegradedNominalAlias(psiFile, ":Float32A"));
     }
 }

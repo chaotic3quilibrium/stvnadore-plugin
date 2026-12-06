@@ -2,29 +2,51 @@ package org.stvnadore.plugin.validation;
 
 import com.intellij.codeInspection.*;
 import com.intellij.openapi.project.Project;
+import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiElementVisitor;
+import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.ir.StvnValue;
+import org.stvnadore.plugin.ir.StvnSumTrajectory;
 import org.stvnadore.plugin.psi.StvnElementFactory;
+import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
 import org.stvnadore.plugin.settings.StvnProjectSettings;
 import org.stvnadore.plugin.settings.StvnSettings;
+import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.psi.*;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Inspection that detects and fixes inconsistent sum variant style (short-form vs long-form)
+ * and redundant sum-type discriminator tags verified via full-spine Pure-IR equivalence.
+ */
 @NullMarked
 public final class StvnVariantStyleInspection extends LocalInspectionTool {
 
+    /**
+     * Constructs a new sum variant style inspection.
+     */
+    public StvnVariantStyleInspection() {
+    }
+
     @SuppressWarnings("unchecked")
-    private static <T extends StvnValue.StvnSum> @Nullable T findMatchingSumNode(
+    private static <T extends StvnValue> @Nullable T findMatchingSumNode(
         @Nullable StvnValue coreVal,
         Class<T> sumClass
     ) {
         var curr = coreVal;
-        while (curr instanceof StvnValue.StvnSum) {
+        while (StvnSumTrajectory.isSumValue(curr)) {
             if (sumClass.isInstance(curr)) {
                 return (T) curr;
             }
@@ -44,6 +66,9 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
     @Override
     public @NotNull PsiElementVisitor buildVisitor(@NotNull ProblemsHolder holder, boolean isOnTheFly) {
         var project = holder.getProject();
+        if (StvnPreludeBridge.isPreludeFile(holder.getFile())) {
+            return PsiElementVisitor.EMPTY_VISITOR;
+        }
         var projSettings = StvnProjectSettings.getInstance(project);
         if (projSettings == null) {
             return PsiElementVisitor.EMPTY_VISITOR;
@@ -53,32 +78,35 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
         if (!state.enableRedundantTagInspection && !state.enableFormDiscrepancyInspection) {
             return PsiElementVisitor.EMPTY_VISITOR;
         }
+        Map<Integer, PsiElement> redundantTags = (state.enableRedundantTagInspection && state.preferImpliedSumTypes)
+            ? StvnSumTagRedundancyPsiBridge.getRedundantTagElements(holder.getFile())
+            : Map.of();
 
         return new Visitor() {
             @Override
             public void visitExplicitOptionValue(@NotNull ExplicitOptionValue o) {
                 super.visitExplicitOptionValue(o);
-                var coreVal = StvnTypeResolver.resolveCoreValue(o);
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
+                    return;
+                }
+                var coreVal = StvnSumTagRedundancyPsiBridge.resolveCoreOrConstantValue(o);
                 var optVal = findMatchingSumNode(coreVal, StvnValue.StvnOption.class);
                 if (optVal != null) {
                     var isSomeTag = o.getSomeLiteral() != null || o.getSomeShortLiteral() != null;
-                    var tagElement = o.getSomeLiteral() != null ? o.getSomeLiteral() : 
+                    var tagElement = o.getSomeLiteral() != null ? o.getSomeLiteral() :
                                      (o.getSomeShortLiteral() != null ? o.getSomeShortLiteral() : null);
 
                     // 1. Redundant Tag check (Warning A)
-                    if (state.enableRedundantTagInspection && state.preferImpliedSumTypes && isSomeTag && tagElement != null) {
-                        var innerVal = o.getValue();
-                        var isInnerNone = false;
-                        if (innerVal != null) {
-                            var innerOpt = innerVal.getExplicitOptionValue();
-                            if (innerOpt != null && (innerOpt.getNoneLiteral() != null || innerOpt.getNoneShortLiteral() != null)) {
-                                isInnerNone = true;
-                            }
-                        }
-
-                        if (!isInnerNone) {
-                            holder.registerProblem(tagElement, "Redundant variant tag", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new StripVariantTagQuickFix());
-                        }
+                    if (isSomeTag
+                        && tagElement != null
+                        && redundantTags.containsKey(tagElement.getTextRange().getStartOffset())) {
+                        holder.registerProblem(
+                            tagElement,
+                            StvnDiagnosticFormatter.formatPlugin("Redundant variant tag", StvnDiagnosticCodes.WARN_REDUNDANT_VARIANT_TAG),
+                            ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
+                            new StripVariantTagQuickFix()
+                        );
                     }
 
                     // 2. Form Discrepancy check (Warning B)
@@ -86,17 +114,17 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
                         var useLong = StvnSettings.getInstance(project).getState().useLongFormSumTypes;
                         if (useLong) {
                             if (o.getSomeShortLiteral() != null) {
-                                holder.registerProblem(o.getSomeShortLiteral(), "Use long-form tag '#Some'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#Some"));
+                                holder.registerProblem(o.getSomeShortLiteral(), StvnDiagnosticFormatter.formatPlugin("Use long-form tag '#Some'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_SOME));
                             }
                             if (o.getNoneShortLiteral() != null) {
-                                holder.registerProblem(o.getNoneShortLiteral(), "Use long-form tag '#None'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#None"));
+                                holder.registerProblem(o.getNoneShortLiteral(), StvnDiagnosticFormatter.formatPlugin("Use long-form tag '#None'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_NONE));
                             }
                         } else {
                             if (o.getSomeLiteral() != null) {
-                                holder.registerProblem(o.getSomeLiteral(), "Use short-form tag '#S'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#S"));
+                                holder.registerProblem(o.getSomeLiteral(), StvnDiagnosticFormatter.formatPlugin("Use short-form tag '#S'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_SOME_SHORT));
                             }
                             if (o.getNoneLiteral() != null) {
-                                holder.registerProblem(o.getNoneLiteral(), "Use short-form tag '#N'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#N"));
+                                holder.registerProblem(o.getNoneLiteral(), StvnDiagnosticFormatter.formatPlugin("Use short-form tag '#N'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_NONE_SHORT));
                             }
                         }
                     }
@@ -106,10 +134,13 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             @Override
             public void visitExplicitEitherValue(@NotNull ExplicitEitherValue o) {
                 super.visitExplicitEitherValue(o);
-                var coreVal = StvnTypeResolver.resolveCoreValue(o);
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
+                    return;
+                }
+                var coreVal = StvnSumTagRedundancyPsiBridge.resolveCoreOrConstantValue(o);
                 var either = findMatchingSumNode(coreVal, StvnValue.StvnEither.class);
                 if (either != null) {
-                    var isLeftTag = o.getLeftLiteral() != null || o.getLeftShortLiteral() != null;
                     var isRightTag = o.getRightLiteral() != null || o.getRightShortLiteral() != null;
                     var tagElement = o.getLeftLiteral() != null ? o.getLeftLiteral() :
                                      (o.getLeftShortLiteral() != null ? o.getLeftShortLiteral() :
@@ -117,43 +148,15 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
                                      (o.getRightShortLiteral() != null ? o.getRightShortLiteral() : null)));
 
                     // 1. Redundant Tag check (Rule E: #Left is never inferable; Rule B: #Right is inferable if unambiguous)
-                    if (state.enableRedundantTagInspection && state.preferImpliedSumTypes && isRightTag && tagElement != null) {
-                        var child = o.getValue();
-                        var valParent = PsiTreeUtil.getParentOfType(o, Value.class);
-                        if (child != null && valParent != null) {
-                            var info = StvnTypeResolver.resolveBaseTypeInfo(valParent);
-                            if (info != null) {
-                                var resolved = StvnTypeResolver.resolveNominalSchema(info.getSchema());
-                                var schemaToInspect = (resolved != null) ? resolved : info.getSchema();
-                                var ctor = schemaToInspect.getSchemaConstructor();
-                                if (ctor != null && ctor.getSumType() != null) {
-                                    var sumType = ctor.getSumType();
-                                    while (sumType != null && sumType.getText().startsWith(":Option")) {
-                                        var optBranches = PsiTreeUtil.getChildrenOfTypeAsList(sumType, SchemaType.class);
-                                        if (optBranches.isEmpty()) {
-                                            break;
-                                        }
-                                        var innerSchema = optBranches.get(0);
-                                        var res = StvnTypeResolver.resolveNominalSchema(innerSchema);
-                                        schemaToInspect = (res != null) ? res : innerSchema;
-                                        var c = schemaToInspect.getSchemaConstructor();
-                                        sumType = (c != null) ? c.getSumType() : null;
-                                    }
-                                    if (sumType != null && sumType.getText().startsWith(":Either")) {
-                                        var innerBranches = PsiTreeUtil.getChildrenOfTypeAsList(sumType, SchemaType.class);
-                                        if (innerBranches.size() >= 2) {
-                                            var leftBranch = innerBranches.get(0);
-                                            var rightBranch = innerBranches.get(1);
-                                            var matchesLeft = StvnTypeResolver.matchesSchemaPattern(child, leftBranch);
-                                            var matchesRight = StvnTypeResolver.matchesSchemaPattern(child, rightBranch);
-                                            if (!matchesLeft && matchesRight) {
-                                                holder.registerProblem(tagElement, "Redundant variant tag", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new StripVariantTagQuickFix());
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    if (isRightTag
+                        && tagElement != null
+                        && redundantTags.containsKey(tagElement.getTextRange().getStartOffset())) {
+                        holder.registerProblem(
+                            tagElement,
+                            StvnDiagnosticFormatter.formatPlugin("Redundant variant tag", StvnDiagnosticCodes.WARN_REDUNDANT_VARIANT_TAG),
+                            ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
+                            new StripVariantTagQuickFix()
+                        );
                     }
 
                     // 2. Form Discrepancy check (Warning B)
@@ -161,17 +164,17 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
                         var useLong = StvnSettings.getInstance(project).getState().useLongFormSumTypes;
                         if (useLong) {
                             if (o.getLeftShortLiteral() != null) {
-                                holder.registerProblem(o.getLeftShortLiteral(), "Use long-form tag '#Left'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#Left"));
+                                holder.registerProblem(o.getLeftShortLiteral(), StvnDiagnosticFormatter.formatPlugin("Use long-form tag '#Left'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_LEFT));
                             }
                             if (o.getRightShortLiteral() != null) {
-                                holder.registerProblem(o.getRightShortLiteral(), "Use long-form tag '#Right'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#Right"));
+                                holder.registerProblem(o.getRightShortLiteral(), StvnDiagnosticFormatter.formatPlugin("Use long-form tag '#Right'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_RIGHT));
                             }
                         } else {
                             if (o.getLeftLiteral() != null) {
-                                holder.registerProblem(o.getLeftLiteral(), "Use short-form tag '#L'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#L"));
+                                holder.registerProblem(o.getLeftLiteral(), StvnDiagnosticFormatter.formatPlugin("Use short-form tag '#L'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_LEFT_SHORT));
                             }
                             if (o.getRightLiteral() != null) {
-                                holder.registerProblem(o.getRightLiteral(), "Use short-form tag '#R'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#R"));
+                                holder.registerProblem(o.getRightLiteral(), StvnDiagnosticFormatter.formatPlugin("Use short-form tag '#R'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_RIGHT_SHORT));
                             }
                         }
                     }
@@ -181,64 +184,24 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             @Override
             public void visitExplicitUnionValue(@NotNull ExplicitUnionValue o) {
                 super.visitExplicitUnionValue(o);
-                var coreVal = StvnTypeResolver.resolveCoreValue(o);
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
+                    return;
+                }
+                var coreVal = StvnSumTagRedundancyPsiBridge.resolveCoreOrConstantValue(o);
                 var union = findMatchingSumNode(coreVal, StvnValue.StvnUnion.class);
                 if (union != null) {
                     var tagElement = o.getUnionTagPrefix();
 
                     // 1. Redundant Tag check with Strict Disjointness Invariant (Rule C)
-                    if (state.enableRedundantTagInspection && state.preferImpliedSumTypes && tagElement != null) {
-                        var tagText = tagElement.getText();
-                        if (tagText.startsWith("#")) {
-                            int tagIndex;
-                            try {
-                                tagIndex = Integer.parseInt(tagText.substring(1)) - 1;
-                            } catch (NumberFormatException e) {
-                                return;
-                            }
-
-                            var child = o.getValue();
-                            var valParent = PsiTreeUtil.getParentOfType(o, Value.class);
-                            if (child != null && valParent != null) {
-                                var info = StvnTypeResolver.resolveBaseTypeInfo(valParent);
-                                if (info != null) {
-                                    var resolved = StvnTypeResolver.resolveNominalSchema(info.getSchema());
-                                    var schemaToInspect = (resolved != null) ? resolved : info.getSchema();
-                                    var ctor = schemaToInspect.getSchemaConstructor();
-                                    if (ctor != null && ctor.getSumType() != null) {
-                                        var sumType = ctor.getSumType();
-                                        while (sumType != null && sumType.getText().startsWith(":Option")) {
-                                            var optBranches = PsiTreeUtil.getChildrenOfTypeAsList(sumType, SchemaType.class);
-                                            if (optBranches.isEmpty()) {
-                                                break;
-                                            }
-                                            var innerSchema = optBranches.get(0);
-                                            var res = StvnTypeResolver.resolveNominalSchema(innerSchema);
-                                            schemaToInspect = (res != null) ? res : innerSchema;
-                                            var c = schemaToInspect.getSchemaConstructor();
-                                            sumType = (c != null) ? c.getSumType() : null;
-                                        }
-                                        if (sumType != null && sumType.getText().startsWith(":Union")) {
-                                            var innerBranches = PsiTreeUtil.getChildrenOfTypeAsList(sumType, SchemaType.class);
-                                            if (!innerBranches.isEmpty() && tagIndex >= 0 && tagIndex < innerBranches.size()) {
-                                                int matchCount = 0;
-                                                int matchedBranchIndex = -1;
-                                                for (int i = 0; i < innerBranches.size(); i++) {
-                                                    var branch = innerBranches.get(i);
-                                                    if (StvnTypeResolver.matchesSchemaPattern(child, branch)) {
-                                                        matchCount++;
-                                                        matchedBranchIndex = i;
-                                                    }
-                                                }
-                                                if (matchCount == 1 && matchedBranchIndex == tagIndex) {
-                                                    holder.registerProblem(tagElement, "Redundant variant tag", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new StripVariantTagQuickFix());
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    if (tagElement != null
+                        && redundantTags.containsKey(tagElement.getTextRange().getStartOffset())) {
+                        holder.registerProblem(
+                            tagElement,
+                            StvnDiagnosticFormatter.formatPlugin("Redundant variant tag", StvnDiagnosticCodes.WARN_REDUNDANT_VARIANT_TAG),
+                            ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
+                            new StripVariantTagQuickFix()
+                        );
                     }
                 }
             }
@@ -246,6 +209,10 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             @Override
             public void visitBooleanValue(@NotNull BooleanValue o) {
                 super.visitBooleanValue(o);
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(o)
+                        || StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(o)) {
+                    return;
+                }
                 if (!state.enableFormDiscrepancyInspection) {
                     return;
                 }
@@ -259,27 +226,27 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
                 if (useLong) {
                     var trueShort = o.getTrueShortLiteral();
                     if (trueShort != null) {
-                        holder.registerProblem(trueShort, "Use long-form tag '#TRUE'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#TRUE"));
+                        holder.registerProblem(trueShort, StvnDiagnosticFormatter.formatPlugin("Use long-form tag '#TRUE'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_TRUE));
                     }
                     var falseShort = o.getFalseShortLiteral();
                     if (falseShort != null) {
-                        holder.registerProblem(falseShort, "Use long-form tag '#FALSE'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#FALSE"));
+                        holder.registerProblem(falseShort, StvnDiagnosticFormatter.formatPlugin("Use long-form tag '#FALSE'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_FALSE));
                     }
                 } else {
                     var trueLong = o.getTrueLiteral();
                     if (trueLong != null) {
-                        holder.registerProblem(trueLong, "Use short-form tag '#T'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#T"));
+                        holder.registerProblem(trueLong, StvnDiagnosticFormatter.formatPlugin("Use short-form tag '#T'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_TRUE_SHORT));
                     }
                     var falseLong = o.getFalseLiteral();
                     if (falseLong != null) {
-                        holder.registerProblem(falseLong, "Use short-form tag '#F'", ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix("#F"));
+                        holder.registerProblem(falseLong, StvnDiagnosticFormatter.formatPlugin("Use short-form tag '#F'", StvnDiagnosticCodes.WARN_VARIANT_FORM_DISCREPANCY), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, new ChangeVariantTagFormQuickFix(StvnVocabulary.VAL_FALSE_SHORT));
                     }
                 }
             }
         };
     }
 
-    private static final class StripVariantTagQuickFix implements LocalQuickFix {
+    private static final class StripVariantTagQuickFix implements LocalQuickFix, BatchQuickFix {
         @Override
         public @NotNull String getFamilyName() {
             return "Remove redundant tag";
@@ -288,54 +255,101 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
         @Override
         public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor descriptor) {
             var element = descriptor.getPsiElement();
-            if (element == null) {
+            if (element != null) {
+                stripSingleElement(element);
+            }
+        }
+
+        @Override
+        public void applyFix(
+            @NotNull Project project,
+            @NotNull CommonProblemDescriptor[] descriptors,
+            @NotNull List<PsiElement> psiElementsToIgnore,
+            @Nullable Runnable refreshViews
+        ) {
+            if (descriptors.length == 0) {
+                return;
+            }
+            record StripTarget(PsiElement element, int startOffset) {
+            }
+            List<StripTarget> targets = new ArrayList<>(descriptors.length);
+            Set<PsiElement> seen = new HashSet<>();
+            for (CommonProblemDescriptor desc : descriptors) {
+                if (desc instanceof ProblemDescriptor pd) {
+                    PsiElement psi = pd.getPsiElement();
+                    if (psi != null && psi.isValid() && seen.add(psi)) {
+                        targets.add(new StripTarget(psi, psi.getTextRange().getStartOffset()));
+                    }
+                }
+            }
+            // Apply innermost-to-outermost (descending offset) so outer parent.replace(inner) never detaches inner tags
+            targets.sort((a, b) -> Integer.compare(b.startOffset(), a.startOffset()));
+            for (StripTarget target : targets) {
+                if (target.element().isValid()) {
+                    stripSingleElement(target.element());
+                }
+            }
+            if (refreshViews != null) {
+                refreshViews.run();
+            }
+        }
+
+        private static void stripSingleElement(PsiElement element) {
+            if (!element.isValid()) {
+                return;
+            }
+            PsiElement explicitWrapper = resolveImmediateExplicitWrapper(element);
+            if (explicitWrapper == null || !StvnSumTagRedundancyPsiBridge.canSafelyStripWrapper(explicitWrapper)) {
                 return;
             }
 
-            var optionValue = element instanceof ExplicitOptionValue 
-                ? (ExplicitOptionValue) element 
-                : PsiTreeUtil.getParentOfType(element, ExplicitOptionValue.class);
-            if (optionValue != null) {
-                var coreVal = StvnTypeResolver.resolveCoreValue(optionValue);
-                if (coreVal != null && findMatchingSumNode(coreVal, StvnValue.StvnOption.class) == null) {
-                    return;
-                }
-                var parent = optionValue.getParent();
-                var inner = optionValue.getValue();
-                if (inner != null && parent != null) {
-                    parent.replace(inner);
-                }
+            Value inner = switch (explicitWrapper) {
+                case ExplicitOptionValue opt -> opt.getValue();
+                case ExplicitEitherValue eith -> eith.getValue();
+                case ExplicitUnionValue un -> un.getValue();
+                default -> null;
+            };
+            PsiElement parent = explicitWrapper.getParent();
+            if (inner == null || parent == null) {
                 return;
             }
+            hoistInteriorCommentsBeforeParent(explicitWrapper, inner, parent);
+            parent.replace(inner);
+        }
 
-            var eitherValue = element instanceof ExplicitEitherValue 
-                ? (ExplicitEitherValue) element 
-                : PsiTreeUtil.getParentOfType(element, ExplicitEitherValue.class);
-            if (eitherValue != null) {
-                var coreVal = StvnTypeResolver.resolveCoreValue(eitherValue);
-                if (coreVal != null && findMatchingSumNode(coreVal, StvnValue.StvnEither.class) == null) {
-                    return;
-                }
-                var parent = eitherValue.getParent();
-                var inner = eitherValue.getValue();
-                if (inner != null && parent != null) {
-                    parent.replace(inner);
-                }
+        private static @Nullable PsiElement resolveImmediateExplicitWrapper(PsiElement element) {
+            if (element instanceof ExplicitOptionValue
+                || element instanceof ExplicitEitherValue
+                || element instanceof ExplicitUnionValue) {
+                return element;
+            }
+            return PsiTreeUtil.getParentOfType(
+                element,
+                ExplicitOptionValue.class,
+                ExplicitEitherValue.class,
+                ExplicitUnionValue.class
+            );
+        }
+
+        private static void hoistInteriorCommentsBeforeParent(
+            PsiElement explicitWrapper,
+            Value inner,
+            PsiElement wrapperValueParent
+        ) {
+            PsiElement container = wrapperValueParent.getParent();
+            PsiElement tagTok = StvnSumTagRedundancyPsiBridge.extractTagTokenElement(explicitWrapper);
+            if (container == null || tagTok == null) {
                 return;
             }
-
-            var unionValue = element instanceof ExplicitUnionValue 
-                ? (ExplicitUnionValue) element 
-                : PsiTreeUtil.getParentOfType(element, ExplicitUnionValue.class);
-            if (unionValue != null) {
-                var coreVal = StvnTypeResolver.resolveCoreValue(unionValue);
-                if (coreVal != null && findMatchingSumNode(coreVal, StvnValue.StvnUnion.class) == null) {
-                    return;
-                }
-                var parent = unionValue.getParent();
-                var inner = unionValue.getValue();
-                if (inner != null && parent != null) {
-                    parent.replace(inner);
+            boolean sawComment = false;
+            for (PsiElement cursor = tagTok.getNextSibling();
+                 cursor != null && cursor != inner;
+                 cursor = cursor.getNextSibling()) {
+                if (cursor instanceof PsiComment) {
+                    sawComment = true;
+                    container.addBefore(cursor.copy(), wrapperValueParent);
+                } else if (sawComment && cursor instanceof PsiWhiteSpace) {
+                    container.addBefore(cursor.copy(), wrapperValueParent);
                 }
             }
         }
@@ -361,7 +375,7 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
             }
 
             var val = PsiTreeUtil.getParentOfType(element, Value.class);
-            if (val != null && (targetTag.equals("#TRUE") || targetTag.equals("#FALSE") || targetTag.equals("#T") || targetTag.equals("#F"))) {
+            if (val != null && (targetTag.equals(StvnVocabulary.VAL_TRUE) || targetTag.equals(StvnVocabulary.VAL_FALSE) || targetTag.equals(StvnVocabulary.VAL_TRUE_SHORT) || targetTag.equals(StvnVocabulary.VAL_FALSE_SHORT))) {
                 if (!StvnTypeResolver.resolvesToBoolean(val)) {
                     return;
                 }
@@ -370,87 +384,87 @@ public final class StvnVariantStyleInspection extends LocalInspectionTool {
                 return;
             }
 
-            var coreVal = StvnTypeResolver.resolveCoreValue(element);
+            var coreVal = StvnSumTagRedundancyPsiBridge.resolveCoreOrConstantValue(element);
             if (coreVal != null) {
-                if ((targetTag.equals("#Some") || targetTag.equals("#S") || targetTag.equals("#None") || targetTag.equals("#N"))
+                if ((targetTag.equals(StvnVocabulary.VAL_SOME) || targetTag.equals(StvnVocabulary.VAL_SOME_SHORT) || targetTag.equals(StvnVocabulary.VAL_NONE) || targetTag.equals(StvnVocabulary.VAL_NONE_SHORT))
                     && findMatchingSumNode(coreVal, StvnValue.StvnOption.class) == null) {
                     return;
                 }
-                if ((targetTag.equals("#Left") || targetTag.equals("#L") || targetTag.equals("#Right") || targetTag.equals("#R"))
+                if ((targetTag.equals(StvnVocabulary.VAL_LEFT) || targetTag.equals(StvnVocabulary.VAL_LEFT_SHORT) || targetTag.equals(StvnVocabulary.VAL_RIGHT) || targetTag.equals(StvnVocabulary.VAL_RIGHT_SHORT))
                     && findMatchingSumNode(coreVal, StvnValue.StvnEither.class) == null) {
                     return;
                 }
             }
 
             PsiElement newLiteral = null;
-            if (targetTag.equals("#Some")) {
-                var dummy = StvnElementFactory.createValue(project, "#Some 1");
+            if (targetTag.equals(StvnVocabulary.VAL_SOME)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_SOME + " 1");
                 var opt = dummy.getExplicitOptionValue();
                 if (opt != null) {
                     newLiteral = opt.getSomeLiteral();
                 }
-            } else if (targetTag.equals("#S")) {
-                var dummy = StvnElementFactory.createValue(project, "#S 1");
+            } else if (targetTag.equals(StvnVocabulary.VAL_SOME_SHORT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_SOME_SHORT + " 1");
                 var opt = dummy.getExplicitOptionValue();
                 if (opt != null) {
                     newLiteral = opt.getSomeShortLiteral();
                 }
-            } else if (targetTag.equals("#None")) {
-                var dummy = StvnElementFactory.createValue(project, "#None");
+            } else if (targetTag.equals(StvnVocabulary.VAL_NONE)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_NONE);
                 var opt = dummy.getExplicitOptionValue();
                 if (opt != null) {
                     newLiteral = opt.getNoneLiteral();
                 }
-            } else if (targetTag.equals("#N")) {
-                var dummy = StvnElementFactory.createValue(project, "#N");
+            } else if (targetTag.equals(StvnVocabulary.VAL_NONE_SHORT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_NONE_SHORT);
                 var opt = dummy.getExplicitOptionValue();
                 if (opt != null) {
                     newLiteral = opt.getNoneShortLiteral();
                 }
-            } else if (targetTag.equals("#Left")) {
-                var dummy = StvnElementFactory.createValue(project, "#Left 1");
+            } else if (targetTag.equals(StvnVocabulary.VAL_LEFT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_LEFT + " 1");
                 var either = dummy.getExplicitEitherValue();
                 if (either != null) {
                     newLiteral = either.getLeftLiteral();
                 }
-            } else if (targetTag.equals("#L")) {
-                var dummy = StvnElementFactory.createValue(project, "#L 1");
+            } else if (targetTag.equals(StvnVocabulary.VAL_LEFT_SHORT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_LEFT_SHORT + " 1");
                 var either = dummy.getExplicitEitherValue();
                 if (either != null) {
                     newLiteral = either.getLeftShortLiteral();
                 }
-            } else if (targetTag.equals("#Right")) {
-                var dummy = StvnElementFactory.createValue(project, "#Right 1");
+            } else if (targetTag.equals(StvnVocabulary.VAL_RIGHT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_RIGHT + " 1");
                 var either = dummy.getExplicitEitherValue();
                 if (either != null) {
                     newLiteral = either.getRightLiteral();
                 }
-            } else if (targetTag.equals("#R")) {
-                var dummy = StvnElementFactory.createValue(project, "#R 1");
+            } else if (targetTag.equals(StvnVocabulary.VAL_RIGHT_SHORT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_RIGHT_SHORT + " 1");
                 var either = dummy.getExplicitEitherValue();
                 if (either != null) {
                     newLiteral = either.getRightShortLiteral();
                 }
-            } else if (targetTag.equals("#TRUE")) {
-                var dummy = StvnElementFactory.createValue(project, "#TRUE");
+            } else if (targetTag.equals(StvnVocabulary.VAL_TRUE)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_TRUE);
                 var boolVal = dummy.getBooleanValue();
                 if (boolVal != null) {
                     newLiteral = boolVal.getTrueLiteral();
                 }
-            } else if (targetTag.equals("#T")) {
-                var dummy = StvnElementFactory.createValue(project, "#T");
+            } else if (targetTag.equals(StvnVocabulary.VAL_TRUE_SHORT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_TRUE_SHORT);
                 var boolVal = dummy.getBooleanValue();
                 if (boolVal != null) {
                     newLiteral = boolVal.getTrueShortLiteral();
                 }
-            } else if (targetTag.equals("#FALSE")) {
-                var dummy = StvnElementFactory.createValue(project, "#FALSE");
+            } else if (targetTag.equals(StvnVocabulary.VAL_FALSE)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_FALSE);
                 var boolVal = dummy.getBooleanValue();
                 if (boolVal != null) {
                     newLiteral = boolVal.getFalseLiteral();
                 }
-            } else if (targetTag.equals("#F")) {
-                var dummy = StvnElementFactory.createValue(project, "#F");
+            } else if (targetTag.equals(StvnVocabulary.VAL_FALSE_SHORT)) {
+                var dummy = StvnElementFactory.createValue(project, StvnVocabulary.VAL_FALSE_SHORT);
                 var boolVal = dummy.getBooleanValue();
                 if (boolVal != null) {
                     newLiteral = boolVal.getFalseShortLiteral();

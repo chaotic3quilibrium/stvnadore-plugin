@@ -3,40 +3,53 @@ package org.stvnadore.plugin.psi.impl;
 import com.intellij.extapi.psi.ASTWrapperPsiElement;
 import com.intellij.lang.ASTNode;
 import com.intellij.navigation.ItemPresentation;
+import com.intellij.pom.Navigatable;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiNameIdentifierOwner;
 import com.intellij.psi.PsiReference;
+import com.intellij.util.IncorrectOperationException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
+import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.psi.search.SearchScope;
+import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.icons.StvnIcons;
+import org.stvnadore.plugin.navigation.StvnNavigationUtil;
+import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.ValueKeyword;
 import org.stvnadore.plugin.reference.StvnConstantReference;
 
 @NullMarked
-public abstract class StvnValueKeywordMixin extends ASTWrapperPsiElement implements ValueKeyword, com.intellij.psi.PsiNameIdentifierOwner {
+public abstract class StvnValueKeywordMixin extends ASTWrapperPsiElement implements ValueKeyword, PsiNameIdentifierOwner, Navigatable {
 
-    protected StvnValueKeywordMixin(ASTNode node) {
+    public StvnValueKeywordMixin(@NotNull ASTNode node) {
         super(node);
     }
 
     @Override
-    public @Nullable PsiElement getNameIdentifier() {
+    public @NotNull PsiElement getNameIdentifier() {
         return this;
     }
 
     @Override
-    public String getName() {
-        var text = getText();
-        return text.startsWith("#") ? text.substring(1) : text;
+    public int getTextOffset() {
+        return getTextRange().getStartOffset();
     }
 
     @Override
-    public PsiElement setName(@NotNull String name) throws com.intellij.util.IncorrectOperationException {
-        if (name.startsWith(":") || name.startsWith("#")) {
-            throw new com.intellij.util.IncorrectOperationException("Identifier must be a bare name without ':' or '#' prefix: " + name);
+    public @Nullable String getName() {
+        var text = getText();
+        return text.startsWith(StvnVocabulary.SIGIL_VALUE) ? text.substring(1) : text;
+    }
+
+    @Override
+    public PsiElement setName(@NotNull String name) throws IncorrectOperationException {
+        if (name.startsWith(StvnVocabulary.SIGIL_TYPIC) || name.startsWith(StvnVocabulary.SIGIL_VALUE)) {
+            throw new IncorrectOperationException("Identifier must be a bare name without ':' or '#' prefix: " + name);
         }
-        var newKw = org.stvnadore.plugin.psi.StvnElementFactory.createValueKeyword(getProject(), "#" + name);
+        var newKw = org.stvnadore.plugin.psi.StvnElementFactory.createValueKeyword(getProject(), StvnVocabulary.SIGIL_VALUE + name);
         return replace(newKw);
     }
 
@@ -46,7 +59,7 @@ public abstract class StvnValueKeywordMixin extends ASTWrapperPsiElement impleme
             @Override
             public @Nullable String getPresentableText() {
                 var name = getName();
-                return name != null && !name.isEmpty() ? "#" + name : null;
+                return name != null && !name.isEmpty() ? StvnVocabulary.SIGIL_VALUE + name : null;
             }
 
             @Override
@@ -57,9 +70,33 @@ public abstract class StvnValueKeywordMixin extends ASTWrapperPsiElement impleme
 
             @Override
             public @Nullable javax.swing.Icon getIcon(boolean unused) {
-                return StvnIcons.FILE;
+                return StvnIcons.STVN;
             }
         };
+    }
+
+    @Override
+    public @NotNull SearchScope getUseScope() {
+        var file = getContainingFile();
+        if (file != null && (StvnPreludeBridge.isPreludeFile(file) || !file.isPhysical())) {
+            return GlobalSearchScope.allScope(getProject());
+        }
+        return super.getUseScope();
+    }
+
+    @Override
+    public boolean canNavigate() {
+        return StvnNavigationUtil.canNavigate(this);
+    }
+
+    @Override
+    public boolean canNavigateToSource() {
+        return StvnNavigationUtil.canNavigateToSource(this);
+    }
+
+    @Override
+    public void navigate(boolean requestFocus) {
+        StvnNavigationUtil.navigate(this, requestFocus);
     }
 
     @Override

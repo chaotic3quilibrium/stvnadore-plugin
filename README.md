@@ -1,38 +1,38 @@
-# STVN IntelliJ Platform Plugin (`stvnadore-plugin`)
+# STVN Language Support for IntelliJ IDEA (`ij_stvnadore_plugin`)
 
-[![STVN IntelliJ Platform Plugin](https://img.shields.io/badge/STVN-1.3.1-blue.svg)](https://github.com/chaotic3quilibrium/stvnadore-plugin/blob/main/docs/STVN_IDE_AUTHORING_GUIDE.md)
+[![STVN IntelliJ Platform Plugin](https://img.shields.io/badge/STVN-2.0.0-blue.svg)](https://github.com/chaotic3quilibrium/stvnadore-plugin/blob/main/docs/STVN_IDE_AUTHORING_GUIDE.md)
 [![IntelliJ Platform](https://img.shields.io/badge/IntelliJ%20Platform-2025.3-blue.svg)](https://plugins.jetbrains.com/)
 [![Gradle IntelliJ Plugin](https://img.shields.io/badge/Gradle%20IntelliJ%20Plugin-2.16.0-green.svg)]()
 [![Grammar-Kit](https://img.shields.io/badge/Grammar--Kit-2023.3.0.3-orange.svg)]()
 [![Null Safety](https://img.shields.io/badge/NullMarked-JSpecify%201.0.0-brightgreen.svg)]()
 
-Language support plugin for **Strongly Typed Value Notation (STVN)** in JetBrains IntelliJ IDEA and compatible IDEs. The plugin provides sub-token precision diagnostics, type inlay hint badges, live template skeleton generation, structural map auto-healing, module flattening, enum subset filtering, package enclaves, lexical import resolution, flat payload processing, and remote schema repository integration.
+Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnostics, CPU-bias-free validation, interactive refactoring, and hermetic CAS schema & payload projections for IntelliJ IDEA `2025.3+`.
 
 ---
 
-- Version: 1.3.1 - 2026.09.20
+- Version: `2.0.0-SNAPSHOT`
 
 ---
 
 **Table of Contents**
 
 <!-- TOC -->
-* [STVN IntelliJ Platform Plugin (`stvnadore-plugin`)](#stvn-intellij-platform-plugin-stvnadore-plugin)
+* [STVN Language Support for IntelliJ IDEA (`ij_stvnadore_plugin`)](#stvn-language-support-for-intellij-idea-ij_stvnadore_plugin)
   * [Key Features](#key-features)
     * [1. Interactive Authoring & Scaffolding](#1-interactive-authoring--scaffolding)
-    * [2. Visual Inlay Badging](#2-visual-inlay-badging)
+    * [2. Visual Inlay Badging & Per-Hop Navigation](#2-visual-inlay-badging--per-hop-navigation)
     * [3. Sub-Token Precision Diagnostics](#3-sub-token-precision-diagnostics)
-    * [4. Workspace Flattening & Schema Publishing](#4-workspace-flattening--schema-publishing)
+    * [4. Hermetic CAS Schema & Payload Projection](#4-hermetic-cas-schema--payload-projection)
     * [5. Enum Subset Filtering & Derivation](#5-enum-subset-filtering--derivation)
     * [6. Semantic Inspections & Quick-Fixes](#6-semantic-inspections--quick-fixes)
     * [7. Context-Aware Code Completion](#7-context-aware-code-completion)
     * [8. Enhanced Hover Documentation](#8-enhanced-hover-documentation)
     * [8b. Polyglot Fenced Strings & Delimiter Invariants (Rule STR-04)](#8b-polyglot-fenced-strings--delimiter-invariants-rule-str-04)
     * [9. Byte 4 Wire Framing Awareness](#9-byte-4-wire-framing-awareness)
-    * [10. Package Enclaves & Lexical Scoping (STVN 1.2)](#10-package-enclaves--lexical-scoping-stvn-12)
-    * [11. Flat Payload Documents (`.stvn_f`)](#11-flat-payload-documents-stvn_f)
-    * [12. String Capacity Governance (STVN 1.3)](#12-string-capacity-governance-stvn-13)
-    * [13. Native Code Formatter & Dual Projections (STVN 1.3)](#13-native-code-formatter--dual-projections-stvn-13)
+    * [10. Package Enclaves & Lexical Scoping (STVN 2.0)](#10-package-enclaves--lexical-scoping-stvn-20)
+    * [11. Canonical 6-File Taxonomy (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`, `.stvn_b`, `.stvn_bd`)](#11-canonical-6-file-taxonomy-stvn-stvn_i-stvn_d-stvn_di-stvn_b-stvn_bd)
+    * [12. String & Collection Capacity Governance (STVN 2.0)](#12-string--collection-capacity-governance-stvn-20)
+    * [13. Native Code Formatter & Dual Projections (STVN 2.0)](#13-native-code-formatter--dual-projections-stvn-20)
     * [14. First-Class Rename Refactoring (Shift+F6)](#14-first-class-rename-refactoring-shiftf6)
     * [15. Interactive Namespace Dependency Browser](#15-interactive-namespace-dependency-browser)
   * [Action Registrations](#action-registrations)
@@ -47,13 +47,8 @@ Language support plugin for **Strongly Typed Value Notation (STVN)** in JetBrain
     * [REALLY HATE the GNU AFFERO GENERAL PUBLIC LICENSE, a.k.a. AGPLv3?](#really-hate-the-gnu-affero-general-public-license-aka-agplv3)
     * [FYI, I'd prefer to move stvnadore-plugin to an Apache 2.0 license](#fyi-id-prefer-to-move-stvnadore-plugin-to-an-apache-20-license)
     * [I'm not looking to win the lottery, I just don't want to work for free](#im-not-looking-to-win-the-lottery-i-just-dont-want-to-work-for-free)
-* [Version History](#version-history)
-  * [v1.3.1](#v131)
-  * [v1.3.0](#v130)
-  * [v1.2.0](#v120)
-  * [v1.1.1](#v111)
-  * [v1.1.0](#v110)
-  * [v1.0.2](#v102)
+  * [Release Notes](#release-notes)
+    * [2.0.0-SNAPSHOT (Clean-Sheet Pure-IR Baseline)](#200-snapshot-clean-sheet-pure-ir-baseline)
 <!-- TOC -->
 
 ---
@@ -63,22 +58,24 @@ Language support plugin for **Strongly Typed Value Notation (STVN)** in JetBrain
 ### 1. Interactive Authoring & Scaffolding
 
 * **Schema Skeleton Generator (`Alt+Enter` on `:body`)**: Automatically generates a complete, valid data skeleton matching the document's resolved `:type` contract, attaching tab-stops to each mock literal for rapid data entry.
-* **Trap 2 Map Auto-Healer (`Alt+Enter`)**: Detects flat lists authored in `:Map` slots and atomically converts them to canonical paired bracket syntax (`{ [ key val ] }`).
+* **Trap 2 Map Auto-Healer (`Alt+Enter`)**: Detects flat lists authored in `:Map` slots and atomically converts them to canonical paired bracket syntax (`{["key" "val"]}`).
 
-### 2. Visual Inlay Badging
+### 2. Visual Inlay Badging & Per-Hop Navigation
 
-* **Compiler-Inferred Variant Badges**: Annotates unbracketed literals with inferred variant tags (e.g., `"ready"` renders with inlay badge `:Option [#Some]`).
-* **Closing Container Signatures**: Displays type signatures on closing delimiters (e.g., `):Tuple( :Int32 :String )`).
+* **Unified Renamed `:use` Alias Trajectories**: Starts `:body` inlay badges at the local renamed `UseMapAlias` token across scalar, `:Enum`, temporal, algebraic sum, and composite slots (for example `:ValveMode (-> :cooling/manifold/CoolantValveMode -> :Enum)`) while collapsing unrenamed `#strip` and identity `:Port :Port` projections cleanly without duplicate hops.
+* **Per-Hop `Ctrl+Click` Type Navigation**: Binds each nominal hop in an inlay badge independently so clicking `:ValveMode` jumps to the local `:use` alias declaration and clicking `:cooling/manifold/CoolantValveMode` jumps to the upstream `:package` `TypeDefinition`.
+* **Compiler-Inferred Variant Badges**: Annotates unbracketed literals with inferred variant tags (for example `"ready"` renders `:Option [#Some]`) and materializes the minimal sound explicit tag subset on click (avoiding redundant outer tags on heterogenous sum wrappers while preserving same-family capture safety).
+* **Closing Container Signatures**: Displays type signatures on closing delimiters (for example `):Tuple(:Int :String)`).
 
 ### 3. Sub-Token Precision Diagnostics
 
 * Underlines only the specific offending leaf literal when type mismatches occur.
-* Enforces the **Structural Immunity Invariant**: errors in `:body` literals never highlight the root enclosure `{ ... }` or `:defs` block.
+* Enforces the **Structural Immunity Invariant**: errors in `:body` literals never highlight the root enclosure `{ ... }` or `:defs` block, and errors in included modules route directly via `StvnDiagnostic.sourcePath()` to the matching `:include` path literal.
 
-### 4. Workspace Flattening & Schema Publishing
+### 4. Hermetic CAS Schema & Payload Projection
 
-* **Flatten STVN Workspace Action**: Ingests modular multi-file schemas (`.stvn_incl`), validates DAG dependencies, resolves aliases, strips comments, and exports a standalone `.stvn_inclf` file.
-* **Publish Schema Action**: Publishes the active schema directly to the configured STVN Schema Repository server with balloon notification feedback.
+* **3-Submenu VOP Projection Matrix (`STVN >` & `BuildMenu`)**: Separates non-destructive hermetic `.stvn_d` schema extraction (`Pretty` & `Compact CAS`), non-destructive hermetic `.stvn` payload extraction (`Pretty` & `Compact`), and undoable in-place buffer canonicalization (`Pretty IR` & `Compact IR`) with `ActionUpdateThread.BGT` self-overwrite guards.
+* **Offline & CI Repository Staging (`Compact CAS`)**: Exports deterministic zero-padded hermetic `.stvn_d` (`#kind #DEFS`) CAS preimage artifacts ready for content-addressable registry ingestion and CI verification (direct multi-profile IDE remote publishing arrives in `2.1.0`).
 
 ### 5. Enum Subset Filtering & Derivation
 
@@ -89,9 +86,9 @@ Language support plugin for **Strongly Typed Value Notation (STVN)** in JetBrain
 
 ```stvn
 :defs {
-  :Environment :Enum [ #LOCAL #DEV #STAGING #CANARY #PROD ]
-  :DeployEnv   { #filterIncl [ #DEV #STAGING #CANARY ] } :Environment
-  :CanaryOnly  { #filterExcl [ #DEV #STAGING ] } :DeployEnv
+  :Environment :Enum[#LOCAL #DEV #STAGING #CANARY #PROD]
+  :DeployEnv   { #filterIncl [#DEV #STAGING #CANARY] } :Environment
+  :CanaryOnly  { #filterExcl [#DEV #STAGING] } :DeployEnv
 }
 ```
 
@@ -104,40 +101,41 @@ Language support plugin for **Strongly Typed Value Notation (STVN)** in JetBrain
   4. **Target Attachment Constraints**: Filter facets can attach only to nominal aliases of `:Enum` or existing subsets.
   5. **Non-Empty Constraints**: Filter brackets cannot be empty, and `#filterExcl` cannot remove all parent variants.
   6. **Payload Verification**: Leaf value literals must belong to the active subset variant set.
-* **In-Place Reorder Quick-Fix (`Alt+Enter`)**: Offers `"Sort variants to match root enum declaration order"` to rewrite out-of-order variants into canonical root enum order automatically.
+* **In-Place Reorder Quick-Fix (`Alt+Enter`)**: Offers `"Sort variants to match root enum declaration order"` to rewrite out-of-order variants into canonical root enum order via zero-shift token-only replacement (preserving all authored bracket spacing, column alignment, and comments).
+* **VOP Nominal `#CONST` Discipline (`E008` Law 2 & `E027` Law 1 Quick-Fixes)**: Enforces Law 2 Nominal `#CONST` Schema Discipline (`E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED` across `Pass A` and `Pass B` with `count == 1` anti-stacking across all 30 inspections, offering **`Use existing nominal type ':Type'`** at `Priority.TOP` and **`Extract nominal type ':Type' in ':defs'`** with magnitude-aware `#s`/`#ms`/`#us`/`#ns` `:TimeEpoch` and `:DateTime` synthesis plus `Ctrl+Alt+L` fixed-point formatting) and Law 1 Symmetric Brand Partition (`E027-ERR_INCOMPATIBLE_NOMINAL_TYPE`, offering probe-verified **`Change '#CONST' type to ':TargetType'`** and **`Inline constant '#CONST' value`**).
 
 ### 7. Context-Aware Code Completion
 
-* **Bracketed Filter Authoring**: Inside `#filterIncl [ <caret> ]` or `#filterExcl [ <caret> ]`, completion suggests only valid variants from the parent enum, suppresses already declared variants to avoid duplicates, and sorts items by root enum order.
+* **Bracketed Filter Authoring**: Inside `#filterIncl [<caret>]` or `#filterExcl [<caret>]`, completion suggests only valid variants from the parent enum, suppresses already declared variants to avoid duplicates, and sorts items by root enum order.
 * **Subset Payload Domain Filtering**: In `:body` or data expressions expecting an enum subset, completion restricts suggestions strictly to valid subset variants, suppressing excluded variants across all ancestor tiers.
 
 ### 8. Enhanced Hover Documentation
 
 * **Effective Variant Count**: Displays `Variant Count: N` reflecting the filtered subset cardinality rather than the root enum count.
-* **Unrolled Structure**: Displays the active allowed variants unrolled as `:Enum [ #A #B ... ]`.
-* **Derivation Lineage**: Details the immediate parent type and filter facet (e.g., `Parent: :PieceRole via #filterExcl [ #PAWN #KING ]`).
+* **Unrolled Structure**: Displays the active allowed variants unrolled as `:Enum[#A #B ...]`.
+* **Derivation Lineage**: Details the immediate parent type and filter facet (for example `Parent: :PieceRole via #filterExcl [#PAWN #KING]`).
 * **Resolution Path**: Traces transitive type aliases back to the root declaration (`:Terminal -> :Intermediate -> :RootEnum`).
 
 ### 8b. Polyglot Fenced Strings & Delimiter Invariants (Rule STR-04)
 
-* **Standard Delimiters**: Standard opening fences follow canonical `"""[TAG]`. The legacy directional arrow `"""->[TAG]` is **deprecated as of 1.1.1** (scheduled for removal in 2.0.0) and generates an in-editor deprecation diagnostic.
+* **Standard Delimiters**: Standard opening fences follow canonical `"""[TAG]` (Rule STR-04), followed by optional horizontal whitespace and a newline, and close with matching `[TAG]"""`.
 * **Symmetrical Recursive Nesting**: Exact-match scanning allows arbitrary nesting of inner fenced strings without premature termination.
-* **Strict Language Discriminators**: Enforces character class `^[a-zA-Z0-9_-]{1,256}$`, prohibiting whitespace, empty tags, quotes, and punctuation.
+* **Strict Language Discriminators**: Enforces character class `^[a-zA-Z0-9_.-]{1,256}$`, prohibiting whitespace, empty tags, quotes, and brackets.
 * **Mismatched Tag Detection**: Identifies asymmetric closing tags (`"""[SQL]` ... `[JSON]"""`) and reports actionable errors.
 * **In-Editor Quick-Fixes (`Alt+Enter`)**:
-  * Strips deprecated `->` opening delimiter arrow via `"Remove deprecated '->' arrow"` with full IntelliJ Code Cleanup batch support.
   * Balances mismatched delimiter tags bidirectionally from either opening or closing fence lines.
   * Repositions the editor caret directly onto the body line between delimiters following fix execution.
   * Pairs nested fenced strings via depth-aware sequential scanning.
   * Strips illegal characters and whitespace from tags.
   * Atomically supplies default tag `[FENCE]` and closes unclosed delimiters on the next line.
   * Deterministically inserts missing closing delimiters directly on the next line without swallowing downstream tokens.
-* **Configurable Enter-Key Auto-Closing**: Automatically generates symmetrical closing delimiters for both bare `"""` and fenced `"""[TAG]` blocks under configurable `EXPANDED_THREE_LINE` or `TIGHT_TWO_LINE` shapes.
-* **Interactive Live Template Launch**: Typing `[` after `"""` launches the `fence` Live Template with synchronized dual-tag variables.
-* **Conversion Intention Action**: Press `Alt+Enter` on bare `"""` to convert to a fenced string block.
+* **Configurable Enter-Key Auto-Closing**: Automatically generates symmetrical `[TAG]"""` closing delimiters when pressing `Enter` after `"""[TAG]` under configurable `EXPANDED_THREE_LINE` or `TIGHT_TWO_LINE` shapes.
+* **Interactive Live Template Launch**: Typing `[` immediately after three double-quote characters launches the `fence` Live Template with synchronized dual-tag variables.
+* **Symmetric Simple, Escaped & Fenced String Conversion Intentions (`Alt+Enter`, `Priority.TOP` & `Priority.NORMAL`)**: Converts escape-free `"..."` literals (`Convert string literal to fenced string block`) and escaped `"..."` literals (`Convert escaped string to fenced string`) with strict mutual exclusion into canonical `"""[RAW]...[RAW]"""` blocks with bidirectional collision-safe tags (`RAW`, `RAW_1`, `RAW_2`, automatically expanding enclosing `:Map` `[key value]` entries into 4-slot multi-line symmetry with zero interior bracket padding on sibling entries), converts valid `"""[TAG]...[TAG]"""` blocks back to canonically escaped `"..."` strings (`Convert fenced string to escaped string`) under the 4-Rule Simple-String Escape Bijection (`\"`, `\\`, `\n`, `\t`, unescaped `/`, and uppercase `\u000D`, `\u0008`, `\u000C`, and `\uXXXX` for forbidden scalars) with context-sensitive `#preserveIndent` decoding and optional uppercase `\uXXXX` non-ASCII encoding, symmetrically escapes/unescapes non-ASCII characters inside simple strings (`Escape non-ASCII characters as \uXXXX` and `Unescape \uXXXX sequences to UTF-8`), heals incomplete opening fences into `"""[FENCE]...[FENCE]"""`, and ranks leaf string conversions #1 ahead of enclosing container layout actions.
 * **Live Template (`fence`)**: Expands full fenced string templates with synchronized tag variables.
-* **In-Editor `Shift+F6` Synchronized Tag Renaming**: Place caret on opening or closing tag brackets and press `Shift+F6` to launch live linked editing across both delimiters.
-* **AST Fracture & Delimiter Collision Guard**: Rejects rename transactions colliding with delimiter sequences inside the payload (`[TAG]"""`, `"""[TAG]`, `"""->[TAG]`) or violating character class `^[a-zA-Z0-9_-]{1,256}$`, preserving document integrity.
+* **Full-Span `Shift+F6` Nearest-Delimiter Tag Renaming & Caret Restoration**: Invoke `Shift+F6` anywhere inside `[startOffset, endOffset]` of a balanced `"""[TAG]...[TAG]"""` block (including deep inside multi-hundred-line bodies) to snap to the closer delimiter, edit both `[TAG]` slots synchronously, and automatically restore your interior body caret and scroll position when **Restore original caret position after fence tag rename** is enabled (and optionally trigger in-place tag rename immediately after string fencing when **Start in-place fence tag rename after converting to fenced strings** is enabled).
+* **Unified Canonical Fence-Delimiter Anchors & `Ctrl+Hover` Tooltips (`"""[TAG]` &harr; `[TAG]"""`)**: Navigate symmetrically between the canonical `[` anchors of `"""[TAG]` and `[TAG]"""` via `Ctrl+[` / `Ctrl+]` (`Ctrl+Shift+[` / `Ctrl+Shift+]` with selection, climbing cleanly to enclosing containers on a second press), `Ctrl+Shift+M` (*Move Caret to Matching Brace* ping-pong), or `Ctrl+Click` / `Ctrl+B` with `Ctrl+Hover` target-line tooltips, `Ctrl+Alt+Left` / `Ctrl+Alt+Right` navigation history, and zero `Ctrl+Hover` body underlining.
+* **AST Fracture & Delimiter Collision Guard**: Rejects rename transactions colliding with delimiter sequences inside the payload (`[TAG]"""`, `"""[TAG]`) or violating the tag character class, preserving document integrity.
 
 ### 9. Byte 4 Wire Framing Awareness
 
@@ -145,112 +143,165 @@ Language support plugin for **Strongly Typed Value Notation (STVN)** in JetBrain
 * **Hardware-Accelerated CRC-32C Trailer Detection**: Recognizes Bit 7 (`0x80`), validating 4-byte Little-Endian CRC-32C trailers appended at `limit - 4` to protect against payload corruption and truncation.
 * **Encoding Strategy Sentinel `0x7` Handling**: Enforces protocol boundaries on Bits 6..4 (`0x70`), detecting sentinel `0x7` reserved for multibyte header extension frames.
 
-### 10. Package Enclaves & Lexical Scoping (STVN 1.2)
+### 10. Package Enclaves & Lexical Scoping (STVN 2.0)
 
-* **`:package` Enclaves**: Author modular package enclosures (`:package [ :org :stvnadore :domain ] { ... }`) inside schemas, establishing formal multi-file lexical boundaries.
-* **Lexical Imports (`:use`)**: Selectively import types using scoped `:use` statements inside `:defs` and `:package` blocks with multi-target maps and aliasing (`:use [ :org/stvnadore/prelude { #strip } ]`).
+* **`:package` Enclaves**: Author modular package enclosures (`:package :acme/domain { ... }`) inside `:defs` schemas, establishing formal multi-file lexical boundaries.
+* **Lexical Imports (`:use`)**: Selectively import types and constants using scoped `:use` statements inside `:defs` and `:package` blocks with multi-target maps and aliasing (`:use [ :org/stvnadore/prelude { #strip } ]`).
 * **Cross-File Scoped Resolution**: Resolves relative, absolute, and nested package identifiers seamlessly with full IDE navigation and type completion.
 
-### 11. Flat Payload Documents (`.stvn_f`)
+### 11. Canonical 6-File Taxonomy (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`, `.stvn_b`, `.stvn_bd`)
 
-* **Detached Flat Payloads**: First-class support for `.stvn_f` files representing headerless, high-throughput flat payloads evaluated against detached or pre-negotiated schemas.
-* **Grammar Verification**: Fully integrated parser definition and syntax highlighter ensuring `.stvn_f` files adhere strictly to single-payload root syntax while prohibiting `:include` statements.
+* **Textual Payload Documents (`.stvn`, `.stvn_i`)**: First-class support for hermetic payload documents (`.stvn`, `#kind #BODY`) and modular payload documents with `:include` directives (`.stvn_i`, `#kind #BODY_INCLUDE`).
+* **Textual Definitions Schemas (`.stvn_d`, `.stvn_di`)**: First-class support for hermetic definitions schemas (`.stvn_d`, `#kind #DEFS`) and modular definitions schemas with `:include` directives (`.stvn_di`, `#kind #DEFS_INCLUDE`).
+* **Binary Payloads & Definitions (`.stvn_b`, `.stvn_bd`)**: Recognizes binary payload documents (`.stvn_b`) and binary definitions archives (`.stvn_bd`), plus reserved multi-part system substrates (`*.stvn_ir.*`, `*.stvn_cas.*`).
 
-### 12. String Capacity Governance (STVN 1.3)
+### 12. String & Collection Capacity Governance (STVN 2.0)
 
-* **Schema Scope Governance**: Detects unadorned `:String` tokens and explicit capacity suffixes exceeding the configured threshold (default: 4,096 characters).
-* **Dual QuickFix Protocol**: In `WARNING` mode, provides primary QuickFix to rewrite to threshold (`:String4096`) and secondary QuickFix to rewrite to default capacity (`:String16777216`).
-* **Error Suppression Guard**: Under `ERROR` severity, suppresses the secondary default QuickFix to prevent re-triggering error conditions.
-* **Payload Scope Verification**: Optional inspection of `:body` string literals against active schema capacity bounds, offering atomic `Truncate` and `Widen` quick-fixes.
+* **4-Way Orthogonal Capacity Suite (`Settings | Editor | Inspections | STVN | Governance | Capacity`)**: Independently governs `:Map` (`StvnMapCapacity`, entries), `:Seq` (`StvnSeqCapacity`, elements), `:Set` (`StvnSetCapacity`, elements), and `:String` (`StvnStringCapacity`, characters) under a tri-state `Capacity` parent category with independent `OptPane` thresholds (`[1, 16,777,216]`, default `4,096`).
+* **Dual QuickFix Protocol**: In `WARNING` mode, provides primary QuickFixes to apply the configured threshold (`#maxSize N`, `0..N`, `1..N`) and secondary QuickFixes to apply the default allocation cap (`16,777,216`) at canonical 5-tier metadata rank.
+* **Error Suppression Guard**: Under `ERROR` severity, suppresses the `16,777,216` QuickFixes so applied fixes satisfy the active error threshold.
+* **Optional Payload & Constant Literal Scope**: Independently inspects `:body` and `#CONST` string, map, sequence, and set literals (`PW004`), offering atomic `Truncate` and `Widen` quick-fixes.
 
-### 13. Native Code Formatter & Dual Projections (STVN 1.3)
+### 13. Native Code Formatter & Dual Projections (STVN 2.0)
 
-* **Native Code Formatter (`Ctrl+Alt+L` / `Cmd+Alt+L`)**: Enforces canonical 2-space indentation hierarchy and the Zero-Tab Invariant across all files and selections.
+* **Native Code Formatter (`Ctrl+Alt+L` / `Cmd+Alt+L`)**: Enforces canonical 2-space indentation hierarchy, column alignment, and the Zero-Tab Invariant across all files and selections.
 * **Immutable Leaf Preservation**: Preserves user comments (`// ...`) and multiline fenced string bodies (`"""[TAG]...[TAG]"""`) without text distortion.
-* **Dual Projection Actions**:
-  * **Canonicalize & Pretty Print**: Lowers active document into canonical 2-space indented representation with long-form keywords (`#TRUE`, `#FALSE`, `#Some`, `#None`).
-  * **Canonicalize & Compact Print**: Lowers active document into canonical single-line representation with short-form keywords (`#T`, `#F`, `#S`, `#N`).
-  * **Copy Canonical Pretty Print to Clipboard**: Compiles active document and copies canonical pretty-printed format to clipboard without document buffer mutation.
-  * **Copy Canonical Compact Print to Clipboard**: Compiles active document and copies canonical compact format to clipboard without document buffer mutation.
-* **Comprehensive Authoring Loss Guard**: Intercepts in-place canonicalization when documents contain user comments, package enclaves, scoped import aliases, or unreferenced definitions, presenting a confirmation dialog with persistent project suppression.
+* **3-Submenu VOP Projection & Canonicalization Matrix (`STVN >`)**:
+  * **Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only)**: Copies (`Pretty` or `Compact CAS`) to clipboard or exports sibling `<stem>.stvn_d` without modifying source buffers.
+  * **Extract Hermetic Payload (`.stvn` — Includes `:body`)**: Normalizes `#kind #BODY` and copies (`Pretty` or `Compact`) to clipboard or exports sibling `<stem>.stvn` from `.stvn_i` modules.
+  * **Canonicalize Active Buffer In-Place**: Replaces active buffer with `Pretty IR` or `Compact IR` while preserving extension-compatible `#kind` (undoable via `Ctrl+Z`).
+* **Comprehensive Authoring Loss Guard**: Intercepts in-place canonicalization when documents contain user comments, `:include` directives, `:package` enclaves, `:use` aliases, payload `#CONST` declarations, or unreferenced definitions, presenting a confirmation dialog with persistent project suppression.
 
 ### 14. First-Class Rename Refactoring (Shift+F6)
 
-* **Unified Symbol Renaming**: Press `Shift+F6` on any nominal type definition, constant declaration, include alias (`:include`), or package enclave use alias (`:use`) to trigger synchronized in-place rename refactoring across the document and included files.
+* **Unified Symbol Renaming**: Press `Shift+F6` on any nominal type definition, constant declaration, or package enclave `:use` alias to trigger synchronized in-place rename refactoring across the document and included files.
 * **Value-Oriented Programming (VOP) Architecture**: Strictly decouples mutable identifier strings from immutable syntax kinds.
-* **Bare Identifier Input**: Text input field initializes with bare names (`AccountHolder`, `DefaultPort`), eliminating sigil corruption (`::`, `:#`, `#:`) by design.
-* **Canonical Presentation Projection**: Dialog header titles (`Rename Type Declaration ':AccountHolder'`), Find Usages trees, and Project Structure project canonical syntax (`:Type`, `#Constant`).
+* **Bare Identifier Input**: Text input field initializes with bare names (`AccountHolder`, `DEFAULT_PORT`), eliminating sigil corruption (`::`, `:#`, `#:`) by design.
+* **Canonical Presentation Projection**: Dialog header titles (`Rename Type Declaration ':AccountHolder'`), Find Usages trees, and Project Structure project canonical syntax (`:Type`, `#CONST`).
 * **Fail-Closed Mutator Perimeter**: Rejects permissive parsing; invoking `setName()` or `handleElementRename()` with leading `:` or `#` immediately throws `IncorrectOperationException`.
 * **Real-time Rename Validation**: `StvnRenameInputValidator` blocks sigil prefixes in real time with explicit footer errors, disabling the Refactor action until a bare identifier is entered.
 * **Dual Search Everywhere Indexing**: Indexes symbols by both bare name and canonical prefixed name for zero-friction `Ctrl+N` / `Shift+Shift` navigation.
 * **Precise Caret Anchoring**: Mixins override `getTextOffset()`, guaranteeing the refactoring template highlights the exact identifier token rather than enclosing block delimiters.
-* **Atomic Cross-File Mutation**: Renaming declarations in modular flat schema files (`.stvn_inclf`) propagates atomically across all consumer documents (`.stvn`, `.stvn_f`).
+* **Atomic Cross-File Mutation**: Renaming declarations in modular schema files (`.stvn_di`) propagates atomically across all consumer documents (`.stvn`, `.stvn_i`).
 
 ### 15. Interactive Namespace Dependency Browser
 
-* **Gutter Navigation Markers**: Displays interactive gutter icons on section headers (`:defs`, `:type`, `:body`). Clicking an icon launches the browser filtered to the target section scope.
-* **Global Keyboard Shortcut (`Ctrl+Alt+N` / `Cmd+Alt+N`)**: Resolves the editor caret to determine the enclosing section scope, falling back to full `:defs` scope when invoked outside section blocks.
-* **Searchable Grid (`JBTable` & `JBPopup`)**: Backed by `ListTableModel` with multi-column sorting:
-  1. `Name`: Symbol identifier token (alphabetical sort).
-  2. `Root Namespaced Source`: Origin file path, package enclave URI, or prelude standard library URI (alphabetical sort).
-  3. `Type`: Terminal schema structure or constructor layout (alphabetical sort).
-  4. `Use Depth`: Resolution depth as integer (alias hop count in `:defs`, derivation depth in `:type`, nesting depth in `:body`; numeric sort).
-* **Zero-Latency Speed Search**: Attached via `TableSpeedSearch` for immediate keyboard-driven filtering.
-* **Synthetic Prelude Navigation**: Double-clicking or pressing `Enter` on a prelude symbol opens a synthetic, read-only `LightVirtualFile` (`stvn://prelude/org_stvnadore_prelude.stvn_inclf`) positioned at the nominal declaration.
+* **Gutter Navigation Markers**: Displays interactive gutter icons on section headers (`:defs`, `:type`, `:body`). Clicking an icon opens the popup initialized to the target section scope.
+* **Global Keyboard Shortcut (`Ctrl+Alt+N` / `Cmd+Alt+N`)**: Resolves the editor caret to determine the enclosing section scope, falling back to `:defs` scope when invoked outside `:type` or `:body`.
+* **Structured 3-Row Header, Flush-Left Bold Prefixes, `Alt+P` Prelude Toggle & Type-Anywhere Filter**: Displays a static **`STVN Namespace Dependencies`** window caption above three flush-left (`x = 0`) header rows with bold prefixes (`**File:**`, `**Scope:**`, `**Scope:**`) and regular-weight values: Row 1 (`**File:** <filename>` with project-relative path tooltip + `Show Standard Library Prelude (Alt+P)` with popup-scoped `Alt+P` / `⌥P` shortcut and STE hover tooltip), Row 2 (`**Scope:** <scope> — <title> (<count> symbols)` dynamic summary), and Row 3 (`**Scope:**` + clean `:defs` / `:type` / `:body` radio buttons with popup-scoped `Alt+1..3` shortcuts and STE tooltips + live `SearchTextField` with `Alt+F` / `Ctrl+F` / `Cmd+F` focus-and-select-all shortcuts, type-anywhere `[A-Za-z0-9:#/_.-]` and `BackSpace` auto-focus, `Up`/`Down`/`PageUp`/`PageDown`/`Enter` table navigation, and prioritized `Name -> Upstream Target -> Source -> Resolved Type` match ranking). Sections absent from `#DEFS` / `#DEFS_INCLUDE` schemas remain disabled (`setEnabled(false)`) with explanatory STE tooltips.
+* **5-Column Spreadsheet Grid (`JBTable`, `JBTableHeader` & `JBPopup`)**: Configured with native left-aligned `JBTableHeader` headers (`Name` through `Resolved Type`), `JTable.AUTO_RESIZE_OFF`, horizontal scrolling as needed, Unicode-code-point-safe Finder-style middle (`MIDDLE`, preserving configurable trailing suffix code points) or trailing (`TRAILING`) single-glyph `…` (`U+2026`) cell truncation with full-value hover tooltips, a compact default-locked right-aligned `Use Depth` column with header lock indicator and dynamic scope-aware header tooltip, double-click header divider right-sizing (deconflicted from sort toggles), 2-stage progressive `Alt+R` / `Ctrl+Alt+R` (Press 1 right-sizes unlocked columns to full unconstrained widths in place; Press 2 fits the popup window) and direct 1-step `Alt+Shift+R` multi-column water-filling screen-clamped window fitting (capping only wide overflowing unlocked columns so narrow columns retain `100%` natural width and `Use Depth` remains `100%` visible without a horizontal scrollbar, cycling naturally with subsequent `Alt+R` / `Ctrl+Alt+R` presses), and a 4-item right-click header width-lock menu (`Lock Column Width`, `Right-Size Column`, `Right-Size All Unlocked Columns (Alt+R)`, `Fit Window to Rows & Columns (Alt+Shift+R)`):
+  1. `Name`: In-scope local `:Type`, `#CONST`, or `UseMapAlias` token (enforcing § 4.2 `:use` eviction).
+  2. `Source`: Origin file name, `:package` enclave path, or `prelude.stvn_core.stvn_d`.
+  3. `Upstream Target`: Canonical upstream FQNI (`:cooling/manifold/CoolantValveMode`, `#cooling/manifold/DEFAULT_VALVE_MODE`), or `—` when declared directly in root `:defs`.
+  4. `Resolved Type`: Compact canonical STVN 2.0.0 underlying schema (`:Tuple(:ValveMode :LoopTempC :Int :Boolean :ZoneFlowMap)`, `{ #minSize 4 #maxSize 24 #minIncl "PKT-0000" #maxIncl "PKT-ZZZZ" #preserveIndent #TRUE #regex "^PKT-[A-Z0-9-]+$" } :String`) sorted strictly in § 6.1 5-tier decimal facet order (`1.1.1` through `5.0`).
+  5. `Use Depth`: Scope-aware symbol depth — SCC-safe Bottom-Up VOP Grounding Depth in `:defs` (`0` when grounded on built-in primitives or root `:Enum`; `1 + max(referenced symbol depths)` across derived types, subsets, composites, and constants) and Top-Down Shortest-Path Reachability Depth in `:type` and `:body` (`0` for root `:type`; traversing inline anonymous constructors and inline `MetadataMap` blocks at `+0` hop cost and incrementing by `+1` strictly when crossing into a named `:Type` or `#CONST`).
+* **Synthetic Prelude Navigation**: Double-clicking or pressing `Enter` on a prelude symbol opens a read-only `LightVirtualFile` (`prelude.stvn_core.stvn_d`) positioned at the nominal declaration.
 
 ---
 
 ## Action Registrations
 
-| Action ID                                                          | Name                                                   | Menu Location                     | Shortcut / Trigger                       |
-|:-------------------------------------------------------------------|:-------------------------------------------------------|:----------------------------------|:-----------------------------------------|
-| `org.stvnadore.plugin.actions.StvnFlattenWorkspaceAction`          | **Flatten STVN Workspace**                             | Project View Popup / Build Menu   | Context menu on `.stvn` or `.stvn_incl`  |
-| `org.stvnadore.plugin.actions.PublishSchemaAction`                 | **Publish Schema to STVN Repository**                  | Project View Popup / Editor Popup | Context menu on `.stvn` or `.stvn_inclf` |
-| `org.stvnadore.plugin.actions.StvnConvertToPrettyPrintAction`      | **Canonicalize & Pretty Print**                        | Editor Popup Menu (`STVN`)        | Context menu in STVN editor              |
-| `org.stvnadore.plugin.actions.StvnConvertToCompactPrintAction`     | **Canonicalize & Compact Print**                       | Editor Popup Menu (`STVN`)        | Context menu in STVN editor              |
-| `org.stvnadore.plugin.actions.StvnCopyCanonicalPrettyPrintAction`  | **Copy Canonical Pretty Print to Clipboard**           | Editor Popup Menu (`STVN`)        | Context menu in STVN editor              |
-| `org.stvnadore.plugin.actions.StvnCopyCanonicalCompactPrintAction` | **Copy Canonical Compact Print to Clipboard**          | Editor Popup Menu (`STVN`)        | Context menu in STVN editor              |
-| `org.stvnadore.plugin.browser.StvnBrowseNamespaceAction`           | **Browse Namespace Dependencies**                      | Editor Popup Menu (`STVN`)        | `Ctrl+Alt+N` (macOS: `Cmd+Alt+N`)        |
-| `StvnSchemaSkeletonIntentionAction`                                | **Generate schema data skeleton**                      | Editor Intention                  | `Alt+Enter` (macOS: `⌥Enter`) on `:body` |
-| `StvnReorderEnumFilterVariantsQuickFix`                            | **Sort variants to match root enum declaration order** | Quick-Fix Intention               | `Alt+Enter` on out-of-order filter list  |
+| Action ID                                                            | Name                                                   | Menu Location                     | Shortcut / Trigger                                |
+|:---------------------------------------------------------------------|:-------------------------------------------------------|:----------------------------------|:--------------------------------------------------|
+| `org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction` | **Export Hermetic STVN Schema (.stvn_d, Compact CAS)** | Build Menu                        | Active `.stvn_di`, `.stvn_i`, or `.stvn` file     |
+| `org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup`            | **Extract Hermetic Schema (.stvn_d — #DEFS Only)**     | `STVN >` Submenu 1                | Clipboard & Sibling `.stvn_d` (`Pretty` / `CAS`)  |
+| `org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup`           | **Extract Hermetic Payload (.stvn — Includes :body)**  | `STVN >` Submenu 2                | Clipboard & Sibling `.stvn` (`Pretty` / `Compact`)|
+| `org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup`      | **Canonicalize Active Buffer In-Place**                | `STVN >` Submenu 3                | `Replace Buffer with Pretty IR` / `Compact IR`    |
+| `org.stvnadore.plugin.browser.StvnBrowseNamespaceAction`             | **Browse Namespace Dependencies**                      | Editor Popup Menu (`STVN`)        | `Ctrl+Alt+N` (macOS: `Cmd+Alt+N`)                 |
+| `StvnBootstrapDocumentIntentionAction`                               | **Initialize STVN document structure**                 | Editor Intention                  | `Alt+Enter` (macOS: `⌥Enter`) on empty file       |
+| `StvnAddMetaBlockIntention`                                          | **Add root :meta header**                              | Editor Intention                  | `Alt+Enter` when root `:meta` is absent           |
+| `StvnSchemaSkeletonIntentionAction`                                  | **Generate schema data skeleton**                      | Editor Intention                  | `Alt+Enter` (macOS: `⌥Enter`) on `:body`          |
+| `StvnCreateFencedStringIntention`                                    | **Convert string literal to fenced string block**      | Editor Intention                  | `Alt+Enter` on escape-free `"..."` or opener      |
+| `StvnConvertEscapedStringToFencedIntention`                          | **Convert escaped string to fenced string**            | Editor Intention                  | `Alt+Enter` on escaped `"..."` string             |
+| `StvnConvertFencedStringToSimpleIntention`                           | **Convert fenced string to escaped string**            | Editor Intention                  | `Alt+Enter` on `"""[TAG]...[TAG]"""` fenced block |
+| `StvnEscapeNonAsciiInStringIntention`                                | **Escape non-ASCII characters as \uXXXX**              | Editor Intention                  | `Alt+Enter` on `"..."` containing raw `> 0x7F`    |
+| `StvnUnescapeUnicodeInStringIntention`                               | **Unescape \uXXXX sequences to UTF-8**                 | Editor Intention                  | `Alt+Enter` on `"..."` containing safe `\uXXXX`   |
+| `StvnExpandContainerIntention`                                       | **Expand container to multiple lines**                 | Editor Intention                  | `Alt+Enter` on single-line container              |
+| `StvnCollapseContainerIntention`                                     | **Collapse container to single line**                  | Editor Intention                  | `Alt+Enter` on multi-line container               |
+| `StvnCollapseChildElementsIntention`                                 | **Collapse child elements to single lines**            | Editor Intention                  | `Alt+Enter` on multi-line parent container        |
+| `StvnExpandMapEntryIntention`                                        | **Expand map entry to multiple lines**                 | Editor Intention                  | `Alt+Enter` on single-line `[key value]` entry    |
+| `StvnCollapseMapEntryIntention`                                      | **Collapse map entry to single line**                  | Editor Intention                  | `Alt+Enter` on multi-line `[key value]` entry     |
+| `StvnExpandAllMapEntriesIntention`                                   | **Expand all map entries to multiple lines**           | Editor Intention                  | `Alt+Enter` on `:Map` `{ ... }` literal           |
+| `StvnCollapseAllMapEntriesIntention`                                 | **Collapse all map entries to single lines**           | Editor Intention                  | `Alt+Enter` on multi-line `:Map` `{ ... }` literal|
+| `StvnConsolidateDuplicateUseEntryQuickFix`                           | **Consolidate into earlier ':use' entry**              | Quick-Fix Intention               | `Alt+Enter` on complementary duplicate `:use`     |
+| `StvnRemoveEmptyDirectiveStmtQuickFix`                               | **Remove empty ':use' / ':include' statement**         | Quick-Fix Intention               | `Alt+Enter` on empty `:use []` or `:include []`   |
+| `StvnReorderEnumFilterVariantsQuickFix`                              | **Sort variants to match root enum declaration order** | Quick-Fix Intention               | `Alt+Enter` on out-of-order filter list           |
+| `StvnUseExistingNominalTypeForConstantQuickFix`                      | **Use existing nominal type ':Type'**                  | Quick-Fix Intention               | `Alt+Enter` on Law 2 `E008` inline `#CONST` schema|
+| `StvnExtractNominalTypeForConstantQuickFix`                          | **Extract nominal type ':Type' in ':defs'**            | Quick-Fix Intention               | `Alt+Enter` on Law 2 `E008` inline `#CONST` schema|
+| `StvnChangeConstantTypeQuickFix`                                     | **Change '#CONST' type to ':TargetType'**              | Quick-Fix Intention               | `Alt+Enter` on Law 1 `E027` `#CONST` brand mismatch|
+| `StvnInlineConstantValueQuickFix`                                    | **Inline constant '#CONST' value**                     | Quick-Fix Intention               | `Alt+Enter` on Law 1 `E027` `#CONST` brand mismatch|
 
 ---
 
 ## Inspection Registrations
 
-| Inspection Class                    | Short Name                | Display Name                          | Group Path                   | Default Level  |
-|:------------------------------------|:--------------------------|:--------------------------------------|:-----------------------------|:--------------:|
-| `StvnEnumSubsetInspection`          | `StvnEnumSubset`          | Enum subset filtering inspection      | `STVN / Semantics`           |    `ERROR`     |
-| `StvnVariantStyleInspection`        | `StvnVariantStyle`        | Variant tag style inspection          | `STVN / Style`               |   `WARNING`    |
-| `StvnBooleanValidityInspection`     | `StvnBooleanValidity`     | Boolean validity inspection           | `STVN / Validity`            |    `ERROR`     |
-| `StvnFencedStringInspection`        | `StvnFencedString`        | Fenced string delimiter inspection    | `STVN / Syntax`              |    `ERROR`     |
-| `StvnMapStructuralInspection`       | `StvnMapStructural`       | Flat list in map slot inspection      | `STVN / Structural`          |    `ERROR`     |
-| `StvnDegradedSchemaInspection`      | `StvnDegradedSchema`      | Degraded schema payload evaluation    | `STVN / Quality & Semantics` | `WEAK WARNING` |
-| `StvnDegenerateCompositeInspection` | `StvnDegenerateComposite` | Degenerate arity-1 composite schema   | `STVN / Schema Design`       |   `WARNING`    |
-| `StvnNestedPackageInspection`       | `StvnNestedPackage`       | Nested package declaration            | `STVN / Semantics`           |    `ERROR`     |
-| `StvnTrailingSlashInspection`       | `StvnTrailingSlash`       | Trailing slash in type target         | `STVN / Syntax`              |    `ERROR`     |
-| `StvnLhsReservedTypeInspection`     | `StvnLhsReservedType`     | Reserved keyword in LHS definition    | `STVN / Validity`            |    `ERROR`     |
-| `StvnFlatDocumentIncludeInspection` | `StvnFlatDocumentInclude` | Include directive in flat payload     | `STVN / Validity`            |    `ERROR`     |
-| `StvnConstantRangeInspection`       | `StvnConstantRange`       | Inverted numeric constant range       | `STVN / Semantics`           |    `ERROR`     |
-| `StvnStringCapacityInspection`      | `StvnStringCapacity`      | String capacity governance inspection | `STVN / Governance`          |   `WARNING`    |
+All **30** `<localInspection>` registrations declared in [`plugin.xml`](file:///c:/Projects/Java/stvnadore/ij_stvnadore_plugin/src/main/resources/META-INF/plugin.xml):
+
+| Inspection Class                              | Short Name                        | Display Name                                          | Group Path                      | Default Level  |
+|:----------------------------------------------|:----------------------------------|:------------------------------------------------------|:--------------------------------|:--------------:|
+| `StvnVariantStyleInspection`                  | `StvnVariantStyle`                | Variant tag style inspection                          | `STVN / Style`                  |   `WARNING`    |
+| `StvnBooleanValidityInspection`               | `StvnBooleanValidity`             | Boolean validity inspection                           | `STVN / Validity`               |    `ERROR`     |
+| `StvnMapStructuralInspection`                 | `StvnMapStructural`               | Flat list in map slot inspection                      | `STVN / Structural`             |    `ERROR`     |
+| `StvnDegradedSchemaInspection`                | `StvnDegradedSchema`              | Degraded schema payload evaluation                    | `STVN / Quality & Semantics`    | `WEAK WARNING` |
+| `StvnDegenerateCompositeInspection`           | `StvnDegenerateComposite`         | Degenerate arity-1 composite schema                   | `STVN / Schema Design`          |   `WARNING`    |
+| `StvnEnumSubsetInspection`                    | `StvnEnumSubset`                  | Enum subset filtering inspection                      | `STVN / Semantics`              |    `ERROR`     |
+| `StvnFencedStringInspection`                  | `StvnFencedString`                | Fenced string delimiter inspection                    | `STVN / Syntax`                 |    `ERROR`     |
+| `StvnLhsReservedTypeInspection`               | `StvnLhsReservedType`             | LHS reserved type inspection                          | `STVN / Semantics`              |    `ERROR`     |
+| `StvnConstantRangeInspection`                 | `StvnConstantRange`               | Constant integer range inspection                     | `STVN / Validity`               |    `ERROR`     |
+| `StvnFlatDocumentIncludeInspection`           | `StvnFlatDocumentInclude`         | Flat document include inspection                      | `STVN / Structural`             |    `ERROR`     |
+| `StvnNestedPackageInspection`                 | `StvnNestedPackage`               | Nested package inspection                             | `STVN / Structural`             |    `ERROR`     |
+| `StvnTrailingSlashInspection`                 | `StvnTrailingSlash`               | Trailing slash inspection                             | `STVN / Syntax`                 |    `ERROR`     |
+| `StvnMapCapacityInspection`                   | `StvnMapCapacity`                 | Map capacity governance inspection                    | `STVN / Governance / Capacity`  |   `WARNING`    |
+| `StvnSeqCapacityInspection`                   | `StvnSeqCapacity`                 | Sequence capacity governance inspection               | `STVN / Governance / Capacity`  |   `WARNING`    |
+| `StvnSetCapacityInspection`                   | `StvnSetCapacity`                 | Set capacity governance inspection                    | `STVN / Governance / Capacity`  |   `WARNING`    |
+| `StvnStringCapacityInspection`                | `StvnStringCapacity`              | String capacity governance inspection                 | `STVN / Governance / Capacity`  |   `WARNING`    |
+| `StvnExcessiveExactFloatPrecisionInspection`  | `StvnExcessiveExactFloatPrecision`| Excessive exact float mantissa precision inspection   | `STVN / Governance`             |   `WARNING`    |
+| `StvnFloatPrecisionLossInspection`            | `StvnFloatPrecisionLoss`          | Continuous float precision loss inspection            | `STVN / Numeric & Floating-Point`|  `WARNING`    |
+| `StvnMetadataFacetInspection`                 | `StvnMetadataFacet`               | Metadata facet and block governance inspection        | `STVN / Governance`             |    `ERROR`     |
+| `StvnStringCardinalityInspection`             | `StvnStringCardinality`           | String cardinality facet governance inspection        | `STVN / Governance`             |    `ERROR`     |
+| `StvnDiscreteIntervalInspection`              | `StvnDiscreteInterval`            | Discrete interval bound governance inspection         | `STVN / Governance`             |    `ERROR`     |
+| `StvnTemporalModeInspection`                  | `StvnTemporalMode`                | Temporal mode and unit facet governance inspection    | `STVN / Governance`             |    `ERROR`     |
+| `StvnMetadataOrderInspection`                 | `StvnMetadataOrder`               | Metadata facet canonical ordering inspection          | `STVN / Governance`             |    `ERROR`     |
+| `StvnRedundantFacetOverrideInspection`        | `StvnRedundantFacetOverride`      | Redundant metadata facet override inspection          | `STVN / Governance`             |   `WARNING`    |
+| `StvnUnresolvedTypeInspection`                | `StvnUnresolvedType`              | Unresolved type reference inspection                  | `STVN / Semantics`              |    `ERROR`     |
+| `StvnTabCharacterInspection`                  | `StvnTabCharacter`                | Tab character forbidden inspection                    | `STVN / Governance`             |    `ERROR`     |
+| `StvnMissingMetaInspection`                   | `StvnMissingMeta`                 | Missing root metadata block inspection                | `STVN / Governance`             |    `ERROR`     |
+| `StvnStemMismatchInspection`                  | `StvnStemMismatch`                | Document stem mismatch inspection                     | `STVN / Governance`             |   `WARNING`    |
+| `StvnSuspiciousEpochMagnitudeInspection`      | `StvnSuspiciousEpochMagnitude`    | Suspicious epoch magnitude inspection                 | `STVN / Governance`             |   `WARNING`    |
+| `StvnStringEscapeScrutinyInspection`          | `StvnStringEscapeScrutiny`        | Hazardous or ambiguous string escape sequence         | `STVN`                          |   `WARNING`    |
 
 ---
 
 ## IDE Settings & Configuration
 
-Configure STVN options under: **Settings | Languages & Frameworks | STVN** and **Settings | Tools | STVN Schema Repository**.
+Configure STVN options under: **Settings | Languages & Frameworks | STVN**.
 
 ```
 Settings
-├── Languages & Frameworks
-│   └── STVN
-│       ├── [X] Show Type Inlay Hints
-│       ├── [X] Use Long-Form Sum Types (#Some / #Right vs. #S / #R)
-│       └── [X] Show Hover Documentation
-└── Tools
-    └── STVN Schema Repository
-        ├── Repository URL: http://localhost:8080
-        └── Timeout (ms): 5000
+└── Languages & Frameworks
+    └── STVN
+        ├── [X] Use long-form variants for algebraic sum types (e.g., #Left instead of #L)
+        ├── [X] Show type inlay hints in editor
+        ├── [X] Show type information on hover (Quick Doc)
+        ├── [X] Enable redundant tag warnings (e.g., explicit #Some when implied)
+        ├── [X] Enable tag form discrepancy warnings (e.g., #S vs #Some)
+        ├── [X] Prefer implied algebraic sum types
+        ├── [X] Prompt before in-place canonicalization removes authoring constructs
+        ├── [ ] Escape non-ASCII characters as \uXXXX when converting to simple strings
+        ├── [ ] Start in-place fence tag rename after converting to fenced strings
+        ├── [X] Restore original caret position after fence tag rename
+        ├── [X] Confirm before removing '//' comments when collapsing to a single line
+        ├── [X] Confirm before converting fenced strings to escaped strings when collapsing to a single line
+        ├── Nominal type alias expansion display mode: FULL | FIRST_HOP | ALIAS_TO_BASE | SYMBOL_ONLY | NONE
+        ├── Fenced string Enter-key auto-closing style: EXPANDED_THREE_LINE | TIGHT_TWO_LINE
+        ├── Reformat Code (Ctrl+Alt+L) engine mode: CORE_SOURCE_FORMATTER | PSI_STRUCTURE_PRESERVING | ...
+        ├── Schema nested container wrapping (:defs & :type): PRESERVE_AUTHORED | EXPAND_NESTED
+        ├── Payload nested container wrapping (:body & #CONST): PRESERVE_AUTHORED | EXPAND_NESTED
+        ├── TimeEpoch Formatting: 12-Hour / 24-Hour UTC preview + suspicious magnitude warning toggle
+        ├── Namespace Dependencies Browser
+        │   ├── Cell ellipsis placement: Middle — Preserve Prefix & Suffix (Default) | Trailing — Preserve Prefix Only
+        │   └── Preserved suffix length (characters): 12 [4..32]
+        └── Bootstrap Templates: Payload (.stvn) | Payload Include (.stvn_i) | Defs Schema (.stvn_d) | Defs Include (.stvn_di)
 ```
 
 ---
@@ -260,7 +311,7 @@ Settings
 ### Prerequisites
 
 * JDK 21 LTS
-* Local installation of `stvnadore-core:1.3.1` (`mvn clean install` in `ij_stvnadore_core`)
+* Local installation of `stvnadore-core:2.0.0-SNAPSHOT` (`mvn clean install` in `ij_stvnadore_core`)
 
 ### Build Commands
 
@@ -268,11 +319,11 @@ Settings
 # Build plugin archive
 ./gradlew buildPlugin
 
-# Run unit tests
+# Run headless unit & architectural hygiene tests
 ./gradlew unitTest
 
-# Run full plugin verification test suite
-./gradlew test
+# Run full verification, platform conformance & Javadoc gates
+./gradlew check javadoc
 
 # Launch sandboxed IntelliJ IDEA instance with STVN plugin loaded
 ./gradlew runIde
@@ -319,76 +370,19 @@ Please email: <jim.oflaherty.jr+sprml@gmail.com>, letting us know what license y
 
 ---
 
-# Version History
+## Release Notes
 
-## v1.3.1
-
-- 2026.09.20
-- Integrated changes to `stvnadore-core:1.3.1`:
-  - Tolerant grammar recovery for empty `{}` blocks in directives and metadata.
-  - Normalized token coordinate spans preventing off-by-one clipping on error squiggles.
-  - Enforced package enclave isolation across module boundaries.
-  - Restored recursive inlay hints via bounded depth traversal (`maxDepth = 16`).
-  - Added `StvnMetadataFacetInspection` with automated quick-fixes.
-
-## v1.3.0
-
-- 2026.09.17
-- Integrated changes to `stvnadore-core:1.3.0`
-  - Enforced strict Zero-Tab Invariant (`ERR_TAB_CHARACTER_FORBIDDEN`) across all document parsers
-  - Integrated centralized string capacity bounds (`StvnStringCapacityUtils`)
-  - Added transitive reachability analysis, dead-code pruning in `:defs`, and universal alias desugaring to FQNI
-  - Added deterministic canonical AST formatting via `AstPrettyPrinter` and `AstCompactPrinter`
-- Value-Oriented Programming (VOP) Rename Refactoring (`Shift+F6`):
-  - Decoupled mutable bare identifiers from immutable syntax kinds, initializing the input field with bare names (`AccountHolder`, `DefaultPort`)
-  - Projected canonical syntax in dialog headers (`Rename Type Declaration ':AccountHolder' and its usages to:`), Find Usages trees, and Structure View
-  - Added real-time dialog validation via `StvnRenameInputValidator` (`RenameInputValidatorEx`) rejecting `:` and `#` with explicit footer guidance and disabling the Refactor action
-  - Established fail-closed mutator perimeter: invoking `setName()` or `handleElementRename()` with leading sigils throws `IncorrectOperationException`
-  - Implemented dual Search Everywhere indexing for bare and canonical symbols (`Ctrl+N` / `Shift+Shift`)
-- Interactive Namespace Dependency Browser (`Ctrl+Alt+N` / `Cmd+Alt+N`):
-  - Added interactive gutter navigation markers on `:defs`, `:type`, and `:body` section headers
-  - Added multi-column searchable table displaying symbol name, namespaced source URI, type structure, and usage resolution depth
-  - Implemented `StvnPrioritizedTableSpeedSearch` prioritizing Column 0 (`Name`) declarations over metadata mentions with clean fallback
-  - Supported synthetic standard library navigation via read-only `LightVirtualFile`
-- String Capacity Governance (`StvnStringCapacityInspection`): added in-editor inspection detecting unadorned `:String` allocations and capacity overflows with atomic quick-fixes (`:String4096`, `:String16777216`, `Truncate`, `Widen`)
-- Native Code Formatter & Dual Projections:
-  - Added native code formatter (`Ctrl+Alt+L`) enforcing canonical 2-space indentation and zero tabs while preserving comments and fenced strings
-  - Added editor popup actions to canonicalize or copy pretty-printed and compact STVN projections
-  - Added Authoring Loss Guard dialog intercepting lossy formatting when files contain comments, package enclaves, or unreferenced definitions
-- Action Nomenclature & UI Modernization: harmonized action menu names and modernized file icons to transparent 2D vector geometry adhering to JetBrains New UI guidelines
-
-## v1.2.0
-
-- 2026.09.12
-- Integrated changes to `stvnadore-core`
-  - Standard prelude relocated to namespace `:org/stvnadore/prelude/*` and out of root, completely clearing the root namespace
-  - Atomic temporal primitives pruned to nominal prelude schemas
-  - Package enclosures (`:package`) with automatic LHS FQNI expansion
-  - Scoped `:use` with atomic unary `#strip` terminal slicing
-  - Hermetic flat payload tier (newly introduced `.stvn_f`) and flat schema tier (existing `.stvn_inclf`)
-  - Arbitrary bit-width integer overflow enforcement (BigInteger)
-  - Updated shared-fixtures conformance suite
-- STVN 1.2 Namespace & Lexical Scope Architecture: added support for `:package` enclaves and lexical `:use` statements with target maps, aliasing, and `#strip`
-- Flat Payload Documents (`.stvn_f`): registered new file type and parser definition for headerless flat payload evaluation
-- Standard Library Prelude Synchronization: updated temporal types (`:DateTimeOffset`, `:DateTimeZoned`, `:DateTimeAudited`, epoch timestamps) to prelude regex constraints under `:org/stvnadore/prelude/*`
-- 5 New In-Editor Inspections: added `StvnNestedPackage`, `StvnTrailingSlash`, `StvnLhsReservedType`, `StvnFlatDocumentInclude`, and `StvnConstantRange`
-- Precise Error Clamping: clamped external compiler diagnostic error ranges to offending leaf AST nodes and eliminated cascading duplicate parser artifacts
-
-## v1.1.1
-
-- 2026.09.07
-- Formalized **Rule STR-04 (Fenced String Language Discriminator Invariant)** in Grammar-Kit lexer and parser
-- Deprecated `"""->[TAG]` in favor of canonical `"""[TAG]` (scheduled for removal in 2.0.0)
-- Enforced strict fence tag character class `^[a-zA-Z0-9_-]{1,256}$` with length bounding from 1 to 256 characters
-- Enhanced edit code-assists for automatic templating and Shift-F6 renaming
-
-## v1.1.0
-
-- 2026.09.06
-- Implemented enum subset filtering with transitive chaining
-- Added Control Byte 4 bitwise partitioning (1:3:4) for CRC-32C, SchemaIdentityStrategy, and BinaryEncodingStrategy
-
-## v1.0.2
-
-- 2026.09.04
-- Initial release across all four repositories
+### 2.0.0-SNAPSHOT (Clean-Sheet Pure-IR Baseline)
+- **Gauntlet v12 Consolidated Plugin Remediation (`Targets 1` through `7`):** Integrates `StvnSourceOffsets` active-file USV-to-UTF-16 diagnostic coordinate projection (preserving cross-file `:include` string-literal pinning) and astral `4`-code-point `\u` / surrogate-pair invalid-escape scanning across `StvnSimpleStringHighlightingLexer`, `StvnStringEscapeHoverSupport`, and `StvnStringEscapeScrutinyInspection`; eliminates duplicate same-keyword `E009-ERR_MUTUALLY_EXCLUSIVE_FACETS` stacking across all `6` mutex groups (`Pass A` & `Pass B`) with `Pass A` **Remove duplicate facet** quick-fixes and keyword-only facet hover headers; adds magnitude-aware `#s`/`#ms`/`#us`/`#ns` `:TimeEpoch` scale synthesis across Law 2 **Use existing nominal type** and **Extract nominal type** quick-fixes; extends yellow `Degraded Schema Warning` hover cards across `[` / `]` map-entry brackets and interior container whitespace with balanced `PW006` parentheses; aligns `State B` pure-PSI nested nominal sum `#CONST` brand checks with `State A`; refines clickable `[#Tag]` inlay materialization to insert the minimal sound tag subset without redundant outer tags; and upgrades **STVN Available Packages** to full spreadsheet parity (`Alt+W` workspace module toggle, `0`-symbol `:package` exclusion, unbracketed `Origin`, untruncated `Exported Symbols` filtering, default-locked `Symbols` count column, and shared `Alt+R` / `Ctrl+Alt+R` + `Alt+Shift+R` water-filling window fitting across both STVN popups).
+- **VOP Nominal `#CONST` Discipline (Law 1 Symmetric Brand Partition & Law 2 Nominal `#CONST` Schema Discipline):** Synchronizes `Pass A` (`StvnExternalAnnotator`) and `Pass B` (`StvnMetadataFacetInspection` + `StvnConstantSchemaDisciplineUtil`) `1:1` on `E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED` with zero secondary diagnostic stacking across all `30` local inspections, adds `IntentionPreviewInfo.DIFF` quick-fixes for Law 2 (**`Use existing nominal type ':Type'`** at `Priority.TOP` `#1` and **`Extract nominal type ':Type' in ':defs'`** with temporal mode synthesis and `Ctrl+Alt+L` fixed-point alignment) and Law 1 `E027-ERR_INCOMPATIBLE_NOMINAL_TYPE` (multi-file `:include`-aware **`Change '#CONST' type to ':TargetType'`** with shared-constant collateral-regression protection and **`Inline value of '#CONST'`**), surfaces `PW006` + `:Type ⚠` degraded inlay badges and `Poisoned Constant Definition` hover cards on poisoned `#CONST` references across `State A` and `State B` while keeping brand-mismatched valid constants at `0` inlays, and enforces symmetric nominal brand and derived metadata bound lineage filtering in `#CONST` and facet auto-completion.
+- **Confirmation-Guarded Single-Line Container & Map-Entry Collapse:** Enables **`Collapse container to single line`**, **`Collapse child elements to single lines`**, **`Collapse map entry to single line`**, and **`Collapse all map entries to single lines`** on multi-line containers and `[key value]` entries containing interior `//` comments or valid `"""[TAG]...[TAG]"""` fenced strings, stripping interior `//` comments while preserving standalone sibling and trailing `//` comments, converting enclosed fenced strings into canonically escaped `"..."` literals via schema-aware `#preserveIndent` decoding (`false` on `MetadataMap` string facets per Spec § 5.3 Rule 6) and the 4-Rule Simple-String Escape Bijection, rendering zero-dialog `IntentionPreviewInfo.DIFF` previews with single-step `Ctrl+Z` undo, and adding two independent confirmation toggles (`Confirm before removing '//' comments when collapsing to a single line` and `Confirm before converting fenced strings to escaped strings when collapsing to a single line`, both `true` by default) with per-toggle *Do not ask again* routing under **Settings | Languages & Frameworks | STVN**.
+- **Surgical Complementary `:use` Consolidation Quick-Fix (`StvnConsolidateDuplicateUseEntryQuickFix`):** Attaches **`Consolidate into earlier ':use' entry`** (`Priority.TOP`, `IntentionPreviewInfo.DIFF`) ahead of **`Remove duplicate ':use' entry`** (`Priority.NORMAL`) across `Pass A` (`StvnExternalAnnotator`) and `Pass B` (`StvnFlatDocumentIncludeInspection`) whenever a duplicate same-scope `:use` entry (`E005-DUPLICATE_MODULE_IMPORT`) contributes `{ #strip }` or non-redundant `(canonicalLhs, rhs)` alias pairs (including 1-to-many VOP nominal rebrandings), relocating immediately attached `//` comments, collapsing consecutive blank lines, and maintaining `100%` `Ctrl+Alt+L` fixed-point parity while suppressing `Consolidate` on purely redundant duplicates.
+- **Full-Span Fenced String `Shift+F6` Tag Rename, Unified Canonical Delimiter Anchors & `Ctrl+Hover` Delimiter Tooltips:** Expands `Shift+F6` across `[startOffset, endOffset]` of balanced `"""[TAG]...[TAG]"""` blocks with line-then-offset nearest-delimiter snapping and configurable interior caret/viewport restoration (`Restore original caret position after fence tag rename`, `true` default), adds optional post-conversion in-place tag renaming (`Start in-place fence tag rename after converting to fenced strings`, `false` default) across both forward fencing intentions, and unifies `Ctrl+[` / `Ctrl+]` (`StvnCodeBlockNavigationActionHandler` + `StvnFencedStringCodeBlockSupportHandler` with 2nd-press outward container climb), `Ctrl+Shift+M` (`StvnMatchBraceActionHandler`), `Ctrl+Click` / `Ctrl+B` (`StvnGotoDeclarationHandler` + `StvnFenceDelimiterNavigationTarget` with STE `Ctrl+Hover` target-line tooltips), and `Ctrl+Alt+Left` / `Ctrl+Alt+Right` history on the canonical `[` anchors of `"""[TAG]` and `[TAG]"""`.
+- **Coordinate-Pinned `:use` / `:include` Quick-Fixes, 1-to-Many VOP Rebranding, Symmetric 4-Slot `MapEntry` Formatting & `\uXXXX` String Intentions:** Synchronizes `E006-NAMESPACE_COLLISION`, `E005-DUPLICATE_MODULE_IMPORT`, and illegal `:include` modifier `E002-STVN_SYNTAX_ERROR` across `Pass A` and `Pass B` (`count == 1`) with surgical `IntentionPreviewInfo.DIFF` quick-fixes (`Replace '#strip' with explicit symbol aliases`, `Remove duplicate ':use' entry`, `Remove duplicate ':use' alias mapping`, `Remove illegal modifier from ':include'`), supports 1-to-many VOP nominal rebranding across PSI and `Ctrl+Alt+N`, aligns all `24` golden formatting quartets and container layout intentions on 4-slot `MapEntry` symmetry, and adds symmetric `\uXXXX` simple-string escape/unescape intentions plus a configurable `Settings | Languages & Frameworks | STVN` toggle.
+- **Repo-Wide `:package` Lexical Scope Isolation & Nominal `Resolved Type` Lineage:** Centralizes context-sensitive `:Type`, `#CONST`, `:Enum`, and Pure-IR schema resolution across all 27 inspections, quick-fixes, literal evaluators, hover cards, and completion contributors (`0` sibling `:package` or root `#strip` leakage), and renders merged 5-tier narrowed facets plus `(-> ... -> :Base)` parent lineage on derived nominal types in `STVN Namespace Dependencies` (`Ctrl+Alt+N`).
+- **Unified `:use` Alias Inlay Hints & 3-Scope Namespace Browser:** Prepends renamed `UseMapAlias` head hops with independent per-hop `Ctrl+Click` navigation across all `:body` inlay slots (`State A` and `State B`) and upgrades `STVN Namespace Dependencies` (`Ctrl+Alt+N`) with a live `:defs` / `:type` / `:body` scope switcher, live symbol filter, disabled-section tooltips, and a 5-column zero-bracket-padded STVN 2.0.0 schema view.
+- **Pure-IR Architecture:** Coupled exclusively to `stvnadore-core:2.0.0-SNAPSHOT` immutable `org.stvnadore.core.ir.*` records (`StvnDocument`, `StvnDefsCatalog`, `StvnSchema`, `StvnValue`) via `StvnCompiledDocumentCache` with zero ANTLR CST coupling.
+- **Canonical 6-File Taxonomy:** Supports `.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`, `.stvn_b`, and `.stvn_bd` documents plus reserved multi-part system substrates (`*.stvn_ir.*`, `*.stvn_cas.*`).
+- **95-Row Facet Matrix & Zero-Argument Bare Flags:** Enforces 5-tier canonical facet ordering, standalone bare flags (`#unsigned`, `#exact`, `#invertible`, `#ns`, `#us`, `#ms`, `#s`, `#offset`, `#zoned`, `#audited`, `#strip`), and inductive `#equatable` / `#comparable` trait healing.
+- **CPU-Bias-Free Expression Space:** Evaluates integer widths, capacities, ordinals, union branch tags, and decimal bounds directly in `BigInteger` and `BigDecimal`.
+- **Hermetic CAS Schema & Payload Projection (`STVN >` & `BuildMenu`):** Extracts non-destructive Pretty and Compact CAS hermetic `.stvn_d` (`#DEFS`) schemas and `.stvn` (`#BODY`) payloads for offline and CI repository staging alongside confirmation-guarded undoable in-place IR canonicalization.

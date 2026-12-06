@@ -1,0 +1,19 @@
+<html>
+<body>
+<p>Audits metadata facet sequence in root <code>:meta</code> blocks (canonical 3-tier order: <code>#name</code> &rarr; <code>#domain</code> &rarr; <code>#kind</code>, STVN Spec &sect;3.10.1) and in nominal type definitions and schema expressions to enforce the canonical 5-tier Semantic Category Order hierarchy (STVN Spec &sect;6.1).</p>
+
+<p><b>Canonical 5-Tier Semantic Category Order:</b></p>
+<ol>
+    <li><b>Tier 1 (Definition):</b> <code>#unsigned</code> &rarr; <code>#exact</code> &rarr; <code>#invertible</code> &rarr; <code>#ns..#s</code> &rarr; <code>#offset..#audited</code> &rarr; <code>#size</code> &rarr; <code>#minSize</code> &rarr; <code>#maxSize</code></li>
+    <li><b>Tier 2 (Trait):</b> <code>#equatable</code> &rarr; <code>#comparable</code></li>
+    <li><b>Tier 3 (Bounds):</b> <code>#minIncl</code> &rarr; <code>#minExcl</code> &rarr; <code>#maxIncl</code> &rarr; <code>#maxExcl</code></li>
+    <li><b>Tier 4 (Constraint):</b> <code>#filterIncl</code> &rarr; <code>#filterExcl</code> &rarr; <code>#preserveIndent</code> &rarr; <code>#regex</code></li>
+    <li><b>Tier 5 (Directive):</b> <code>#strip</code></li>
+</ol>
+
+<p><b>Mutex-Group Rank Stabilization:</b></p>
+<p>When two facets from the same mutually exclusive group co-occur in reverse sub-rank order (<code>#ns..#s</code>, <code>#offset..#audited</code>, <code>#size</code>/<code>#exact</code>, <code>#minIncl</code>/<code>#minExcl</code>, <code>#maxIncl</code>/<code>#maxExcl</code>, or <code>#filterIncl</code>/<code>#filterExcl</code>), secondary order cascades are suppressed and <code>StvnReorderMetadataFacetsQuickFix</code> preserves the authored relative order within that group so <code>E008 / MUTUALLY_EXCLUSIVE_BOUNDS</code> remains pinned exclusively to the conflicting facet.</p>
+
+<p>Both root <code>:meta</code> 3-tier order violations and schema <code>{ ... }</code> 5-tier order violations trigger <code>E008 / ERR_FACET_ORDER_VIOLATION</code> strictly on the offending facet keyword token (<code>[kw.startOffset, kw.endOffset)</code>) so trailing facet arguments, variant lists, and sibling value diagnostics remain strictly disjoint. Silent <code>Alt+Enter</code> anchors expose the comment-preserving reorder quick-fix across the declaration target (<code>:TypeName</code>, <code>:type</code>, or <code>:meta</code>), opening and closing braces (<code>{</code>, <code>}</code>), and every keyword and trailing argument token inside the disordered block without adding hover tooltip noise.</p>
+</body>
+</html>

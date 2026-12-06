@@ -1,15 +1,22 @@
 <html>
 <body>
-<p>Detects illegal nested <code>:package</code> enclosures inside other package enclosures.</p>
+<p>Reports invalid <code>:package</code> enclosures inside <code>:defs</code>: nested <code>:package</code> blocks, physically empty <code>:package :pkg {}</code> blocks, and declaration-free <code>:use</code>-only <code>:package</code> enclosures.</p>
 <!-- tooltip end -->
-<p>STVN enforces flat package namespaces. Nested packages are prohibited.</p>
+<p>Under STVN 2.0.0 Specification &sect; 3.9, every <code>:package</code> enclosure must reside directly inside top-level <code>:defs</code> and must declare at least one <code>:Type</code> or <code>#CONST</code> symbol (<code>E002</code>):</p>
+<ul>
+  <li>Flags nested <code>:package</code> blocks inside an outer <code>:package</code> (<code>ERR_NESTED_PACKAGE_PROHIBITED</code>).</li>
+  <li>Flags empty or comment-only <code>:package :pkg {}</code> blocks across <code>{}</code> (<code>ERR_EMPTY_PACKAGE_BLOCK</code>), offering <b>Remove empty ':package' enclosure</b>.</li>
+  <li>Flags declaration-free <code>:use</code>-only <code>:package</code> blocks across <code>:package :pkg</code> (<code>ERR_EMPTY_PACKAGE_BLOCK</code>), offering <b>Move ':use' directives to ':defs' and remove ':package' enclosure</b> and <b>Remove ':package' enclosure</b>.</li>
+</ul>
 
-<p><b>Example (Prohibited Nested Package):</b></p>
+<p><b>Example:</b></p>
 <pre><code>:defs {
-  :package :com/example/outer {
-    // Error: Nested packages are prohibited
-    :package :inner {
-    }
+  // Invalid (E002): empty :package block
+  :package :limno/empty_pkg {}
+
+  // Valid: flat top-level :package declaring at least one symbol
+  :package :limno/sensors {
+    :SensorPort :Int
   }
 }
 </code></pre>

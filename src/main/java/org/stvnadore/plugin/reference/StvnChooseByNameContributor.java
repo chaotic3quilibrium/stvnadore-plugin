@@ -14,14 +14,24 @@ import com.intellij.util.indexing.IdFilter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.StvnFileType;
 import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.TypeDefinition;
 
 import java.util.HashSet;
 
+/**
+ * Contributes STVN type aliases and constant definitions to the IntelliJ "Search Everywhere" index.
+ */
 @NullMarked
 public final class StvnChooseByNameContributor implements ChooseByNameContributorEx {
+
+    /**
+     * Constructs a new StvnChooseByNameContributor instance.
+     */
+    public StvnChooseByNameContributor() {
+    }
 
     @Override
     public void processNames(
@@ -40,8 +50,8 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
             for (var def : typeDefs) {
                 var name = def.getName();
                 if (name != null && !name.isEmpty()) {
-                    var bareName = name.startsWith(":") ? name.substring(1) : name;
-                    var canonicalName = ":" + bareName;
+                    var bareName = name.startsWith(StvnVocabulary.SIGIL_TYPIC) ? name.substring(1) : name;
+                    var canonicalName = StvnVocabulary.SIGIL_TYPIC + bareName;
                     if (!bareName.isEmpty() && seenNames.add(bareName)) {
                         if (!processor.process(bareName)) return false;
                     }
@@ -54,8 +64,8 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
             for (var def : constDefs) {
                 var name = def.getName();
                 if (name != null && !name.isEmpty()) {
-                    var bareName = name.startsWith("#") ? name.substring(1) : name;
-                    var canonicalName = "#" + bareName;
+                    var bareName = name.startsWith(StvnVocabulary.SIGIL_VALUE) ? name.substring(1) : name;
+                    var canonicalName = StvnVocabulary.SIGIL_VALUE + bareName;
                     if (!bareName.isEmpty() && seenNames.add(bareName)) {
                         if (!processor.process(bareName)) return false;
                     }
@@ -67,14 +77,14 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
             var packages = PsiTreeUtil.findChildrenOfType(file, org.stvnadore.psi.PackageEnclosure.class);
             for (var pkg : packages) {
                 var pkgPath = pkg.getPackagePath();
-                if (pkgPath == null) continue;
+                if (org.stvnadore.plugin.psi.StvnPsiUtils.hasIllegalTrailingSlash(pkg) || pkgPath == null) continue;
                 var pathText = pkgPath.getText();
                 for (var elem : pkg.getPackageElementList()) {
                     var typeDef = elem.getTypeDefinition();
                     if (typeDef != null) {
                         var kw = typeDef.getTypeKeyword();
                         if (kw != null) {
-                            var fqni = pathText + "/" + (kw.getText().startsWith(":") ? kw.getText().substring(1) : kw.getText());
+                            var fqni = pathText + "/" + (kw.getText().startsWith(StvnVocabulary.SIGIL_TYPIC) ? kw.getText().substring(1) : kw.getText());
                             if (seenNames.add(fqni)) {
                                 if (!processor.process(fqni)) return false;
                             }
@@ -84,7 +94,7 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
                     if (constDef != null) {
                         var kw = constDef.getValueKeyword();
                         if (kw != null) {
-                            var fqni = pathText + "/" + kw.getText();
+                            var fqni = StvnConstantReference.buildPackageConstantFqni(pathText, kw.getText());
                             if (seenNames.add(fqni)) {
                                 if (!processor.process(fqni)) return false;
                             }
@@ -110,8 +120,8 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
             for (var def : typeDefs) {
                 var defName = def.getName();
                 if (defName != null) {
-                    var bareDefName = defName.startsWith(":") ? defName.substring(1) : defName;
-                    var bareSearchName = name.startsWith(":") ? name.substring(1) : name;
+                    var bareDefName = defName.startsWith(StvnVocabulary.SIGIL_TYPIC) ? defName.substring(1) : defName;
+                    var bareSearchName = name.startsWith(StvnVocabulary.SIGIL_TYPIC) ? name.substring(1) : name;
                     if (bareDefName.equals(bareSearchName)) {
                         var kw = def.getTypeKeyword();
                         if (kw instanceof NavigationItem item) {
@@ -126,8 +136,8 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
             for (var def : constDefs) {
                 var defName = def.getName();
                 if (defName != null) {
-                    var bareDefName = defName.startsWith("#") ? defName.substring(1) : defName;
-                    var bareSearchName = name.startsWith("#") ? name.substring(1) : name;
+                    var bareDefName = defName.startsWith(StvnVocabulary.SIGIL_VALUE) ? defName.substring(1) : defName;
+                    var bareSearchName = name.startsWith(StvnVocabulary.SIGIL_VALUE) ? name.substring(1) : name;
                     if (bareDefName.equals(bareSearchName)) {
                         var kw = def.getValueKeyword();
                         if (kw instanceof NavigationItem item) {
@@ -141,14 +151,14 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
             var packages = PsiTreeUtil.findChildrenOfType(file, org.stvnadore.psi.PackageEnclosure.class);
             for (var pkg : packages) {
                 var pkgPath = pkg.getPackagePath();
-                if (pkgPath == null) continue;
+                if (org.stvnadore.plugin.psi.StvnPsiUtils.hasIllegalTrailingSlash(pkg) || pkgPath == null) continue;
                 var pathText = pkgPath.getText();
                 for (var elem : pkg.getPackageElementList()) {
                     var typeDef = elem.getTypeDefinition();
                     if (typeDef != null) {
                         var kw = typeDef.getTypeKeyword();
                         if (kw != null) {
-                            var fqni = pathText + "/" + (kw.getText().startsWith(":") ? kw.getText().substring(1) : kw.getText());
+                            var fqni = pathText + "/" + (kw.getText().startsWith(StvnVocabulary.SIGIL_TYPIC) ? kw.getText().substring(1) : kw.getText());
                             if (name.equals(fqni) || name.equals(kw.getText()) || name.equals(typeDef.getName())) {
                                 if (kw instanceof NavigationItem item) {
                                     if (!processor.process(item)) return false;
@@ -160,7 +170,7 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
                     if (constDef != null) {
                         var kw = constDef.getValueKeyword();
                         if (kw != null) {
-                            var fqni = pathText + "/" + kw.getText();
+                            var fqni = StvnConstantReference.buildPackageConstantFqni(pathText, kw.getText());
                             if (name.equals(fqni) || name.equals(kw.getText()) || name.equals(constDef.getName())) {
                                 if (kw instanceof NavigationItem item) {
                                     if (!processor.process(item)) return false;
@@ -176,29 +186,29 @@ public final class StvnChooseByNameContributor implements ChooseByNameContributo
 
     private static void processAllFiles(Project project, GlobalSearchScope scope, Processor<PsiFile> fileProcessor) {
         var psiManager = PsiManager.getInstance(project);
+        var defsFiles = FileTypeIndex.getFiles(StvnFileType.Defs.INSTANCE, scope);
+        for (var vf : defsFiles) {
+            var psiFile = psiManager.findFile(vf);
+            if (psiFile != null && !fileProcessor.process(psiFile)) {
+                return;
+            }
+        }
+        var defsInclFiles = FileTypeIndex.getFiles(StvnFileType.DefsInclude.INSTANCE, scope);
+        for (var vf : defsInclFiles) {
+            var psiFile = psiManager.findFile(vf);
+            if (psiFile != null && !fileProcessor.process(psiFile)) {
+                return;
+            }
+        }
+        var payloadInclFiles = FileTypeIndex.getFiles(StvnFileType.PayloadInclude.INSTANCE, scope);
+        for (var vf : payloadInclFiles) {
+            var psiFile = psiManager.findFile(vf);
+            if (psiFile != null && !fileProcessor.process(psiFile)) {
+                return;
+            }
+        }
         var files = FileTypeIndex.getFiles(StvnFileType.Payload.INSTANCE, scope);
         for (var vf : files) {
-            var psiFile = psiManager.findFile(vf);
-            if (psiFile != null && !fileProcessor.process(psiFile)) {
-                return;
-            }
-        }
-        var flatFiles = FileTypeIndex.getFiles(StvnFileType.FlatPayload.INSTANCE, scope);
-        for (var vf : flatFiles) {
-            var psiFile = psiManager.findFile(vf);
-            if (psiFile != null && !fileProcessor.process(psiFile)) {
-                return;
-            }
-        }
-        var inclFiles = FileTypeIndex.getFiles(StvnFileType.Incl.INSTANCE, scope);
-        for (var vf : inclFiles) {
-            var psiFile = psiManager.findFile(vf);
-            if (psiFile != null && !fileProcessor.process(psiFile)) {
-                return;
-            }
-        }
-        var inclfFiles = FileTypeIndex.getFiles(StvnFileType.Inclf.INSTANCE, scope);
-        for (var vf : inclfFiles) {
             var psiFile = psiManager.findFile(vf);
             if (psiFile != null && !fileProcessor.process(psiFile)) {
                 return;

@@ -10,11 +10,16 @@ import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ProcessingContext;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.StvnLanguage;
+import org.stvnadore.plugin.documentation.StvnExemplarValueGenerator;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.psi.StvnSchemaFormatter;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
+import org.stvnadore.plugin.validation.quickfix.StvnPayloadValueQuickFixProvider;
+import org.stvnadore.psi.MetaBlock;
 import org.stvnadore.psi.MetadataFilter;
+import org.stvnadore.psi.MetadataMap;
 import org.stvnadore.psi.SchemaType;
 import org.stvnadore.psi.TypeDefinition;
 import org.stvnadore.psi.ValueKeyword;
@@ -22,8 +27,6 @@ import org.stvnadore.psi.VariantList;
 
 import java.util.List;
 
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
@@ -38,6 +41,9 @@ import java.util.stream.Collectors;
 @NullMarked
 public final class StvnValueCompletionContributor extends CompletionContributor {
 
+    /**
+     * Constructs a new StvnValueCompletionContributor.
+     */
     public StvnValueCompletionContributor() {
         extend(
             CompletionType.BASIC,
@@ -69,6 +75,20 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                         return;
                     }
 
+                    // Check if caret is in the value argument slot of a metadata facet (#minIncl <caret>, #regex <caret>, etc.)
+                    if (populateMetadataFacetValueCompletions(position, targetResult)) {
+                        return;
+                    }
+
+                    // Suppress body value completions inside metadata map and root :meta declarations
+                    var prevVisible = PsiTreeUtil.prevVisibleLeaf(position);
+                    if (PsiTreeUtil.getParentOfType(position, MetadataMap.class) != null
+                        || PsiTreeUtil.getParentOfType(position, MetaBlock.class) != null
+                        || (prevVisible != null && !"}".equals(prevVisible.getText())
+                            && PsiTreeUtil.getParentOfType(prevVisible, MetaBlock.class) != null)) {
+                        return;
+                    }
+
                     // 1. Resolve expected schema at caret offset
                     var expectedSchema = StvnTypeResolver.resolveExpectedSchemaAtCaret(position);
                     if (expectedSchema == null) {
@@ -86,8 +106,8 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
 
                     var resolvedNominal = StvnTypeResolver.resolveNominalSchema(targetSchema);
                     var schemaToInspect = resolvedNominal != null ? resolvedNominal : targetSchema;
-                    var schemaText = StvnSchemaFormatter.formatCleanSchema(schemaToInspect);
-                    var typeLabel = StvnSchemaFormatter.formatCleanSchema(targetSchema);
+                    var schemaText = StvnSchemaFormatter.formatSchema(schemaToInspect);
+                    var typeLabel = StvnSchemaFormatter.formatSchema(targetSchema);
 
                     // 2. Enum Variant Suggestions (:Enum [ #A #B ... ])
                     populateEnumVariants(targetSchema, schemaToInspect, typeLabel, targetResult);
@@ -105,7 +125,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                             var pathTargetSchema = pathway.targetSchema();
                             var pathResolved = StvnTypeResolver.resolveNominalSchema(pathTargetSchema);
                             var schemaToPopulate = pathResolved != null ? pathResolved : pathTargetSchema;
-                            var cleanSchemaText = StvnSchemaFormatter.formatCleanSchema(schemaToPopulate);
+                            var cleanSchemaText = StvnSchemaFormatter.formatSchema(schemaToPopulate);
                             var label = pathway.displayLabel();
 
                             if (pathway.isSumType()) {
@@ -113,16 +133,16 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                                 populateSumConstructors(schemaToPopulate, label, targetResult);
                             } else {
                                 // Terminal inferable leaf payload emission
-                                populateEnumVariants(pathTargetSchema, schemaToPopulate, label, targetResult);
+                                populateEnumVariants(pathway.authoredSchema(), schemaToPopulate, label, targetResult);
                                 populateBooleanLiterals(schemaToPopulate, label, targetResult);
-                                populateMatchingConstants(file, schemaToPopulate, label, targetResult);
+                                populateMatchingConstants(position, pathway.authoredSchema(), label, targetResult);
                                 populateDynamicGenerators(cleanSchemaText, label, targetResult);
                             }
                         }
                     }
 
                     // 6. Matching Defined Constants (#CONST in :defs / :include)
-                    populateMatchingConstants(file, targetSchema, typeLabel, targetResult);
+                    populateMatchingConstants(position, targetSchema, typeLabel, targetResult);
 
                     // 7. Dynamic Temporal & Prelude Generators
                     populateDynamicGenerators(schemaText, typeLabel, targetResult);
@@ -140,7 +160,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
             return false;
         }
         char prevChar = text.charAt(offset - 1);
-        if (Character.isWhitespace(prevChar) || prevChar == '(' || prevChar == '[' || prevChar == '{' || prevChar == '#') {
+        if (Character.isWhitespace(prevChar) || prevChar == '(' || prevChar == '[' || prevChar == '{' || prevChar == StvnVocabulary.SIGIL_VALUE.charAt(0)) {
             return false;
         }
         if (isVariantTagPrefixAt(text, offset)) {
@@ -164,7 +184,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         while (idx >= 0 && Character.isLetterOrDigit(text.charAt(idx))) {
             idx--;
         }
-        return idx >= 0 && text.charAt(idx) == '#';
+        return idx >= 0 && text.charAt(idx) == StvnVocabulary.SIGIL_VALUE.charAt(0);
     }
 
     private static boolean populateFilterListCompletions(PsiElement position, CompletionResultSet result) {
@@ -221,8 +241,8 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         var parentTypeName = StvnSchemaFormatter.formatCleanSchema(parentSchema);
         var prefix = result.getPrefixMatcher().getPrefix();
         var matcher = result.getPrefixMatcher();
-        if (!prefix.isEmpty() && !prefix.startsWith("#")) {
-            matcher = matcher.cloneWithPrefix("#" + prefix);
+        if (!prefix.isEmpty() && !prefix.startsWith(StvnVocabulary.SIGIL_VALUE)) {
+            matcher = matcher.cloneWithPrefix(StvnVocabulary.SIGIL_VALUE + prefix);
         }
         var targetResult = result.withPrefixMatcher(matcher);
 
@@ -298,12 +318,12 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         CompletionResultSet result
     ) {
         var schemaText = StvnSchemaFormatter.formatCleanSchema(schema);
-        if (!schemaText.equals(":Boolean") && !schemaText.equals(":Bool")) {
+        if (!schemaText.equals(StvnVocabulary.TYPE_BOOLEAN) && !schemaText.equals(":Bool")) {
             return;
         }
 
         result.addElement(PrioritizedLookupElement.withPriority(
-            LookupElementBuilder.create("#TRUE")
+            LookupElementBuilder.create(StvnVocabulary.VAL_TRUE)
                 .withIcon(AllIcons.Nodes.Variable)
                 .withTailText(" (boolean true)", true)
                 .withTypeText(typeLabel, true)
@@ -313,7 +333,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         ));
 
         result.addElement(PrioritizedLookupElement.withPriority(
-            LookupElementBuilder.create("#FALSE")
+            LookupElementBuilder.create(StvnVocabulary.VAL_FALSE)
                 .withIcon(AllIcons.Nodes.Variable)
                 .withTailText(" (boolean false)", true)
                 .withTypeText(typeLabel, true)
@@ -323,7 +343,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         ));
 
         result.addElement(PrioritizedLookupElement.withPriority(
-            LookupElementBuilder.create("#T")
+            LookupElementBuilder.create(StvnVocabulary.VAL_TRUE_SHORT)
                 .withIcon(AllIcons.Nodes.Variable)
                 .withTailText(" (short-form true)", true)
                 .withTypeText(typeLabel, true)
@@ -332,7 +352,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         ));
 
         result.addElement(PrioritizedLookupElement.withPriority(
-            LookupElementBuilder.create("#F")
+            LookupElementBuilder.create(StvnVocabulary.VAL_FALSE_SHORT)
                 .withIcon(AllIcons.Nodes.Variable)
                 .withTailText(" (short-form false)", true)
                 .withTypeText(typeLabel, true)
@@ -353,11 +373,11 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         var sumType = constructor.getSumType();
         var innerSchemas = PsiTreeUtil.getChildrenOfTypeAsList(sumType, SchemaType.class);
 
-        if (sumType.getText().startsWith(":Option")) {
-            var innerType = !innerSchemas.isEmpty() ? StvnSchemaFormatter.formatCleanSchema(innerSchemas.get(0)) : ":Value";
+        if (sumType.getText().startsWith(StvnVocabulary.TYPE_OPTION)) {
+            var innerType = !innerSchemas.isEmpty() ? StvnSchemaFormatter.formatCleanSchema(innerSchemas.get(0)) : "?";
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#Some ")
-                    .withPresentableText("#Some")
+                LookupElementBuilder.create(StvnVocabulary.VAL_SOME + " ")
+                    .withPresentableText(StvnVocabulary.VAL_SOME)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (-> " + innerType + ")", true)
                     .withTypeText(typeLabel, true)
@@ -366,8 +386,8 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                 90.0
             ));
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#S ")
-                    .withPresentableText("#S")
+                LookupElementBuilder.create(StvnVocabulary.VAL_SOME_SHORT + " ")
+                    .withPresentableText(StvnVocabulary.VAL_SOME_SHORT)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (-> " + innerType + ")", true)
                     .withTypeText(typeLabel, true)
@@ -375,7 +395,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                 80.0
             ));
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#None")
+                LookupElementBuilder.create(StvnVocabulary.VAL_NONE)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (empty option)", true)
                     .withTypeText(typeLabel, true)
@@ -384,20 +404,20 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                 89.0
             ));
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#N")
+                LookupElementBuilder.create(StvnVocabulary.VAL_NONE_SHORT)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (short empty option)", true)
                     .withTypeText(typeLabel, true)
                     .withInsertHandler(StvnVariantTagInsertionHandler.NULLARY),
                 79.0
             ));
-        } else if (sumType.getText().startsWith(":Either")) {
+        } else if (sumType.getText().startsWith(StvnVocabulary.TYPE_EITHER)) {
             var leftType = !innerSchemas.isEmpty() ? StvnSchemaFormatter.formatCleanSchema(innerSchemas.get(0)) : ":Left";
             var rightType = innerSchemas.size() > 1 ? StvnSchemaFormatter.formatCleanSchema(innerSchemas.get(1)) : ":Right";
 
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#Right ")
-                    .withPresentableText("#Right")
+                LookupElementBuilder.create(StvnVocabulary.VAL_RIGHT + " ")
+                    .withPresentableText(StvnVocabulary.VAL_RIGHT)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (-> " + rightType + ")", true)
                     .withTypeText(typeLabel, true)
@@ -406,8 +426,8 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                 90.0
             ));
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#R ")
-                    .withPresentableText("#R")
+                LookupElementBuilder.create(StvnVocabulary.VAL_RIGHT_SHORT + " ")
+                    .withPresentableText(StvnVocabulary.VAL_RIGHT_SHORT)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (-> " + rightType + ")", true)
                     .withTypeText(typeLabel, true)
@@ -415,8 +435,8 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                 80.0
             ));
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#Left ")
-                    .withPresentableText("#Left")
+                LookupElementBuilder.create(StvnVocabulary.VAL_LEFT + " ")
+                    .withPresentableText(StvnVocabulary.VAL_LEFT)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (-> " + leftType + ")", true)
                     .withTypeText(typeLabel, true)
@@ -425,19 +445,19 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                 89.0
             ));
             result.addElement(PrioritizedLookupElement.withPriority(
-                LookupElementBuilder.create("#L ")
-                    .withPresentableText("#L")
+                LookupElementBuilder.create(StvnVocabulary.VAL_LEFT_SHORT + " ")
+                    .withPresentableText(StvnVocabulary.VAL_LEFT_SHORT)
                     .withIcon(AllIcons.Nodes.Class)
                     .withTailText(" (-> " + leftType + ")", true)
                     .withTypeText(typeLabel, true)
                     .withInsertHandler(StvnSumConstructorInsertionHandler.INSTANCE),
                 79.0
             ));
-        } else if (sumType.getText().startsWith(":Union")) {
+        } else if (sumType.getText().startsWith(StvnVocabulary.TYPE_UNION)) {
             for (int i = 0; i < innerSchemas.size(); i++) {
                 var branchSchema = innerSchemas.get(i);
                 var branchType = StvnSchemaFormatter.formatCleanSchema(branchSchema);
-                var tag = "#" + (i + 1);
+                var tag = StvnVocabulary.SIGIL_VALUE + (i + 1);
                 result.addElement(PrioritizedLookupElement.withPriority(
                     LookupElementBuilder.create(tag + " ")
                         .withPresentableText(tag)
@@ -453,12 +473,20 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
     }
 
     private static void populateMatchingConstants(
-        PsiFile file,
+        PsiElement contextSite,
         SchemaType expectedSchema,
         String typeLabel,
         CompletionResultSet result
     ) {
-        var constants = StvnTypeResolver.findAssignableConstants(file, expectedSchema);
+        var constants = StvnTypeResolver.findAssignableConstants(contextSite, expectedSchema);
+        addConstantLookupElements(constants, typeLabel, result);
+    }
+
+    private static void addConstantLookupElements(
+        List<org.stvnadore.psi.ConstantDefinition> constants,
+        String typeLabel,
+        CompletionResultSet result
+    ) {
         for (var constDef : constants) {
             var kw = constDef.getValueKeyword();
             if (kw == null) continue;
@@ -468,7 +496,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
             var constValue = constDef.getValue();
             var constValText = constValue != null ? constValue.getText().trim() : "";
 
-            var tail = (!constSchemaText.isEmpty() ? " :" + constSchemaText : "") + (!constValText.isEmpty() ? " = " + constValText : "");
+            var tail = (!constSchemaText.isEmpty() ? " " + constSchemaText : "") + (!constValText.isEmpty() ? " = " + constValText : "");
             var element = LookupElementBuilder.create(constName)
                 .withIcon(AllIcons.Nodes.Constant)
                 .withTailText(tail, true)
@@ -479,21 +507,127 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
         }
     }
 
+    private static boolean populateMetadataFacetValueCompletions(
+        PsiElement position,
+        CompletionResultSet result
+    ) {
+        MetadataMap metaMap = PsiTreeUtil.getParentOfType(position, MetadataMap.class, false);
+        if (metaMap == null || PsiTreeUtil.getParentOfType(metaMap, org.stvnadore.psi.ConstantDefinition.class, false) != null) {
+            return false;
+        }
+
+        org.stvnadore.psi.MetadataEntry metaEntry = PsiTreeUtil.getParentOfType(position, org.stvnadore.psi.MetadataEntry.class, false);
+        String facetKw = null;
+        if (metaEntry != null) {
+            PsiElement kwPsi = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.resolveMetadataEntryKeywordPsi(metaEntry);
+            if (PsiTreeUtil.isAncestor(kwPsi, position, false)) {
+                return false;
+            }
+            facetKw = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.extractFacetKeyword(metaEntry);
+        } else {
+            PsiElement prevLeaf = PsiTreeUtil.prevVisibleLeaf(position);
+            if (prevLeaf != null && PsiTreeUtil.isAncestor(metaMap, prevLeaf, true)) {
+                metaEntry = PsiTreeUtil.getParentOfType(prevLeaf, org.stvnadore.psi.MetadataEntry.class, false);
+                if (metaEntry != null) {
+                    facetKw = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.extractFacetKeyword(metaEntry);
+                } else {
+                    facetKw = prevLeaf.getText().trim();
+                }
+            }
+        }
+
+        if (metaEntry == null || facetKw == null || !StvnMetadataCompletionContributor.isValueTakingFacetKeyword(facetKw)) {
+            return false;
+        }
+
+        SchemaType enclosingSchema = metaMap.getParent() instanceof SchemaType st
+            ? st
+            : (metaMap.getParent() instanceof TypeDefinition td ? td.getSchemaType() : null);
+
+        if (StvnVocabulary.FACET_KW_PRESERVE_INDENT.equals(facetKw)
+                || StvnVocabulary.FACET_KW_EQUATABLE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_COMPARABLE.equals(facetKw)) {
+            if (enclosingSchema != null) {
+                populateBooleanLiterals(
+                    org.stvnadore.plugin.psi.StvnElementFactory.createSchemaType(position.getProject(), StvnVocabulary.TYPE_BOOLEAN),
+                    StvnVocabulary.TYPE_BOOLEAN,
+                    result
+                );
+            }
+            addConstantLookupElements(
+                StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, StvnVocabulary.TYPE_BOOLEAN),
+                StvnVocabulary.TYPE_BOOLEAN,
+                result
+            );
+            return true;
+        }
+
+        if (StvnVocabulary.FACET_KW_REGEX.equals(facetKw)) {
+            addConstantLookupElements(
+                StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, StvnVocabulary.TYPE_STRING),
+                StvnVocabulary.TYPE_STRING,
+                result
+            );
+            return true;
+        }
+
+        if (StvnVocabulary.FACET_KW_SIZE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MIN_SIZE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_SIZE.equals(facetKw)) {
+            addConstantLookupElements(
+                StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, StvnVocabulary.TYPE_INT),
+                StvnVocabulary.TYPE_INT,
+                result
+            );
+            return true;
+        }
+
+        if (StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_INCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_EXCL.equals(facetKw)) {
+            String primDomain = resolveUnderlyingAtomicDomain(enclosingSchema);
+            if (!primDomain.isEmpty()) {
+                addConstantLookupElements(
+                    StvnTypeResolver.findMetadataFacetAssignableConstants(position, metaEntry, primDomain),
+                    primDomain,
+                    result
+                );
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static String resolveUnderlyingAtomicDomain(@org.jspecify.annotations.Nullable SchemaType schemaType) {
+        if (schemaType == null) {
+            return "";
+        }
+        SchemaType unwrapped = StvnTypeResolver.unwrapNominalSchemaChain(schemaType);
+        SchemaType target = unwrapped != null ? unwrapped : schemaType;
+        if (target.getSchemaConstructor() != null && target.getSchemaConstructor().getAtomicType() != null) {
+            return target.getSchemaConstructor().getAtomicType().getText().trim();
+        }
+        return "";
+    }
+
     private static void populateDynamicGenerators(
         String schemaText,
         String typeLabel,
         CompletionResultSet result
     ) {
-        var zone = ZoneId.systemDefault();
+        var zone = StvnExemplarValueGenerator.resolveExemplarZoneId(ZoneId.systemDefault());
         var nowZoned = ZonedDateTime.now(zone).truncatedTo(ChronoUnit.SECONDS);
-        var nowOffset = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS);
-        var nowLocal = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         var zoneId = zone.getId();
+        var localFormatted = StvnPayloadValueQuickFixProvider.formatCanonicalLocalDateTime(nowZoned.toLocalDateTime());
+        var offsetId = nowZoned.getOffset().getTotalSeconds() == 0 ? "Z" : nowZoned.getOffset().getId();
+        var offsetFormatted = localFormatted + offsetId;
 
-        if (schemaText.contains("DateTimeAudited") || typeLabel.contains("DateTimeAudited")) {
-            var offsetStr = nowZoned.getOffset().getId();
-            if (offsetStr.equals("Z")) offsetStr = "+00:00";
-            var timestamp = nowLocal.toString() + offsetStr + "[" + zoneId + "]";
+        boolean isDateTime = schemaText.contains(StvnVocabulary.TYPE_DATE_TIME) || typeLabel.contains(StvnVocabulary.TYPE_DATE_TIME);
+        boolean isTimeEpoch = schemaText.contains(StvnVocabulary.TYPE_TIME_EPOCH) || typeLabel.contains(StvnVocabulary.TYPE_TIME_EPOCH);
+
+        if (isDateTime && (schemaText.contains(StvnVocabulary.FACET_KW_AUDITED) || typeLabel.contains(StvnVocabulary.FACET_KW_AUDITED))) {
+            var timestamp = localFormatted + offsetId + "[" + zoneId + "]";
             result.addElement(PrioritizedLookupElement.withPriority(
                 LookupElementBuilder.create("\"" + timestamp + "\"")
                     .withPresentableText("\"" + timestamp + "\"")
@@ -503,8 +637,8 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                     .withInsertHandler(StvnQuoteInsertionHandler.INSTANCE),
                 98.0
             ));
-        } else if (schemaText.contains("DateTimeOffset") || typeLabel.contains("DateTimeOffset")) {
-            var timestamp = nowOffset.toString();
+        } else if (isDateTime && (schemaText.contains(StvnVocabulary.FACET_KW_OFFSET) || typeLabel.contains(StvnVocabulary.FACET_KW_OFFSET))) {
+            var timestamp = offsetFormatted;
             result.addElement(PrioritizedLookupElement.withPriority(
                 LookupElementBuilder.create("\"" + timestamp + "\"")
                     .withPresentableText("\"" + timestamp + "\"")
@@ -514,8 +648,8 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                     .withInsertHandler(StvnQuoteInsertionHandler.INSTANCE),
                 98.0
             ));
-        } else if (schemaText.contains("DateTimeZoned") || typeLabel.contains("DateTimeZoned")) {
-            var timestamp = nowLocal.toString() + "[" + zoneId + "]";
+        } else if (isDateTime && (schemaText.contains(StvnVocabulary.FACET_KW_ZONED) || typeLabel.contains(StvnVocabulary.FACET_KW_ZONED))) {
+            var timestamp = localFormatted + "[" + zoneId + "]";
             result.addElement(PrioritizedLookupElement.withPriority(
                 LookupElementBuilder.create("\"" + timestamp + "\"")
                     .withPresentableText("\"" + timestamp + "\"")
@@ -525,7 +659,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                     .withInsertHandler(StvnQuoteInsertionHandler.INSTANCE),
                 98.0
             ));
-        } else if (schemaText.contains("TimeEpochMs") || typeLabel.contains("TimeEpochMs")) {
+        } else if (isTimeEpoch && (schemaText.contains(StvnVocabulary.FACET_KW_SCALE_MS) || typeLabel.contains(StvnVocabulary.FACET_KW_SCALE_MS))) {
             var epochMs = String.valueOf(System.currentTimeMillis());
             result.addElement(PrioritizedLookupElement.withPriority(
                 LookupElementBuilder.create(epochMs)
@@ -534,7 +668,16 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                     .withTypeText(typeLabel, true),
                 95.0
             ));
-        } else if (schemaText.contains("TimeEpochNs") || typeLabel.contains("TimeEpochNs")) {
+        } else if (isTimeEpoch && (schemaText.contains(StvnVocabulary.FACET_KW_SCALE_US) || typeLabel.contains(StvnVocabulary.FACET_KW_SCALE_US))) {
+            var epochUs = String.valueOf(System.currentTimeMillis() * 1000L);
+            result.addElement(PrioritizedLookupElement.withPriority(
+                LookupElementBuilder.create(epochUs)
+                    .withIcon(AllIcons.Nodes.Function)
+                    .withTailText(" (current epoch us)", true)
+                    .withTypeText(typeLabel, true),
+                95.0
+            ));
+        } else if (isTimeEpoch && (schemaText.contains(StvnVocabulary.FACET_KW_SCALE_NS) || typeLabel.contains(StvnVocabulary.FACET_KW_SCALE_NS))) {
             var epochNs = String.valueOf(System.currentTimeMillis()) + "000000";
             result.addElement(PrioritizedLookupElement.withPriority(
                 LookupElementBuilder.create(epochNs)
@@ -543,7 +686,7 @@ public final class StvnValueCompletionContributor extends CompletionContributor 
                     .withTypeText(typeLabel, true),
                 95.0
             ));
-        } else if (schemaText.contains("TimeEpochS") || typeLabel.contains("TimeEpochS")) {
+        } else if (isTimeEpoch && (schemaText.contains(StvnVocabulary.FACET_KW_SCALE_S) || typeLabel.contains(StvnVocabulary.FACET_KW_SCALE_S))) {
             var epochS = String.valueOf(System.currentTimeMillis() / 1000L);
             result.addElement(PrioritizedLookupElement.withPriority(
                 LookupElementBuilder.create(epochS)

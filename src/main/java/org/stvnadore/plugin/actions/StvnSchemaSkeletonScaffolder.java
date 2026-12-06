@@ -5,6 +5,7 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
 import org.stvnadore.psi.*;
 
@@ -144,11 +145,7 @@ public final class StvnSchemaSkeletonScaffolder {
         if (rawKeyword != null) {
             var rawText = rawKeyword.getText().trim();
             if (rawText.startsWith(":org/stvnadore/prelude/")) {
-                rawText = ":" + rawText.substring(":org/stvnadore/prelude/".length());
-            }
-            if (rawText.equals(":DateTimeOffset") || rawText.equals(":DateTimeZoned") || rawText.equals(":DateTimeAudited")) {
-                scaffoldFromKeywordText(rawText, sb, placeholders);
-                return;
+                rawText = StvnVocabulary.SIGIL_TYPIC + rawText.substring(":org/stvnadore/prelude/".length());
             }
         }
 
@@ -180,7 +177,26 @@ public final class StvnSchemaSkeletonScaffolder {
         // 1. Atomic Primitive Types
         var atomic = ctor.getAtomicType();
         if (atomic != null) {
-            scaffoldFromKeywordText(atomic.getText().trim(), sb, placeholders);
+            var atomicText = atomic.getText().trim();
+            if (atomicText.equals(StvnVocabulary.TYPE_DATE_TIME)) {
+                var parentDef = PsiTreeUtil.getParentOfType(resolved, TypeDefinition.class);
+                if (parentDef == null) {
+                    parentDef = PsiTreeUtil.getParentOfType(schema, TypeDefinition.class);
+                }
+                var metaMap = parentDef != null ? parentDef.getMetadataMap() : PsiTreeUtil.findChildOfType(schema.getParent(), MetadataMap.class);
+                var metaText = metaMap != null ? metaMap.getText() : "";
+                if (metaText.contains(StvnVocabulary.FACET_KW_OFFSET)) {
+                    appendPlaceholder("\"2026-08-18T18:00:00-05:00\"", sb, placeholders);
+                    return;
+                } else if (metaText.contains(StvnVocabulary.FACET_KW_ZONED)) {
+                    appendPlaceholder("\"2026-08-18T18:00:00[America/Chicago]\"", sb, placeholders);
+                    return;
+                } else if (metaText.contains(StvnVocabulary.FACET_KW_AUDITED)) {
+                    appendPlaceholder("\"2026-08-18T18:00:00-05:00[America/Chicago]\"", sb, placeholders);
+                    return;
+                }
+            }
+            scaffoldFromKeywordText(atomicText, sb, placeholders);
             return;
         }
 
@@ -207,10 +223,10 @@ public final class StvnSchemaSkeletonScaffolder {
         var collection = ctor.getCollectionType();
         if (collection != null) {
             var firstChild = collection.getFirstChild();
-            var collName = firstChild != null ? firstChild.getText().trim() : ":Seq";
+            var collName = firstChild != null ? firstChild.getText().trim() : StvnVocabulary.TYPE_SEQ;
             var children = collection.getSchemaTypeList();
 
-            if (collName.startsWith(":Map") || collName.startsWith(":MapInv")) {
+            if (collName.startsWith(StvnVocabulary.TYPE_MAP)) {
                 sb.append("{\n");
                 var innerIndent = currentIndent + "  ";
                 sb.append(innerIndent).append("[ ");
@@ -297,20 +313,14 @@ public final class StvnSchemaSkeletonScaffolder {
     }
 
     private static void scaffoldFromKeywordText(String text, StringBuilder sb, List<PlaceholderSpec> placeholders) {
-        if (text.startsWith(":Int") || text.startsWith(":Uint") || text.startsWith(":TimeEpoch")) {
+        if (text.startsWith(StvnVocabulary.TYPE_INT) || text.startsWith(StvnVocabulary.TYPE_TIME_EPOCH)) {
             appendPlaceholder("0", sb, placeholders);
-        } else if (text.startsWith(":Float")) {
+        } else if (text.startsWith(StvnVocabulary.TYPE_FLOAT)) {
             appendPlaceholder("0.0", sb, placeholders);
-        } else if (text.startsWith(":String")) {
+        } else if (text.startsWith(StvnVocabulary.TYPE_STRING)) {
             appendPlaceholder("\"placeholder\"", sb, placeholders);
-        } else if (text.equals(":Boolean")) {
-            appendPlaceholder("#FALSE", sb, placeholders);
-        } else if (text.equals(":DateTimeOffset")) {
-            appendPlaceholder("\"2026-08-18T18:00:00-05:00\"", sb, placeholders);
-        } else if (text.equals(":DateTimeZoned")) {
-            appendPlaceholder("\"2026-08-18T18:00:00[America/Chicago]\"", sb, placeholders);
-        } else if (text.equals(":DateTimeAudited")) {
-            appendPlaceholder("\"2026-08-18T18:00:00-05:00[America/Chicago]\"", sb, placeholders);
+        } else if (text.equals(StvnVocabulary.TYPE_BOOLEAN)) {
+            appendPlaceholder(StvnVocabulary.VAL_FALSE, sb, placeholders);
         } else {
             appendPlaceholder("0", sb, placeholders);
         }

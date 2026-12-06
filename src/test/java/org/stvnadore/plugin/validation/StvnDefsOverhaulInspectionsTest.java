@@ -36,7 +36,7 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
             """
             {
               :defs {
-                :Int32 :String
+                :Int :String
               }
               :type :String
               :body "hello"
@@ -49,7 +49,11 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
             .filter(h -> h.getDescription() != null && h.getDescription().contains("cannot be aliased"))
             .toList();
         assertFalse("Expected LHS reserved type inspection error", errors.isEmpty());
-        assertTrue(errors.get(0).getDescription().contains("Fundamental type ':Int32' cannot be aliased"));
+        assertTrue(errors.get(0).getDescription().contains("Fundamental type ':Int' cannot be aliased"));
+        assertTrue(
+            "Expected canonical code E027 on LHS reserved keyword error, got: " + errors.get(0).getDescription(),
+            errors.get(0).getDescription().contains("[stvn-plugin:E027-ERR_RESERVED_KEYWORD_ON_LHS]")
+        );
 
         myFixture.configureByText("test_lhs_valid.stvn",
             """
@@ -75,10 +79,11 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
             """
             {
               :defs {
-                #OVERFLOW :Int8 300
-                #VALID :Int8 100
+                :SignedByteVal { #size 8 } :Int
+                #OVERFLOW :SignedByteVal 300
+                #VALID :SignedByteVal 100
               }
-              :type :Int8
+              :type :SignedByteVal
               :body 100
             }
             """
@@ -89,15 +94,15 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
             .filter(h -> h.getDescription() != null && h.getDescription().contains("out of range"))
             .toList();
         assertTrue("Expected constant integer overflow error", errors.size() >= 1);
-        assertTrue(errors.stream().anyMatch(e -> e.getDescription().contains("Integer literal 300 out of range for :Int8 [-128, 127]")));
+        assertTrue(errors.stream().anyMatch(e -> e.getDescription().contains("Integer literal 300 out of range for :SignedByteVal [-128, 127]")));
     }
 
     public void testFlatDocumentIncludeInspection() {
-        myFixture.configureByText("test_flat.stvn_f",
+        myFixture.configureByText("test_flat.stvn",
             """
             {
               :defs {
-                :include [ "foo.stvn_incl" ]
+                :include [ "foo.stvn_d" ]
               }
               :type :String
               :body "data"
@@ -107,10 +112,11 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
         var highlights = myFixture.doHighlighting();
         var errors = highlights.stream()
             .filter(h -> h.getSeverity() == HighlightSeverity.ERROR)
-            .filter(h -> h.getDescription() != null && h.getDescription().contains("Flat document or leaf module"))
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("Hermetic document or schema"))
             .toList();
-        assertEquals("Expected include in flat document to be flagged", 1, errors.size());
-        assertTrue(errors.get(0).getDescription().contains("Flat document or leaf module (.stvn_f / .stvn_inclf) cannot contain include statements"));
+        assertEquals("Expected include in hermetic document to be flagged", 1, errors.size());
+        assertTrue(errors.get(0).getDescription().contains(
+            "Hermetic document or schema (.stvn, .stvn_d, .stvn_b, .stvn_bd) cannot contain include statements: test_flat.stvn"));
     }
 
     public void testNestedPackageInspection() {
@@ -186,8 +192,32 @@ public final class StvnDefsOverhaulInspectionsTest extends BasePlatformTestCase 
         assertTrue(resolvedStripped instanceof TypeKeyword);
 
         // 3. Resolve canonical prelude type
-        var resolvedPrelude = StvnTypeReference.resolveTypeInFile(file, ":org/stvnadore/prelude/TimeEpochS", new HashSet<>());
+        var resolvedPrelude = StvnTypeReference.resolveTypeInFile(file, ":org/stvnadore/prelude/Port", new HashSet<>());
         assertNotNull("Expected canonical prelude type to resolve", resolvedPrelude);
         assertTrue(resolvedPrelude instanceof TypeKeyword);
+    }
+
+    public void testStringCardinalityPermitsSizeOnNominalStringList() {
+        myFixture.enableInspections(new StvnStringCardinalityInspection());
+        myFixture.configureByText(
+            "string_list_size.stvn",
+            """
+            {
+              :defs {
+                :StringList :Seq( :String )
+                :BoundedList { #size 10 } :StringList
+              }
+              :type :BoundedList
+              :body [ "one" "two" ]
+            }
+            """
+        );
+        myFixture.doHighlighting();
+
+        var errors = myFixture.doHighlighting().stream()
+            .filter(h -> h.getDescription() != null && h.getDescription().contains("Facet '#size' is prohibited on :String"))
+            .toList();
+
+        assertTrue("Nominal :StringList must not be flagged by StvnStringCardinalityInspection", errors.isEmpty());
     }
 }

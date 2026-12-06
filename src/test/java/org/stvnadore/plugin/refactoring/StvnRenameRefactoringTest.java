@@ -16,7 +16,7 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
 
     @Override
     protected String getTestDataPath() {
-        return "src/test/resources/shared-fixtures/refactoring";
+        return "src/test/resources/fixtures";
     }
 
     /**
@@ -49,24 +49,35 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
     }
 
     /**
-     * Verifies that renaming an IncludeMapAlias on its RHS alias keyword
+     * Verifies that renaming a cross-file UseMapAlias on its RHS alias keyword
      * propagates to all local references in the consuming file.
      */
     public void testIncludeMapAliasRenamePropagatesToReferences() {
         var moduleContent = """
             {
+              :meta {
+                #name "rename_module"
+                #kind #DEFS_INCLUDE
+              }
               :defs {
-                :RemoteRecord :Tuple( :Int32 :String )
+                :package :com/example/records {
+                  :RemoteRecord :Tuple( :Int32 :String )
+                }
               }
             }
             """;
-        myFixture.addFileToProject("rename_module.stvn_inclf", moduleContent);
+        myFixture.addFileToProject("rename_module.stvn_di", moduleContent);
 
         var beforeCode = """
             {
+              :meta {
+                #name "include_alias_rename"
+                #kind #BODY_INCLUDE
+              }
               :defs {
-                :include [
-                  "rename_module.stvn_inclf" {
+                :include [ "rename_module.stvn_di" ]
+                :use [
+                  :com/example/records {
                     :RemoteRecord :LocalRecord<caret>
                   }
                 ]
@@ -75,14 +86,19 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
               :body ( 100 "active" )
             }
             """;
-        myFixture.configureByText("include_alias_rename.stvn", beforeCode);
+        myFixture.configureByText("include_alias_rename.stvn_i", beforeCode);
         myFixture.renameElementAtCaret("RenamedLocalRecord");
 
         var expected = """
             {
+              :meta {
+                #name "include_alias_rename"
+                #kind #BODY_INCLUDE
+              }
               :defs {
-                :include [
-                  "rename_module.stvn_inclf" {
+                :include [ "rename_module.stvn_di" ]
+                :use [
+                  :com/example/records {
                     :RemoteRecord :RenamedLocalRecord
                   }
                 ]
@@ -102,10 +118,10 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
         var beforeCode = """
             {
               :defs {
-                :package :org/stvnadore/finance {
+                :package :com/example/finance {
                   :LedgerItem :Tuple( :Int32 :String )
                 }
-                :use [ :org/stvnadore/finance { :LedgerItem :ItemAlias<caret> } ]
+                :use [ :com/example/finance { :LedgerItem :ItemAlias<caret> } ]
               }
               :type :ItemAlias
               :body ( 42 "Credit" )
@@ -117,10 +133,10 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
         var expected = """
             {
               :defs {
-                :package :org/stvnadore/finance {
+                :package :com/example/finance {
                   :LedgerItem :Tuple( :Int32 :String )
                 }
-                :use [ :org/stvnadore/finance { :LedgerItem :RenamedItem } ]
+                :use [ :com/example/finance { :LedgerItem :RenamedItem } ]
               }
               :type :RenamedItem
               :body ( 42 "Credit" )
@@ -163,7 +179,7 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
      * in a modular schema propagates to consumer files including the schema.
      */
     public void testCrossFileRenamePropagatesFromDeclarationToConsumers() {
-        var moduleFile = myFixture.addFileToProject("shared_schema.stvn_inclf", """
+        var moduleFile = myFixture.addFileToProject("shared_schema.stvn_di", """
             {
               :defs {
                 :SharedRecord<caret> :Tuple( :Int32 :String )
@@ -175,7 +191,7 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
             {
               :defs {
                 :include [
-                  "shared_schema.stvn_inclf"
+                  "shared_schema.stvn_di"
                 ]
               }
               :type :SharedRecord
@@ -199,7 +215,7 @@ public final class StvnRenameRefactoringTest extends BasePlatformTestCase {
             {
               :defs {
                 :include [
-                  "shared_schema.stvn_inclf"
+                  "shared_schema.stvn_di"
                 ]
               }
               :type :RenamedSharedRecord
