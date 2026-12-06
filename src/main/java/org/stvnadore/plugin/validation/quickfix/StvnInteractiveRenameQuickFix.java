@@ -2,12 +2,16 @@ package org.stvnadore.plugin.validation.quickfix;
 
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.codeInsight.intention.PriorityAction;
+import com.intellij.codeInsight.intention.preview.IntentionPreviewInfo;
+import com.intellij.codeInspection.LocalQuickFix;
+import com.intellij.codeInspection.ProblemDescriptor;
 import com.intellij.ide.DataManager;
 import com.intellij.openapi.actionSystem.DataContext;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.refactoring.rename.RenameDialog;
 import com.intellij.refactoring.rename.RenameHandler;
@@ -22,7 +26,18 @@ import org.jspecify.annotations.NullMarked;
  * from the editor error banner or Alt+Enter intention menu.
  */
 @NullMarked
-public final class StvnInteractiveRenameQuickFix implements IntentionAction, PriorityAction {
+public final class StvnInteractiveRenameQuickFix implements LocalQuickFix, IntentionAction, PriorityAction {
+
+    /**
+     * Constructs an interactive file-rename quick-fix.
+     */
+    public StvnInteractiveRenameQuickFix() {
+    }
+
+    @Override
+    public @NotNull String getName() {
+        return getText();
+    }
 
     @Override
     public @NotNull String getText() {
@@ -37,6 +52,39 @@ public final class StvnInteractiveRenameQuickFix implements IntentionAction, Pri
     @Override
     public @NotNull Priority getPriority() {
         return Priority.LOW;
+    }
+
+    @Override
+    public @NotNull IntentionPreviewInfo generatePreview(
+            @NotNull Project project,
+            @NotNull Editor editor,
+            @NotNull PsiFile file
+    ) {
+        return IntentionPreviewInfo.EMPTY;
+    }
+
+    @Override
+    public @NotNull IntentionPreviewInfo generatePreview(
+            @NotNull Project project,
+            @NotNull ProblemDescriptor previewDescriptor
+    ) {
+        return IntentionPreviewInfo.EMPTY;
+    }
+
+    @Override
+    public void applyFix(@NotNull Project project, @NotNull ProblemDescriptor descriptor) {
+        PsiElement elem = descriptor.getPsiElement();
+        invoke(project, null, elem != null ? elem.getContainingFile() : null);
+    }
+
+    @Override
+    public boolean equals(@Nullable Object obj) {
+        return obj instanceof StvnInteractiveRenameQuickFix;
+    }
+
+    @Override
+    public int hashCode() {
+        return StvnInteractiveRenameQuickFix.class.hashCode();
     }
 
     @Override

@@ -745,6 +745,7 @@ public final class StvnDiagnosticAnnotatorMapping {
                 || message.contains("does not match filename stem slot")
                 || message.contains("does not match file stem")
                 || message.contains("Invalid filename stem")
+                || message.contains("bare dotfiles are prohibited")
                 || message.contains("Reserved system domain prohibited")) {
             return "StvnStemMismatch";
         }

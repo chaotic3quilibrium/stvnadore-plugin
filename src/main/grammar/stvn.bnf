@@ -415,7 +415,9 @@ private value_list_body ::= value* {recoverWhile=list_recover}
 private list_recover    ::= !(RBRACK | RBRACE)
 map_literal             ::= LBRACE map_body RBRACE {pin=1}
 private map_body        ::= map_entry* {recoverWhile=map_recover}
-private map_entry       ::= LBRACK value value RBRACK {pin=1}
+map_entry               ::= LBRACK map_entry_body RBRACK {pin=1}
+private map_entry_body  ::= value* {recoverWhile=map_entry_recover}
+private map_entry_recover ::= !(RBRACK | RBRACE | LBRACK | root_section_boundary)
 private map_recover     ::= !(RBRACE | RBRACK)
 tuple_literal           ::= LPAREN tuple_body RPAREN {pin=1}
 private tuple_body      ::= value* {recoverWhile=tuple_recover}

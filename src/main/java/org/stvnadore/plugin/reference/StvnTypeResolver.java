@@ -2842,8 +2842,8 @@ public final class StvnTypeResolver {
                 }
             } else if (parent instanceof ListLiteral) {
                 path.push(new PathStep(StepType.LIST, -1));
-            } else if (parent instanceof MapLiteral map) {
-                var values = map.getValueList();
+            } else if (parent instanceof org.stvnadore.psi.MapEntry entry && entry.getParent() instanceof MapLiteral map) {
+                var values = entry.getValueList();
                 var idx = values.indexOf(curr);
                 if (idx == -1) {
                     for (int i = 0; i < values.size(); i++) {
@@ -2853,18 +2853,39 @@ public final class StvnTypeResolver {
                         }
                     }
                 }
-                if (idx != -1) {
-                    var isKey = (idx % 2 == 0);
-                    path.push(new PathStep(isKey ? StepType.MAP_KEY : StepType.MAP_VALUE, isKey ? 0 : 1));
-                    path.push(new PathStep(StepType.MAP, -1));
+                if (idx < 0 || idx >= 2) {
+                    return null;
                 }
+                var isKey = (idx == 0);
+                path.push(new PathStep(isKey ? StepType.MAP_KEY : StepType.MAP_VALUE, isKey ? 0 : 1));
+                path.push(new PathStep(StepType.MAP, -1));
+                curr = map;
+                continue;
             } else if (parent instanceof ExplicitOptionValue) {
+                if (isBinaryPrefixKeyMapEntryWrapper(parent)) {
+                    path.push(new PathStep(StepType.MAP_VALUE, 1));
+                    path.push(new PathStep(StepType.MAP, -1));
+                    curr = parent.getParent().getParent().getParent();
+                    continue;
+                }
                 path.push(new PathStep(StepType.OPTION, -1));
             } else if (parent instanceof ExplicitEitherValue either) {
+                if (isBinaryPrefixKeyMapEntryWrapper(either)) {
+                    path.push(new PathStep(StepType.MAP_VALUE, 1));
+                    path.push(new PathStep(StepType.MAP, -1));
+                    curr = either.getParent().getParent().getParent();
+                    continue;
+                }
                 var text = either.getText().trim();
                 var isLeft = text.startsWith(StvnVocabulary.VAL_LEFT) || text.startsWith(StvnVocabulary.VAL_LEFT_SHORT);
                 path.push(new PathStep(StepType.EITHER, isLeft ? 0 : 1));
             } else if (parent instanceof ExplicitUnionValue union) {
+                if (isBinaryPrefixKeyMapEntryWrapper(union)) {
+                    path.push(new PathStep(StepType.MAP_VALUE, 1));
+                    path.push(new PathStep(StepType.MAP, -1));
+                    curr = union.getParent().getParent().getParent();
+                    continue;
+                }
                 var firstChild = union.getUnionTagPrefix();
                 int tagIndex = parseUnionTagZeroBasedIndex(firstChild.getText());
                 path.push(new PathStep(StepType.UNION, tagIndex));
@@ -5275,14 +5296,21 @@ public final class StvnTypeResolver {
             var collPsi = psiVal.getCollectionValue();
             var mapPsi = collPsi != null ? collPsi.getMapLiteral() : null;
             if (mapPsi != null) {
-                var psiChildren = mapPsi.getValueList();
+                List<org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.MapEntrySlots> validSlots = new ArrayList<>();
+                for (org.stvnadore.psi.MapEntry me : mapPsi.getMapEntryList()) {
+                    var s = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(me);
+                    if (s != null) {
+                        validSlots.add(s);
+                    }
+                }
                 var entries = mapVal.entries();
-                for (int i = 0; i < psiChildren.size() / 2 && i < entries.size(); i++) {
+                for (int i = 0; i < validSlots.size() && i < entries.size(); i++) {
                     var entry = entries.get(i);
-                    var keyPsi = psiChildren.get(i * 2);
-                    var valPsi = psiChildren.get(i * 2 + 1);
-                    mapValues(keyPsi, entry.key(), map);
-                    mapValues(valPsi, entry.value(), map);
+                    var slots = validSlots.get(i);
+                    if (slots.keyValue() != null) {
+                        mapValues(slots.keyValue(), entry.key(), map);
+                    }
+                    mapValues(slots.mappedValue(), entry.value(), map);
                 }
             }
         }
@@ -5592,8 +5620,8 @@ public final class StvnTypeResolver {
                 path.push(new PathStep(StepType.TUPLE, idx));
             } else if (parent instanceof ListLiteral) {
                 path.push(new PathStep(StepType.LIST, -1));
-            } else if (parent instanceof MapLiteral map) {
-                var values = map.getValueList();
+            } else if (parent instanceof org.stvnadore.psi.MapEntry entry && entry.getParent() instanceof MapLiteral map) {
+                var values = entry.getValueList();
                 var idx = values.indexOf(curr);
                 if (idx == -1) {
                     for (int i = 0; i < values.size(); i++) {
@@ -5605,23 +5633,50 @@ public final class StvnTypeResolver {
                 }
                 if (idx == -1) {
                     int count = 0;
-                    for (var child = map.getFirstChild(); child != null && child != curr; child = child.getNextSibling()) {
+                    for (var child = entry.getFirstChild(); child != null && child != curr; child = child.getNextSibling()) {
                         if (child instanceof Value) {
                             count++;
                         }
                     }
                     idx = count;
                 }
-                var isKey = (idx % 2 == 0);
+                if (idx < 0 || idx >= 2) {
+                    return null;
+                }
+                var isKey = (idx == 0);
                 path.push(new PathStep(isKey ? StepType.MAP_KEY : StepType.MAP_VALUE, isKey ? 0 : 1));
                 path.push(new PathStep(StepType.MAP, -1));
+                curr = map;
+                continue;
+            } else if (parent instanceof MapLiteral map) {
+                // Direct token inside MapLiteral outside any MapEntry (e.g., before '['): expect MAP_KEY
+                path.push(new PathStep(StepType.MAP_KEY, 0));
+                path.push(new PathStep(StepType.MAP, -1));
             } else if (parent instanceof ExplicitOptionValue) {
+                if (isBinaryPrefixKeyMapEntryWrapper(parent)) {
+                    path.push(new PathStep(StepType.MAP_VALUE, 1));
+                    path.push(new PathStep(StepType.MAP, -1));
+                    curr = parent.getParent().getParent().getParent();
+                    continue;
+                }
                 path.push(new PathStep(StepType.OPTION, -1));
             } else if (parent instanceof ExplicitEitherValue either) {
+                if (isBinaryPrefixKeyMapEntryWrapper(either)) {
+                    path.push(new PathStep(StepType.MAP_VALUE, 1));
+                    path.push(new PathStep(StepType.MAP, -1));
+                    curr = either.getParent().getParent().getParent();
+                    continue;
+                }
                 var text = either.getText().trim();
                 var isLeft = text.startsWith(StvnVocabulary.VAL_LEFT) || text.startsWith(StvnVocabulary.VAL_LEFT_SHORT);
                 path.push(new PathStep(StepType.EITHER, isLeft ? 0 : 1));
             } else if (parent instanceof ExplicitUnionValue union) {
+                if (isBinaryPrefixKeyMapEntryWrapper(union)) {
+                    path.push(new PathStep(StepType.MAP_VALUE, 1));
+                    path.push(new PathStep(StepType.MAP, -1));
+                    curr = union.getParent().getParent().getParent();
+                    continue;
+                }
                 var firstChild = union.getUnionTagPrefix();
                 int tagIndex = parseUnionTagZeroBasedIndex(firstChild.getText());
                 path.push(new PathStep(StepType.UNION, tagIndex));
@@ -5632,6 +5687,39 @@ public final class StvnTypeResolver {
 
         // 3. Descend schema AST using recorded path steps
         return descendSchemaPath(rootSchema, path);
+    }
+
+    private static boolean isBinaryPrefixKeyMapEntryWrapper(PsiElement explicitWrapper) {
+        if (!(explicitWrapper.getParent() instanceof Value topVal)
+                || !(topVal.getParent() instanceof org.stvnadore.psi.MapEntry me)
+                || !(me.getParent() instanceof MapLiteral map)
+                || me.getValueList().size() != 1) {
+            return false;
+        }
+        var mapVal = PsiTreeUtil.getParentOfType(map, Value.class, true);
+        if (mapVal == null) {
+            return false;
+        }
+        var mapInfo = resolveBaseTypeInfo(mapVal);
+        if (mapInfo == null || mapInfo.getSchema() == null) {
+            return false;
+        }
+        SchemaType unwrappedMap = unwrapNominalSchemaChain(mapInfo.getSchema());
+        SchemaType inspectMap = unwrappedMap != null ? unwrappedMap : mapInfo.getSchema();
+        if (inspectMap.getSchemaConstructor() == null || inspectMap.getSchemaConstructor().getCollectionType() == null) {
+            return false;
+        }
+        var argSchemas = inspectMap.getSchemaConstructor().getCollectionType().getSchemaTypeList();
+        if (argSchemas.isEmpty()) {
+            return false;
+        }
+        SchemaType unwrappedKey = unwrapNominalSchemaChain(argSchemas.get(0));
+        SchemaType inspectKey = unwrappedKey != null ? unwrappedKey : argSchemas.get(0);
+        if (inspectKey.getSchemaConstructor() != null && inspectKey.getSchemaConstructor().getSumType() != null) {
+            // EnumDef is a key enum (e.g., #Some as an :Enum variant); algebraic Option/Either/Union have getEnumDef() == null
+            return inspectKey.getSchemaConstructor().getSumType().getEnumDef() != null;
+        }
+        return true;
     }
 
     /**

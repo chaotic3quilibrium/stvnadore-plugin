@@ -36,8 +36,9 @@
 <p><b>Payload and Constant Literal Scope (Optional):</b></p>
 <p>
   When <b>Inspect string literals in body payloads and constants</b> is enabled, flags string literals in <code>:body</code>
-  blocks and <code>#CONST</code> definitions whose decoded Unicode code-point length exceeds the active bound (<code>PW004</code>),
-  providing quick-fixes to truncate the literal or widen the governing <code>:String</code> schema capacity.
+  blocks and <code>#CONST</code> definitions whose decoded Unicode Scalar Value (USV) length exceeds the configured soft threshold
+  while remaining within legal schema <code>#maxSize</code> bounds (<code>PW004</code>), yielding to fatal compiler diagnostic
+  <code>E012-ERR_CONSTRAINT_VIOLATION</code> whenever <code>#maxSize</code> is exceeded.
 </p>
 
 <p><b>Example (Violation):</b></p>

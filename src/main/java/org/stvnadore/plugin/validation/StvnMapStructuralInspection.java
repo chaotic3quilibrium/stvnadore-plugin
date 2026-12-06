@@ -40,7 +40,8 @@ public final class StvnMapStructuralInspection extends LocalInspectionTool {
                 var valueParent = PsiTreeUtil.getParentOfType(listLiteral, Value.class);
                 if (valueParent == null
                         || valueParent.getParent() instanceof ListLiteral
-                        || valueParent.getParent() instanceof MapLiteral) {
+                        || valueParent.getParent() instanceof MapLiteral
+                        || valueParent.getParent() instanceof MapEntry) {
                     return;
                 }
 

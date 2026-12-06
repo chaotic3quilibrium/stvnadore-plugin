@@ -41,17 +41,20 @@ public final class StvnPsiFormatContext {
     private final Set<ASTNode> multiLineContainers;
     private final Map<ASTNode, Spacing> spacingBeforeNode;
     private final boolean completeDocument;
+    private final boolean wrongArityMapEntry;
 
     private StvnPsiFormatContext(
             StvnSourceFormatterOptions options,
             Set<ASTNode> multiLineContainers,
             Map<ASTNode, Spacing> spacingBeforeNode,
-            boolean completeDocument
+            boolean completeDocument,
+            boolean wrongArityMapEntry
     ) {
         this.options = options;
         this.multiLineContainers = multiLineContainers;
         this.spacingBeforeNode = spacingBeforeNode;
         this.completeDocument = completeDocument;
+        this.wrongArityMapEntry = wrongArityMapEntry;
     }
 
     /**
@@ -70,16 +73,17 @@ public final class StvnPsiFormatContext {
         Map<ASTNode, Spacing> spacingMap = new IdentityHashMap<>();
 
         if (root == null) {
-            return new StvnPsiFormatContext(options, multiLine, spacingMap, false);
+            return new StvnPsiFormatContext(options, multiLine, spacingMap, false, false);
         }
 
+        boolean hasWrongArityMap = containsWrongArityMapEntryRec(root);
         computeMultiLineContainersRec(root, lineIndex, options, multiLine);
 
-        boolean cleanAst = !PsiTreeUtil.hasErrorElements(psiFile);
+        boolean cleanAst = !hasWrongArityMap && !PsiTreeUtil.hasErrorElements(psiFile);
         ASTNode rootLBrace = root.findChildByType(StvnTypes.LBRACE);
         ASTNode rootRBrace = findLastDirectChildOfType(root, StvnTypes.RBRACE);
         if (!cleanAst || rootLBrace == null || rootRBrace == null || rootLBrace == rootRBrace) {
-            return new StvnPsiFormatContext(options, multiLine, spacingMap, false);
+            return new StvnPsiFormatContext(options, multiLine, spacingMap, false, hasWrongArityMap);
         }
 
         Simulator sim = new Simulator(chars, lineIndex, options, multiLine, spacingMap);
@@ -87,7 +91,7 @@ public final class StvnPsiFormatContext {
         if (!ok) {
             spacingMap.clear();
         }
-        return new StvnPsiFormatContext(options, multiLine, spacingMap, ok);
+        return new StvnPsiFormatContext(options, multiLine, spacingMap, ok, false);
     }
 
     /**
@@ -116,6 +120,32 @@ public final class StvnPsiFormatContext {
      */
     public boolean isCompleteDocument() {
         return completeDocument;
+    }
+
+    /**
+     * Returns {@code true} when {@code psiFile} contains any {@code MAP_ENTRY} node with
+     * wrong arity ({@code 0}, non-prefix {@code 1}, or {@code >= 3}) or syntax error elements,
+     * signaling {@link StvnBlock} to fail closed without mutating whitespace.
+     *
+     * @return {@code true} when fail-closed map-entry preservation is required
+     */
+    public boolean hasWrongArityMapEntry() {
+        return wrongArityMapEntry;
+    }
+
+    private static boolean containsWrongArityMapEntryRec(ASTNode node) {
+        if (node.getElementType() == StvnTypes.MAP_ENTRY) {
+            if (node.getPsi() instanceof org.stvnadore.psi.MapEntry me
+                    && org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(me) == null) {
+                return true;
+            }
+        }
+        for (ASTNode c = node.getFirstChildNode(); c != null; c = c.getTreeNext()) {
+            if (containsWrongArityMapEntryRec(c)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -224,7 +254,7 @@ public final class StvnPsiFormatContext {
             if (open == null || close == null) {
                 return;
             }
-            boolean hasEntries = node.findChildByType(StvnTypes.LBRACK) != null;
+            boolean hasEntries = node.findChildByType(StvnTypes.MAP_ENTRY) != null;
             if (!hasEntries && !containsComment(node)) {
                 return;
             }
@@ -448,7 +478,8 @@ public final class StvnPsiFormatContext {
 
     private record MapEntrySlice(
         ASTNode lbrack,
-        ASTNode keyVal,
+        ASTNode keyNode,
+        @Nullable ASTNode keyValueNode,
         ASTNode valVal,
         ASTNode rbrack
     ) {}
@@ -1629,11 +1660,15 @@ public final class StvnPsiFormatContext {
                         emitAlignableSpace(entries.get(i - 1).rbrack(), entry.lbrack());
                     }
                     advanceOverAtomic(entry.lbrack());
-                    emitHorizontalSpaces(0, entry.keyVal());
-                    if (!simulateValue(entry.keyVal(), indent)) {
-                        return false;
+                    emitHorizontalSpaces(0, entry.keyNode());
+                    if (entry.keyValueNode() != null) {
+                        if (!simulateValue(entry.keyValueNode(), indent)) {
+                            return false;
+                        }
+                    } else {
+                        advanceOverCompoundAtomic(entry.keyNode());
                     }
-                    emitAlignableSpace(entry.keyVal(), entry.valVal());
+                    emitAlignableSpace(entry.keyNode(), entry.valVal());
                     if (!simulateValue(entry.valVal(), indent)) {
                         return false;
                     }
@@ -1666,18 +1701,22 @@ public final class StvnPsiFormatContext {
                 );
                 boolean entryMultiLine = lbrackLine < rbrackStopLine
                     || hasUnconsumedCommentBefore(entry.rbrack().getStartOffset())
-                    || willValueSpanMultipleLines(entry.keyVal())
+                    || willValueSpanMultipleLines(entry.keyValueNode())
                     || willValueSpanMultipleLines(entry.valVal());
                 if (entryMultiLine) {
                     lastEmittedInputLine = lbrackLine;
-                    appendTrailingCommentIfOnLine(lbrackLine, entry.keyVal().getStartOffset(), null);
-                    flushStandaloneCommentsBefore(entry.keyVal().getStartOffset(), indent + 2, true);
-                    emitNewLine(indent + 2, false, entry.keyVal());
-                    markLineAnchor(entry.keyVal());
-                    if (!simulateValue(entry.keyVal(), indent + 2)) {
-                        return false;
+                    appendTrailingCommentIfOnLine(lbrackLine, entry.keyNode().getStartOffset(), null);
+                    flushStandaloneCommentsBefore(entry.keyNode().getStartOffset(), indent + 2, true);
+                    emitNewLine(indent + 2, false, entry.keyNode());
+                    markLineAnchor(entry.keyNode());
+                    if (entry.keyValueNode() != null) {
+                        if (!simulateValue(entry.keyValueNode(), indent + 2)) {
+                            return false;
+                        }
+                    } else {
+                        advanceOverCompoundAtomic(entry.keyNode());
                     }
-                    int keyStopLine = lineIndex.lineOf(Math.max(0, entry.keyVal().getTextRange().getEndOffset() - 1));
+                    int keyStopLine = lineIndex.lineOf(Math.max(0, entry.keyNode().getTextRange().getEndOffset() - 1));
                     lastEmittedInputLine = keyStopLine;
                     appendTrailingCommentIfOnLine(keyStopLine, entry.valVal().getStartOffset(), null);
                     flushStandaloneCommentsBefore(entry.valVal().getStartOffset(), indent + 2, true);
@@ -1693,11 +1732,15 @@ public final class StvnPsiFormatContext {
                     markLineAnchor(entry.rbrack());
                     advanceOverAtomic(entry.rbrack());
                 } else {
-                    emitHorizontalSpaces(0, entry.keyVal());
-                    if (!simulateValue(entry.keyVal(), indent + 1)) {
-                        return false;
+                    emitHorizontalSpaces(0, entry.keyNode());
+                    if (entry.keyValueNode() != null) {
+                        if (!simulateValue(entry.keyValueNode(), indent + 1)) {
+                            return false;
+                        }
+                    } else {
+                        advanceOverCompoundAtomic(entry.keyNode());
                     }
-                    emitAlignableSpace(entry.keyVal(), entry.valVal());
+                    emitAlignableSpace(entry.keyNode(), entry.valVal());
                     if (!simulateValue(entry.valVal(), indent + 1)) {
                         return false;
                     }
@@ -1757,24 +1800,21 @@ public final class StvnPsiFormatContext {
                     cur = cur.getTreeNext();
                     continue;
                 }
-                if (t != StvnTypes.LBRACK) {
+                if (t != StvnTypes.MAP_ENTRY || !(cur.getPsi() instanceof org.stvnadore.psi.MapEntry me)) {
                     return null;
                 }
-                ASTNode lbrack = cur;
-                ASTNode key = nextCodeSibling(lbrack);
-                if (key == null || key.getElementType() != StvnTypes.VALUE) {
+                var slots = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(me);
+                if (slots == null) {
                     return null;
                 }
-                ASTNode val = nextCodeSibling(key);
-                if (val == null || val.getElementType() != StvnTypes.VALUE) {
+                ASTNode keyAst = slots.keyElement().getNode();
+                ASTNode keyValAst = slots.keyValue() != null ? slots.keyValue().getNode() : null;
+                ASTNode valAst = slots.mappedValue().getNode();
+                if (keyAst == null || valAst == null) {
                     return null;
                 }
-                ASTNode rbrack = nextCodeSibling(val);
-                if (rbrack == null || rbrack.getElementType() != StvnTypes.RBRACK) {
-                    return null;
-                }
-                slices.add(new MapEntrySlice(lbrack, key, val, rbrack));
-                cur = rbrack.getTreeNext();
+                slices.add(new MapEntrySlice(slots.lbrack(), keyAst, keyValAst, valAst, slots.rbrack()));
+                cur = cur.getTreeNext();
             }
             return slices;
         }

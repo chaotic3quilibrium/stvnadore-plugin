@@ -18,7 +18,6 @@ import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiElementVisitor;
 import com.intellij.psi.PsiFile;
-import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.PsiWhiteSpace;
 import com.intellij.psi.codeStyle.CodeStyleManager;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -26,10 +25,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
-import org.stvnadore.plugin.StvnFileType;
+import org.stvnadore.plugin.StvnFile;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.plugin.validation.quickfix.StvnFileRenameExecutor;
+import org.stvnadore.plugin.validation.quickfix.StvnInteractiveRenameQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnMatchMetaFileRenameQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnOmitDomainQuickFix;
 import org.stvnadore.psi.MetaBlock;
@@ -43,6 +43,8 @@ import org.stvnadore.psi.Visitor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -56,6 +58,64 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
 
     private static final String RESERVED_DOMAIN_PREFIX = "stvn_";
     private static final Pattern POSIX_META_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,64}$");
+    private static final Set<String> CANONICAL_STVN_EXTENSIONS = Set.of(
+        ".stvn", ".stvn_i", ".stvn_d", ".stvn_di", ".stvn_b", ".stvn_bd"
+    );
+
+    /**
+     * Checks whether {@code ext} is one of the six canonical STVN 2.0.0 file extensions.
+     *
+     * @param ext file extension starting with {@code '.'}
+     * @return {@code true} if {@code ext} is canonical
+     */
+    public static boolean isCanonicalStvnExtension(@Nullable String ext) {
+        return ext != null && CANONICAL_STVN_EXTENSIONS.contains(ext);
+    }
+
+    /**
+     * Computes the authoritative {@code E032-ERR_INVALID_FILENAME_STEM} error message when
+     * {@code fileName} carries a canonical STVN extension and violates bare-dotfile, empty-stem,
+     * or 1-to-2 stem-segment cardinality invariants; returns {@code null} otherwise.
+     *
+     * @param fileName   simple file name (without directory path)
+     * @param systemMode {@code true} for internal system/prelude files
+     * @return exact Core-homologous {@code E032} message, or {@code null} when valid or non-canonical
+     */
+    public static @Nullable String computeInvalidFilenameStemError(@NotNull String fileName, boolean systemMode) {
+        if (systemMode || fileName.isEmpty()) {
+            return null;
+        }
+        int lastDot = fileName.lastIndexOf('.');
+        if (lastDot < 0) {
+            return null;
+        }
+        String ext = fileName.substring(lastDot);
+        if (!CANONICAL_STVN_EXTENSIONS.contains(ext)) {
+            return null;
+        }
+        if (fileName.startsWith(".")) {
+            return "Filename '" + fileName
+                + "' lacks a visible non-empty stem segment before extension; bare dotfiles are prohibited";
+        }
+        String stemPart = fileName.substring(0, lastDot);
+        if (stemPart.isEmpty()) {
+            return "Filename '" + fileName
+                + "' lacks a visible non-empty stem segment before extension; bare dotfiles are prohibited";
+        }
+        String[] dotParts = stemPart.split("\\.", -1);
+        if (dotParts.length >= 3) {
+            return "Invalid filename stem '" + fileName + "': found " + dotParts.length
+                + " dot-separated stem segments before '" + ext
+                + "'; filename must contain exactly one or two dot-separated stem segments (<name>.<ext> or <name>.<domain>.<ext>)";
+        }
+        for (String part : dotParts) {
+            if (part.isEmpty()) {
+                return "Invalid filename stem '" + fileName + "': empty stem segment before '" + ext
+                    + "' is prohibited; filename must contain exactly one or two non-empty dot-separated stem segments (<name>.<ext> or <name>.<domain>.<ext>)";
+            }
+        }
+        return null;
+    }
 
     /**
      * Constructs a new {@link StvnStemMismatchInspection} instance.
@@ -86,6 +146,75 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
     @Override
     public @NotNull PsiElementVisitor buildVisitor(@NotNull ProblemsHolder holder, boolean isOnTheFly) {
         return new Visitor() {
+            private boolean rootStemProblemChecked = false;
+
+            @Override
+            public void visitFile(@NotNull PsiFile file) {
+                super.visitFile(file);
+                if (file instanceof StvnFile && !rootStemProblemChecked) {
+                    checkInvalidFilenameStem(file, holder, isOnTheFly);
+                }
+            }
+
+            @Override
+            public void visitElement(@NotNull PsiElement element) {
+                super.visitElement(element);
+                if (!rootStemProblemChecked && "{".equals(element.getText())) {
+                    var file = element.getContainingFile();
+                    if (file instanceof StvnFile && element == StvnMetaTemplateUtil.findRootOpeningBrace(file)) {
+                        checkInvalidFilenameStem(file, holder, isOnTheFly);
+                    }
+                }
+            }
+
+            private void checkInvalidFilenameStem(
+                    @NotNull PsiFile file,
+                    @NotNull ProblemsHolder holder,
+                    boolean isOnTheFly
+            ) {
+                rootStemProblemChecked = true;
+                if (file.getTextLength() == 0 || file.getText().isBlank()) {
+                    return;
+                }
+                String stemErr = computeInvalidFilenameStemError(file.getName(), isSystemPreludeOrSubstrateFile(file));
+                if (stemErr == null) {
+                    return;
+                }
+                MetaEntry primaryMeta = null;
+                for (MetaEntry candidate : PsiTreeUtil.findChildrenOfType(file, MetaEntry.class)) {
+                    if (StvnMetaTemplateUtil.isPrimaryMetaEntry(candidate)) {
+                        primaryMeta = candidate;
+                        break;
+                    }
+                }
+                PsiElement anchor;
+                if (primaryMeta != null) {
+                    ASTNode kwNode = primaryMeta.getNode().findChildByType(StvnTypes.KW_META);
+                    anchor = kwNode != null ? kwNode.getPsi() : primaryMeta;
+                } else {
+                    anchor = StvnMetaTemplateUtil.findRootOpeningBrace(file);
+                }
+                if (anchor == null || anchor.getTextRange() == null || anchor.getTextRange().isEmpty()) {
+                    return;
+                }
+                List<LocalQuickFix> fixes = new ArrayList<>(2);
+                var metaSummary = StvnFileRenameExecutor.resolveMetaIdentitySummary(file);
+                if (metaSummary != null) {
+                    fixes.add(new StvnMatchMetaFileRenameQuickFix(anchor, metaSummary.targetFileName()));
+                }
+                fixes.add(new StvnInteractiveRenameQuickFix());
+                LocalQuickFix[] fixArray = fixes.toArray(LocalQuickFix.EMPTY_ARRAY);
+                holder.registerProblem(
+                    anchor,
+                    StvnDiagnosticFormatter.formatCore(stemErr, StvnDiagnosticCodes.ERR_INVALID_FILENAME_STEM),
+                    ProblemHighlightType.GENERIC_ERROR,
+                    fixArray
+                );
+                if (isOnTheFly && primaryMeta != null && primaryMeta.getMetaBlock() != null) {
+                    registerSilentMetaBlockAnchor(holder, anchor, primaryMeta.getMetaBlock(), fixArray);
+                }
+            }
+
             @Override
             public void visitMetaEntry(@NotNull MetaEntry entry) {
                 super.visitMetaEntry(entry);
@@ -105,6 +234,9 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                     return;
                 }
                 var fileName = file.getName();
+                if (computeInvalidFilenameStemError(fileName, isSystemPreludeOrSubstrateFile(file)) != null) {
+                    return;
+                }
                 int lastDot = fileName.lastIndexOf('.');
                 if (lastDot < 0) {
                     return;
@@ -115,9 +247,14 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                 if (dotParts.length == 2 && !dotParts[0].isEmpty() && !dotParts[1].isEmpty()) {
                     String slot0 = dotParts[0];
                     String slot1 = dotParts[1];
-                    if (!slot1.startsWith(RESERVED_DOMAIN_PREFIX)) {
+                    if (!slot1.startsWith(RESERVED_DOMAIN_PREFIX)
+                            && POSIX_META_ID_PATTERN.matcher(slot1).matches()) {
                         ASTNode kwMetaNode = entry.getNode().findChildByType(StvnTypes.KW_META);
                         PsiElement kwMetaAnchor = kwMetaNode != null ? kwMetaNode.getPsi() : entry;
+                        LocalQuickFix[] w002Fixes = new LocalQuickFix[]{
+                            new InsertMetaDomainQuickFix(kwMetaAnchor, slot1),
+                            new StvnOmitDomainQuickFix(slot0 + ext)
+                        };
                         holder.registerProblem(
                             kwMetaAnchor,
                             StvnDiagnosticFormatter.formatPlugin(
@@ -127,9 +264,11 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                                 StvnDiagnosticCodes.WARN_DOCUMENT_DOMAIN_OMITTED_IN_META
                             ),
                             ProblemHighlightType.WARNING,
-                            new InsertMetaDomainQuickFix(kwMetaAnchor, slot1),
-                            new StvnOmitDomainQuickFix(slot0 + ext)
+                            w002Fixes
                         );
+                        if (isOnTheFly) {
+                            registerSilentMetaBlockAnchor(holder, kwMetaAnchor, metaBlock, w002Fixes);
+                        }
                     }
                 }
             }
@@ -148,6 +287,9 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                     return;
                 }
                 var fileName = file.getName();
+                if (computeInvalidFilenameStemError(fileName, isSystemPreludeOrSubstrateFile(file)) != null) {
+                    return;
+                }
                 int lastDot = fileName.lastIndexOf('.');
                 if (lastDot < 0) {
                     return;
@@ -230,10 +372,7 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                 }
                 var ext = fileName.substring(lastDot);
                 var stemPart = fileName.substring(0, lastDot);
-                var dotParts = stemPart.split("\\.");
-                if (dotParts.length == 0) {
-                    return;
-                }
+                var dotParts = stemPart.isEmpty() ? new String[0] : stemPart.split("\\.", -1);
 
                 var stringLit = facet.getStringLiteral();
                 if (stringLit == null || stringLit.getNode().findChildByType(StvnTypes.MALFORMED_FENCE) != null) {
@@ -255,13 +394,14 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                 if (emitReservedDomainError) {
                     List<LocalQuickFix> e038Fixes = new ArrayList<>();
                     if (dotParts.length == 2
+                            && !dotParts[0].isEmpty()
                             && !dotParts[1].isEmpty()
                             && !dotParts[1].startsWith(RESERVED_DOMAIN_PREFIX)
                             && POSIX_META_ID_PATTERN.matcher(dotParts[1]).matches()) {
                         e038Fixes.add(new AlignDomainWithStemQuickFix(stringLit, dotParts[1], PriorityAction.Priority.TOP));
                     }
                     e038Fixes.add(new StvnChangeReservedDomainQuickFix(stringLit));
-                    if (dotParts.length == 1) {
+                    if (dotParts.length == 1 && !dotParts[0].isEmpty()) {
                         e038Fixes.add(new RemoveMetaDomainQuickFix(facet));
                     }
                     LocalQuickFix[] baseE038Fixes = e038Fixes.toArray(LocalQuickFix.EMPTY_ARRAY);
@@ -296,6 +436,10 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                             baseE038Fixes
                         ));
                     }
+                    return;
+                }
+
+                if (computeInvalidFilenameStemError(fileName, isSystemFile) != null) {
                     return;
                 }
 
@@ -374,6 +518,31 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                 }
             }
         };
+    }
+
+    private static void registerSilentMetaBlockAnchor(
+            @NotNull ProblemsHolder holder,
+            @NotNull PsiElement kwMetaAnchor,
+            @NotNull MetaBlock metaBlock,
+            LocalQuickFix @NotNull [] fixes
+    ) {
+        int kwEnd = kwMetaAnchor.getTextRange().getEndOffset();
+        int blockStart = metaBlock.getTextRange().getStartOffset();
+        int blockLen = metaBlock.getTextLength();
+        if (blockLen <= 0) {
+            return;
+        }
+        int relStart = blockStart > kwEnd ? 0 : Math.min(blockLen, kwEnd + 1 - blockStart);
+        if (relStart < blockLen) {
+            holder.registerProblem(holder.getManager().createProblemDescriptor(
+                metaBlock,
+                new TextRange(relStart, blockLen),
+                "",
+                ProblemHighlightType.INFORMATION,
+                true,
+                fixes
+            ));
+        }
     }
 
     /**
@@ -487,7 +656,7 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
         return false;
     }
 
-    static boolean isSystemPreludeOrSubstrateFile(@NotNull PsiFile file) {
+    public static boolean isSystemPreludeOrSubstrateFile(@NotNull PsiFile file) {
         var name = file.getName();
         if (name.contains(".stvn_core.") || name.contains(".stvn_ir.") || name.contains(".stvn_cas.")) {
             return true;
@@ -1098,14 +1267,14 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
 
         @Override
         public @NotNull String getText() {
-            return "Insert '" + StvnVocabulary.FACET_KW_META_DOMAIN + " \"" + domainValue + "\"' in "
-                + StvnVocabulary.KEYWORD_META;
+            return "Insert '" + StvnVocabulary.FACET_KW_META_DOMAIN + " \"" + domainValue + "\"' in '"
+                + StvnVocabulary.KEYWORD_META + "'";
         }
 
         @Override
         public @NotNull String getFamilyName() {
-            return "Insert missing " + StvnVocabulary.FACET_KW_META_DOMAIN + " facet in "
-                + StvnVocabulary.KEYWORD_META;
+            return "Insert missing '" + StvnVocabulary.FACET_KW_META_DOMAIN + "' facet in '"
+                + StvnVocabulary.KEYWORD_META + "'";
         }
 
         @Override
@@ -1136,24 +1305,19 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                 ? me
                 : PsiTreeUtil.getParentOfType(startElement, MetaEntry.class, false);
             if (metaEntry == null) {
-                metaEntry = PsiTreeUtil.findChildOfType(file, MetaEntry.class);
+                for (MetaEntry candidate : PsiTreeUtil.findChildrenOfType(file, MetaEntry.class)) {
+                    if (StvnMetaTemplateUtil.isPrimaryMetaEntry(candidate)) {
+                        metaEntry = candidate;
+                        break;
+                    }
+                }
             }
             if (metaEntry == null) {
                 return;
             }
             MetaBlock metaBlock = metaEntry.getMetaBlock();
-            if (metaBlock == null || hasDomainFacet(metaBlock)) {
-                return;
-            }
-
-            var dummyFile = PsiFileFactory.getInstance(project).createFileFromText(
-                "dummy.stvn",
-                StvnFileType.Payload.INSTANCE,
-                "{\n  " + StvnVocabulary.KEYWORD_META + " {\n    "
-                    + StvnVocabulary.FACET_KW_META_DOMAIN + " \"" + domainValue + "\"\n  }\n}\n"
-            );
-            MetaElement newDomainElement = PsiTreeUtil.findChildOfType(dummyFile, MetaElement.class);
-            if (newDomainElement == null) {
+            Document doc = file.getViewProvider().getDocument();
+            if (metaBlock == null || doc == null || hasDomainFacet(metaBlock)) {
                 return;
             }
 
@@ -1167,23 +1331,116 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
                 }
             }
 
-            if (lastNameElement != null) {
-                metaBlock.addAfter(newDomainElement, lastNameElement);
-            } else if (firstKindElement != null) {
-                metaBlock.addBefore(newDomainElement, firstKindElement);
-            } else {
-                PsiElement rbrace = metaBlock.getLastChild();
-                if (rbrace != null && rbrace.getNode().getElementType() == StvnTypes.RBRACE) {
-                    metaBlock.addBefore(newDomainElement, rbrace);
-                } else {
-                    metaBlock.add(newDomainElement);
+            int blockStart = metaBlock.getTextRange().getStartOffset();
+            int blockEnd = metaBlock.getTextRange().getEndOffset();
+            boolean singleLine = doc.getLineNumber(blockStart) == doc.getLineNumber(Math.max(blockStart, blockEnd - 1));
+            if (singleLine) {
+                String entryText = StvnVocabulary.FACET_KW_META_DOMAIN + " \"" + domainValue + "\"";
+                if (lastNameElement != null) {
+                    doc.insertString(lastNameElement.getTextRange().getEndOffset(), " " + entryText);
+                } else if (firstKindElement != null) {
+                    doc.insertString(firstKindElement.getTextRange().getStartOffset(), entryText + " ");
+                } else if (blockEnd > blockStart + 1) {
+                    doc.insertString(blockEnd - 1, " " + entryText + " ");
                 }
+                PsiDocumentManager.getInstance(project).commitDocument(doc);
+                return;
             }
-            if (metaEntry.isValid()) {
-                CodeStyleManager.getInstance(project).reformat(metaEntry);
-            } else if (metaBlock.isValid()) {
-                CodeStyleManager.getInstance(project).reformat(metaBlock);
+
+            CharSequence chars = doc.getCharsSequence();
+            MetaElement refElement = lastNameElement != null
+                ? lastNameElement
+                : (firstKindElement != null
+                    ? firstKindElement
+                    : (!metaBlock.getMetaElementList().isEmpty() ? metaBlock.getMetaElementList().getFirst() : null));
+            int indentSpaces;
+            if (refElement != null) {
+                int refLine = doc.getLineNumber(refElement.getTextRange().getStartOffset());
+                int refLineStart = doc.getLineStartOffset(refLine);
+                indentSpaces = countLeadingSpaces(chars, refLineStart, refElement.getTextRange().getStartOffset());
+            } else {
+                int openLine = doc.getLineNumber(blockStart);
+                int openLineStart = doc.getLineStartOffset(openLine);
+                indentSpaces = countLeadingSpaces(chars, openLineStart, blockStart) + 2;
             }
+
+            Integer nameValCol = null;
+            int nameGap = 1;
+            if (lastNameElement != null
+                    && lastNameElement.getMetaNameFacet() != null
+                    && lastNameElement.getMetaNameFacet().getStringLiteral() != null) {
+                int valStart = lastNameElement.getMetaNameFacet().getStringLiteral().getTextRange().getStartOffset();
+                int lineStart = doc.getLineStartOffset(doc.getLineNumber(valStart));
+                nameValCol = valStart - lineStart;
+                nameGap = valStart - (lastNameElement.getTextRange().getStartOffset() + StvnVocabulary.FACET_KW_META_NAME.length());
+            }
+
+            Integer kindValCol = null;
+            int kindGap = 1;
+            if (firstKindElement != null
+                    && firstKindElement.getMetaKindFacet() != null
+                    && firstKindElement.getMetaKindFacet().getMetaKindValue() != null) {
+                int valStart = firstKindElement.getMetaKindFacet().getMetaKindValue().getTextRange().getStartOffset();
+                int lineStart = doc.getLineStartOffset(doc.getLineNumber(valStart));
+                kindValCol = valStart - lineStart;
+                kindGap = valStart - (firstKindElement.getTextRange().getStartOffset() + StvnVocabulary.FACET_KW_META_KIND.length());
+            }
+
+            int minDomainValCol = indentSpaces + StvnVocabulary.FACET_KW_META_DOMAIN.length() + 1;
+            int domainSpaces = 1;
+            if (nameValCol != null && kindValCol != null && nameValCol.equals(kindValCol) && nameValCol >= minDomainValCol) {
+                domainSpaces = nameValCol - (indentSpaces + StvnVocabulary.FACET_KW_META_DOMAIN.length());
+            } else if (nameValCol != null && kindValCol == null && nameGap >= 2 && nameValCol >= minDomainValCol) {
+                domainSpaces = nameValCol - (indentSpaces + StvnVocabulary.FACET_KW_META_DOMAIN.length());
+            } else if (kindValCol != null && nameValCol == null && kindGap >= 2 && kindValCol >= minDomainValCol) {
+                domainSpaces = kindValCol - (indentSpaces + StvnVocabulary.FACET_KW_META_DOMAIN.length());
+            }
+
+            String lineSep = doc.getText().contains("\r\n") ? "\r\n" : "\n";
+            String newLineText = " ".repeat(Math.max(0, indentSpaces))
+                + StvnVocabulary.FACET_KW_META_DOMAIN
+                + " ".repeat(Math.max(1, domainSpaces))
+                + "\"" + domainValue + "\"";
+
+            if (lastNameElement != null) {
+                int nameEndLine = doc.getLineNumber(lastNameElement.getTextRange().getEndOffset());
+                int lineEndOffset = doc.getLineEndOffset(nameEndLine);
+                doc.insertString(lineEndOffset, lineSep + newLineText);
+            } else if (firstKindElement != null) {
+                int kindStartLine = doc.getLineNumber(firstKindElement.getTextRange().getStartOffset());
+                int kindLineStart = doc.getLineStartOffset(kindStartLine);
+                doc.insertString(kindLineStart, newLineText + lineSep);
+            } else {
+                int closeLine = doc.getLineNumber(Math.max(blockStart, blockEnd - 1));
+                int closeLineStart = doc.getLineStartOffset(closeLine);
+                doc.insertString(closeLineStart, newLineText + lineSep);
+            }
+            PsiDocumentManager.getInstance(project).commitDocument(doc);
+        }
+
+        private static int countLeadingSpaces(CharSequence chars, int start, int limit) {
+            int idx = start;
+            while (idx < limit && chars.charAt(idx) == ' ') {
+                idx++;
+            }
+            return Math.max(0, idx - start);
+        }
+
+        @Override
+        public boolean equals(@Nullable Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof InsertMetaDomainQuickFix other)) {
+                return false;
+            }
+            return Objects.equals(getStartElement(), other.getStartElement())
+                && Objects.equals(domainValue, other.domainValue);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(getStartElement(), domainValue);
         }
     }
 }

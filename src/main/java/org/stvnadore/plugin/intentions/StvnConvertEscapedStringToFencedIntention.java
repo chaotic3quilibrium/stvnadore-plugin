@@ -481,8 +481,11 @@ public final class StvnConvertEscapedStringToFencedIntention
     private static @Nullable NonFourSlotMapEntryBounds findOutermostNonFourSlotMapEntryBounds(StringLiteral strLit) {
         NonFourSlotMapEntryBounds outermost = null;
         for (PsiElement cur = strLit.getParent(); cur != null; cur = cur.getParent()) {
-            if (cur instanceof Value topVal && topVal.getParent() instanceof MapLiteral mapLit && mapLit.textContains('\n')) {
-                NonFourSlotMapEntryBounds candidate = resolveNonFourSlotSliceInMultiLineMap(mapLit, topVal);
+            if (cur instanceof Value topVal
+                    && topVal.getParent() instanceof org.stvnadore.psi.MapEntry mapEntry
+                    && mapEntry.getParent() instanceof MapLiteral mapLit
+                    && mapLit.textContains('\n')) {
+                NonFourSlotMapEntryBounds candidate = resolveNonFourSlotSliceInMultiLineMap(mapLit, mapEntry, topVal);
                 if (candidate != null) {
                     outermost = candidate;
                 }
@@ -493,68 +496,59 @@ public final class StvnConvertEscapedStringToFencedIntention
 
     private static @Nullable NonFourSlotMapEntryBounds resolveNonFourSlotSliceInMultiLineMap(
             MapLiteral mapLit,
+            org.stvnadore.psi.MapEntry mapEntry,
             Value targetTopVal
     ) {
-        PsiElement child = mapLit.getFirstChild();
-        while (child != null) {
-            if (child.getNode() != null && child.getNode().getElementType() == StvnTypes.LBRACK) {
-                PsiElement lbrack = child;
-                PsiElement kElem = nextNonWsCommentPsiSibling(lbrack);
-                PsiElement vElem = kElem != null ? nextNonWsCommentPsiSibling(kElem) : null;
-                PsiElement rbrack = vElem != null ? nextNonWsCommentPsiSibling(vElem) : null;
-                if (kElem instanceof Value kVal
-                        && vElem instanceof Value vVal
-                        && rbrack != null
-                        && rbrack.getNode() != null
-                        && rbrack.getNode().getElementType() == StvnTypes.RBRACK) {
-                    if (kVal == targetTopVal || vVal == targetTopVal) {
-                        if (hasCommentBetween(lbrack, rbrack)) {
-                            return null;
-                        }
-                        Value otherSlot = (kVal == targetTopVal) ? vVal : kVal;
-                        if (otherSlot.textContains('\n')
-                                && (otherSlot.getStringLiteral() == null
-                                    || otherSlot.getStringLiteral().getNode().findChildByType(StvnTypes.LITERAL_STRING_FENCED) == null)) {
-                            return null;
-                        }
-                        CharSequence chars = mapLit.getContainingFile().getViewProvider().getContents();
-                        int lbrackStart = lbrack.getTextRange().getStartOffset();
-                        int rbrackStart = rbrack.getTextRange().getStartOffset();
-                        int rbrackEnd = rbrack.getTextRange().getEndOffset();
-                        int kStart = kVal.getTextRange().getStartOffset();
-                        int kEnd = Math.max(kStart, kVal.getTextRange().getEndOffset() - 1);
-                        int vStart = vVal.getTextRange().getStartOffset();
-                        int vEnd = Math.max(vStart, vVal.getTextRange().getEndOffset() - 1);
-
-                        boolean alreadyFourSlot = lineOfOffset(chars, lbrackStart) < lineOfOffset(chars, kStart)
-                            && lineOfOffset(chars, kEnd) < lineOfOffset(chars, vStart)
-                            && lineOfOffset(chars, vEnd) < lineOfOffset(chars, rbrackStart);
-                        int mapCloseStart = mapLit.getTextRange().getEndOffset() - 1;
-                        boolean preceded = hasNonWsBeforeOnLine(chars, lbrackStart);
-                        boolean followed = hasNonWsAfterOnLine(chars, rbrackEnd, mapCloseStart);
-                        if (alreadyFourSlot && !preceded && !followed) {
-                            return null;
-                        }
-                        int replaceStart = preceded ? retreatHorizWs(chars, lbrackStart) : lbrackStart;
-                        int replaceEnd = followed ? advanceHorizWs(chars, rbrackEnd) : rbrackEnd;
-                        return new NonFourSlotMapEntryBounds(
-                            mapLit,
-                            lbrackStart,
-                            replaceStart,
-                            replaceEnd,
-                            kVal,
-                            vVal,
-                            preceded,
-                            followed
-                        );
-                    }
-                    child = rbrack.getNextSibling();
-                    continue;
-                }
-            }
-            child = child.getNextSibling();
+        var slots = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(mapEntry);
+        if (slots == null || slots.keyValue() == null) {
+            return null;
         }
-        return null;
+        PsiElement lbrack = slots.lbrack().getPsi();
+        PsiElement rbrack = slots.rbrack().getPsi();
+        Value kVal = slots.keyValue();
+        Value vVal = slots.mappedValue();
+        if (lbrack == null || rbrack == null || (kVal != targetTopVal && vVal != targetTopVal)) {
+            return null;
+        }
+        if (hasCommentBetween(lbrack, rbrack)) {
+            return null;
+        }
+        Value otherSlot = (kVal == targetTopVal) ? vVal : kVal;
+        if (otherSlot.textContains('\n')
+                && (otherSlot.getStringLiteral() == null
+                    || otherSlot.getStringLiteral().getNode().findChildByType(StvnTypes.LITERAL_STRING_FENCED) == null)) {
+            return null;
+        }
+        CharSequence chars = mapLit.getContainingFile().getViewProvider().getContents();
+        int lbrackStart = lbrack.getTextRange().getStartOffset();
+        int rbrackStart = rbrack.getTextRange().getStartOffset();
+        int rbrackEnd = rbrack.getTextRange().getEndOffset();
+        int kStart = kVal.getTextRange().getStartOffset();
+        int kEnd = Math.max(kStart, kVal.getTextRange().getEndOffset() - 1);
+        int vStart = vVal.getTextRange().getStartOffset();
+        int vEnd = Math.max(vStart, vVal.getTextRange().getEndOffset() - 1);
+
+        boolean alreadyFourSlot = lineOfOffset(chars, lbrackStart) < lineOfOffset(chars, kStart)
+            && lineOfOffset(chars, kEnd) < lineOfOffset(chars, vStart)
+            && lineOfOffset(chars, vEnd) < lineOfOffset(chars, rbrackStart);
+        int mapCloseStart = mapLit.getTextRange().getEndOffset() - 1;
+        boolean preceded = hasNonWsBeforeOnLine(chars, lbrackStart);
+        boolean followed = hasNonWsAfterOnLine(chars, rbrackEnd, mapCloseStart);
+        if (alreadyFourSlot && !preceded && !followed) {
+            return null;
+        }
+        int replaceStart = preceded ? retreatHorizWs(chars, lbrackStart) : lbrackStart;
+        int replaceEnd = followed ? advanceHorizWs(chars, rbrackEnd) : rbrackEnd;
+        return new NonFourSlotMapEntryBounds(
+            mapLit,
+            lbrackStart,
+            replaceStart,
+            replaceEnd,
+            kVal,
+            vVal,
+            preceded,
+            followed
+        );
     }
 
     private static boolean hasCommentBetween(PsiElement openElem, PsiElement closeElem) {
@@ -657,26 +651,37 @@ public final class StvnConvertEscapedStringToFencedIntention
         int childIndent = containerIndent + 2;
         String childPrefix = " ".repeat(childIndent);
 
-        if (container instanceof MapLiteral && elements.size() % 2 == 0) {
+        if (container instanceof MapLiteral mapLit) {
+            List<org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.MapEntrySlots> validEntries = new ArrayList<>();
+            for (org.stvnadore.psi.MapEntry me : mapLit.getMapEntryList()) {
+                var s = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(me);
+                if (s == null) {
+                    return container.getText();
+                }
+                validEntries.add(s);
+            }
             int slotIndent = childIndent + 2;
             String slotPrefix = " ".repeat(slotIndent);
             StringBuilder sb = new StringBuilder();
             sb.append(StvnVocabulary.DELIM_OPEN_BRACE);
-            for (int i = 0; i < elements.size(); i += 2) {
-                Value keyVal = elements.get(i);
-                Value entryVal = elements.get(i + 1);
-                boolean targetInKey = PsiTreeUtil.isAncestor(keyVal, targetLiteral, false);
+            for (var entrySlots : validEntries) {
+                Value keyVal = entrySlots.keyValue();
+                String rawKeyText = entrySlots.keyElement().getText().trim();
+                Value entryVal = entrySlots.mappedValue();
+                boolean targetInKey = keyVal != null && PsiTreeUtil.isAncestor(keyVal, targetLiteral, false);
                 boolean targetInVal = PsiTreeUtil.isAncestor(entryVal, targetLiteral, false);
                 sb.append('\n').append(childPrefix).append(StvnVocabulary.DELIM_OPEN_BRACKET);
                 if (targetInKey || targetInVal) {
                     sb.append('\n').append(slotPrefix);
-                    if (targetInKey) {
+                    if (targetInKey && keyVal != null) {
                         int[] nestedRel = { 0 };
                         int base = sb.length();
                         sb.append(renderExpandedValue(keyVal, targetLiteral, spec, slotIndent, nestedRel));
                         relFenceOut[0] = base + nestedRel[0];
-                    } else {
+                    } else if (keyVal != null) {
                         sb.append(StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(keyVal));
+                    } else {
+                        sb.append(rawKeyText);
                     }
                     sb.append('\n').append(slotPrefix);
                     if (targetInVal) {
@@ -689,7 +694,10 @@ public final class StvnConvertEscapedStringToFencedIntention
                     }
                     sb.append('\n').append(childPrefix).append(StvnVocabulary.DELIM_CLOSE_BRACKET);
                 } else {
-                    sb.append(StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(keyVal))
+                    String collapsedKey = keyVal != null
+                        ? StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(keyVal)
+                        : rawKeyText;
+                    sb.append(collapsedKey)
                         .append(' ')
                         .append(StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(entryVal))
                         .append(StvnVocabulary.DELIM_CLOSE_BRACKET);

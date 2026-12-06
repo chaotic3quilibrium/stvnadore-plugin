@@ -685,8 +685,8 @@ public final class StvnTypeResolverTest extends BasePlatformTestCase {
 
         var mapLit = PsiTreeUtil.findChildOfType(psiFile, org.stvnadore.psi.MapLiteral.class);
         assertNotNull("Root map literal must exist", mapLit);
-        var entries = mapLit.getValueList();
-        assertTrue(entries.size() >= 4);
+        var entries = mapLit.getMapEntryList();
+        assertTrue(entries.size() >= 2);
 
         // Verify root value type resolves
         var rootVal = PsiTreeUtil.getParentOfType(mapLit, Value.class);

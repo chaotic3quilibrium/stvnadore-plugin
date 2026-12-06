@@ -193,7 +193,10 @@ public final class StvnStringConstraintUtil {
      * @return {@code true} if valid across length, lower/upper bounds, and regex
      */
     public static boolean isValidCandidate(@Nullable String candidate, StringConstraintProfile profile) {
-        if (candidate == null || profile.invalidRegex() || profile.minSize() > profile.maxSize()) {
+        if (candidate == null
+                || profile.invalidRegex()
+                || profile.minSize() > profile.maxSize()
+                || org.stvnadore.core.StvnStringCharacterPolicy.containsUnpairedSurrogate(candidate)) {
             return false;
         }
         int cpLen = codePointLength(candidate);
@@ -368,11 +371,11 @@ public final class StvnStringConstraintUtil {
             return null;
         }
         int needed = (int) profile.minSize() - cpLen;
-        List<Character> padChars = new ArrayList<>(List.of('0', 'A', 'a', '_', '1'));
+        List<Character> padChars = new ArrayList<>(List.of('_', '0', 'A', 'a', '1'));
         if (!authored.isEmpty()) {
-            char last = authored.charAt(authored.length() - 1);
-            if (!padChars.contains(last)) {
-                padChars.add(0, last);
+            int lastCp = authored.codePointBefore(authored.length());
+            if (lastCp >= 0x21 && lastCp <= 0x7E && !padChars.contains((char) lastCp)) {
+                padChars.add(0, (char) lastCp);
             }
         }
         for (char pad : padChars) {

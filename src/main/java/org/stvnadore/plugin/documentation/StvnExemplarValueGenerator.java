@@ -837,7 +837,7 @@ public final class StvnExemplarValueGenerator {
         if (minSize == 1) {
             String k = generateExemplar(keyPsi, keyIr, clock, depth + 1, nextIrAliases, nextPsiElements, allowBoundedPreview);
             String v = generateExemplar(valPsi, valIr, clock, depth + 1, nextIrAliases, nextPsiElements, allowBoundedPreview);
-            return (k != null && v != null) ? "{ [" + k + " " + v + "] }" : null;
+            return (k != null && v != null) ? "{[" + k + " " + v + "]}" : null;
         }
         Long maxKeyCard = estimateMaxDistinctCardinality(keyPsi, keyIr);
         if (maxKeyCard != null && maxKeyCard < minSize) {
@@ -876,7 +876,7 @@ public final class StvnExemplarValueGenerator {
             for (int i = 0; i < count; i++) {
                 pairs.add("[" + keys.get(i) + " " + vals.get(i) + "]");
             }
-            return "{ " + String.join(" ", pairs) + " }";
+            return "{" + String.join(" ", pairs) + "}";
         }
         if (!allowBoundedPreview) {
             return null;
@@ -902,8 +902,8 @@ public final class StvnExemplarValueGenerator {
             }
             vals = Collections.nCopies(3, v0);
         }
-        return "{ [" + keys.get(0) + " " + vals.get(0) + "] [" + keys.get(1) + " " + vals.get(1)
-            + "] [" + keys.get(2) + " " + vals.get(2) + "] ... (" + StvnVocabulary.FACET_KW_MIN_SIZE + " " + minSize + ") }";
+        return "{[" + keys.get(0) + " " + vals.get(0) + "] [" + keys.get(1) + " " + vals.get(1)
+            + "] [" + keys.get(2) + " " + vals.get(2) + "] ... (" + StvnVocabulary.FACET_KW_MIN_SIZE + " " + minSize + ")}";
     }
 
     private static @Nullable Long estimateMaxDistinctCardinality(

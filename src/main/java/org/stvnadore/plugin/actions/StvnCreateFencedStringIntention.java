@@ -424,13 +424,16 @@ public final class StvnCreateFencedStringIntention
         PsiFile scratch = PsiFileFactory.getInstance(project)
             .createFileFromText("entry_norm.stvn", StvnFileType.Payload.INSTANCE, wrapper);
         MapLiteral map = PsiTreeUtil.findChildOfType(scratch, MapLiteral.class);
-        if (map != null && !PsiTreeUtil.hasErrorElements(map)) {
-            List<Value> vals = PsiTreeUtil.getChildrenOfTypeAsList(map, Value.class);
-            if (vals.size() == 2) {
+        if (map != null && !PsiTreeUtil.hasErrorElements(map) && map.getMapEntryList().size() == 1) {
+            var slots = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(map.getMapEntryList().get(0));
+            if (slots != null) {
+                String keyRendered = slots.keyValue() != null
+                    ? StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(slots.keyValue())
+                    : slots.keyElement().getText().trim();
                 return StvnVocabulary.DELIM_OPEN_BRACKET
-                    + StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(vals.get(0))
+                    + keyRendered
                     + " "
-                    + StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(vals.get(1))
+                    + StvnContainerLayoutUtil.renderCollapsedOrTrimmedValue(slots.mappedValue())
                     + StvnVocabulary.DELIM_CLOSE_BRACKET;
             }
         }

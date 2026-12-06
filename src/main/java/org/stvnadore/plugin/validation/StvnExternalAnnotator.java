@@ -258,20 +258,8 @@ public final class StvnExternalAnnotator
     }
 
     private static @Nullable StvnDiagnostic validateLayer1Identity(String fileName, boolean systemMode) {
-        if (fileName.startsWith(".")) {
-            return new StvnDiagnostic(
-                "Filename '" + fileName + "' lacks a visible non-empty stem segment before extension; bare dotfiles are prohibited",
-                DiagnosticSeverity.ERROR,
-                1,
-                0,
-                0,
-                0,
-                null,
-                Optional.of(DiagnosticBag.ERR_INVALID_FILENAME_STEM)
-            );
-        }
         int lastDot = fileName.lastIndexOf('.');
-        if (lastDot < 0 || fileName.substring(0, lastDot).isEmpty()) {
+        if (lastDot < 0) {
             return new StvnDiagnostic(
                 "Filename '" + fileName + "' lacks a visible non-empty stem segment before extension; bare dotfiles are prohibited",
                 DiagnosticSeverity.ERROR,
@@ -296,12 +284,23 @@ public final class StvnExternalAnnotator
                 Optional.of(DiagnosticBag.ERR_LEGACY_FILE_EXTENSION_PURGED)
             );
         }
+        if (fileName.startsWith(".") || fileName.substring(0, lastDot).isEmpty()) {
+            return new StvnDiagnostic(
+                "Filename '" + fileName + "' lacks a visible non-empty stem segment before extension; bare dotfiles are prohibited",
+                DiagnosticSeverity.ERROR,
+                1,
+                0,
+                0,
+                0,
+                null,
+                Optional.of(DiagnosticBag.ERR_INVALID_FILENAME_STEM)
+            );
+        }
         if (!systemMode) {
-            String stem = fileName.substring(0, lastDot);
-            String[] dotParts = stem.split("\\.", -1);
-            if (dotParts.length >= 3) {
+            String stemErr = StvnStemMismatchInspection.computeInvalidFilenameStemError(fileName, false);
+            if (stemErr != null) {
                 return new StvnDiagnostic(
-                    "Invalid filename stem '" + fileName + "'; filename must contain exactly one or two dot-separated stem segments (<name>.<ext> or <name>.<domain>.<ext>)",
+                    stemErr,
                     DiagnosticSeverity.ERROR,
                     1,
                     0,
@@ -311,6 +310,8 @@ public final class StvnExternalAnnotator
                     Optional.of(DiagnosticBag.ERR_INVALID_FILENAME_STEM)
                 );
             }
+            String stem = fileName.substring(0, lastDot);
+            String[] dotParts = stem.split("\\.", -1);
             if (dotParts.length > 1 && !dotParts[1].isEmpty()) {
                 String slot1 = dotParts[1];
                 if (slot1.startsWith("stvn_")) {
@@ -474,6 +475,18 @@ public final class StvnExternalAnnotator
             }
 
             boolean isLayer1Identity = isLayer1IdentityDiagnostic(diagnosticId, rawMessage);
+            boolean isInvalidFilenameStem = DiagnosticBag.ERR_INVALID_FILENAME_STEM.equals(diagnosticId)
+                || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_INVALID_FILENAME_STEM)
+                || "E032".equals(canonicalCode)
+                || rawMessage.startsWith("Invalid filename stem '")
+                || rawMessage.contains("bare dotfiles are prohibited");
+            if (textLength > 0 && isInvalidFilenameStem && start == 0 && end == 0) {
+                TextRange pinnedSpan = resolveRootMetaKeywordOrBraceSpan(file);
+                if (pinnedSpan != null) {
+                    start = pinnedSpan.getStartOffset();
+                    end = pinnedSpan.getEndOffset();
+                }
+            }
             if (textLength == 0 || (isLayer1Identity && start == 0 && end == 0)) {
                 var builder = holder.newAnnotation(HighlightSeverity.ERROR, message)
                     .fileLevel();
@@ -1457,6 +1470,48 @@ public final class StvnExternalAnnotator
                         new StvnMissingMetaInspection.InsertMissingMetaBlockQuickFix(expectedKind)
                     );
                 }
+                TextRange deferredEmptyFloatAtomicRange = null;
+                List<IntentionAction> deferredEmptyFloatAtomicFixes = new ArrayList<>(3);
+                if (DiagnosticBag.ERR_EMPTY_METADATA_BLOCK.equals(diagnosticId)
+                        || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK)) {
+                    var emptyLeaf = file.findElementAt(range.getStartOffset());
+                    var emptyMetaMap = emptyLeaf instanceof MetadataMap directMm
+                        ? directMm
+                        : PsiTreeUtil.getParentOfType(emptyLeaf, MetadataMap.class, false);
+                    if (emptyMetaMap != null && emptyMetaMap.getMetadataEntryList().isEmpty()) {
+                        var ownerSchema = StvnFloatFacetQuickFixProvider.resolveGovernedSchemaType(emptyMetaMap);
+                        var floatEmptyFixes = StvnFloatFacetQuickFixProvider.createEmptyMetadataBlockFloatQuickFixes(
+                            emptyMetaMap,
+                            ownerSchema
+                        );
+                        if (floatEmptyFixes.length > 0) {
+                            for (var fix : floatEmptyFixes) {
+                                if (fix instanceof IntentionAction ia) {
+                                    annotationBuilder = annotationBuilder.withFix(ia);
+                                    deferredEmptyFloatAtomicFixes.add(ia);
+                                }
+                            }
+                            if (ownerSchema != null
+                                    && ownerSchema.getSchemaConstructor() != null
+                                    && ownerSchema.getSchemaConstructor().getAtomicType() != null) {
+                                var atomicType = ownerSchema.getSchemaConstructor().getAtomicType();
+                                if (atomicType.getTextRange().getStartOffset() > emptyMetaMap.getTextRange().getEndOffset()) {
+                                    deferredEmptyFloatAtomicRange = atomicType.getTextRange();
+                                }
+                            }
+                        } else {
+                            boolean typeConstraintCtx = !(emptyMetaMap.getParent() instanceof TypeEntry te
+                                && te.getSchemaType() == null);
+                            var genericRemove = StvnFloatFacetQuickFixProvider.createGenericRemoveEmptyMetadataBlockQuickFix(
+                                emptyMetaMap,
+                                typeConstraintCtx
+                            );
+                            if (genericRemove instanceof IntentionAction ia) {
+                                annotationBuilder = annotationBuilder.withFix(ia);
+                            }
+                        }
+                    }
+                }
                 if (DiagnosticBag.ERR_EMPTY_DEFS_BLOCK.equals(diagnosticId)
                         || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_EMPTY_DEFS_BLOCK)) {
                     var fileName = file.getName();
@@ -1598,12 +1653,24 @@ public final class StvnExternalAnnotator
                     }
                     infoBuilder.create();
                 }
+                if (deferredEmptyFloatAtomicRange != null && !deferredEmptyFloatAtomicFixes.isEmpty()) {
+                    var infoBuilder = holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+                        .range(deferredEmptyFloatAtomicRange);
+                    for (IntentionAction fix : deferredEmptyFloatAtomicFixes) {
+                        infoBuilder = infoBuilder.withFix(fix);
+                    }
+                    infoBuilder.create();
+                }
             }
         }
 
         // Pass A (0-inspection) silent INFORMATION reorder anchors on non-error tokens when StvnMetadataOrder is inactive
         if (!StvnDiagnosticAnnotatorMapping.isInspectionActive(file, "StvnMetadataOrder")) {
             emitPassADisorderedBlockAnchors(file, holder, activeErrorDiagnostics);
+        }
+        // Pass A (0-inspection) silent INFORMATION root :Float representation switchers when StvnMetadataFacet is inactive
+        if (!StvnDiagnosticAnnotatorMapping.isInspectionActive(file, "StvnMetadataFacet")) {
+            emitPassARootFloatModeAnchors(file, holder);
         }
 
         // Validate DateTime literals in healthy :body slots inside structurally recovered containers (skipping degraded schemas per VOP Option D)
@@ -1955,6 +2022,12 @@ public final class StvnExternalAnnotator
             return true;
         }
 
+        // Suppress secondary cascading map-entry arity noise when a bare boolean inside the same MapEntry already carries its primary diagnostic
+        if ((message.contains("incomplete map entry:") || message.contains("empty map entry:"))
+                && hasBareBooleanInsideEnclosingMapEntry(file, diag, allDiagnostics)) {
+            return true;
+        }
+
         // 4. Universal Comment & Whitespace Locus Protection (except forbidden tab characters)
         boolean isTabError = DiagnosticBag.ERR_TAB_CHARACTER_FORBIDDEN.equals(diagnosticId)
             || message.contains("Tab character");
@@ -1994,6 +2067,96 @@ public final class StvnExternalAnnotator
             }
         }
 
+        return false;
+    }
+
+    private static boolean hasBareBooleanInsideEnclosingMapEntry(
+        PsiFile file,
+        StvnDiagnostic diag,
+        List<StvnDiagnostic> allDiagnostics
+    ) {
+        int textLength = file.getTextLength();
+        int probeOffset = diag.startOffset();
+        if (probeOffset < 0 || probeOffset >= textLength) {
+            return false;
+        }
+        PsiElement leafAtDiag = file.findElementAt(probeOffset);
+        if (leafAtDiag == null || leafAtDiag.getNode() == null) {
+            return false;
+        }
+        List<PsiElement> directLeaves = new ArrayList<>();
+        boolean matchedBracketPair = false;
+        var diagElemType = leafAtDiag.getNode().getElementType();
+        if (diagElemType == StvnTypes.LBRACK) {
+            int depth = 0;
+            PsiElement cur = PsiTreeUtil.nextLeaf(leafAtDiag);
+            while (cur != null) {
+                var elemType = cur.getNode() != null ? cur.getNode().getElementType() : null;
+                if (elemType == StvnTypes.LBRACK) {
+                    depth++;
+                } else if (elemType == StvnTypes.RBRACK) {
+                    if (depth == 0) {
+                        matchedBracketPair = true;
+                        break;
+                    }
+                    depth--;
+                } else if (depth == 0 && (elemType == StvnTypes.LBRACE
+                        || elemType == StvnTypes.RBRACE
+                        || elemType == StvnTypes.KW_BODY
+                        || elemType == StvnTypes.KW_DEFS
+                        || elemType == StvnTypes.KW_TYPE
+                        || elemType == StvnTypes.KW_META)) {
+                    break;
+                } else if (depth == 0) {
+                    directLeaves.add(cur);
+                }
+                cur = PsiTreeUtil.nextLeaf(cur);
+            }
+        } else {
+            int depth = 0;
+            PsiElement cur = diagElemType == StvnTypes.RBRACK
+                ? PsiTreeUtil.prevLeaf(leafAtDiag)
+                : leafAtDiag;
+            while (cur != null) {
+                var elemType = cur.getNode() != null ? cur.getNode().getElementType() : null;
+                if (elemType == StvnTypes.RBRACK) {
+                    depth++;
+                } else if (elemType == StvnTypes.LBRACK) {
+                    if (depth == 0) {
+                        matchedBracketPair = true;
+                        break;
+                    }
+                    depth--;
+                } else if (depth == 0 && (elemType == StvnTypes.LBRACE
+                        || elemType == StvnTypes.RBRACE
+                        || elemType == StvnTypes.KW_BODY
+                        || elemType == StvnTypes.KW_DEFS
+                        || elemType == StvnTypes.KW_TYPE
+                        || elemType == StvnTypes.KW_META)) {
+                    break;
+                } else if (depth == 0) {
+                    directLeaves.add(cur);
+                }
+                cur = PsiTreeUtil.prevLeaf(cur);
+            }
+        }
+        if (!matchedBracketPair) {
+            return false;
+        }
+        for (PsiElement directLeaf : directLeaves) {
+            int leafStart = directLeaf.getTextRange().getStartOffset();
+            if (StvnBooleanValidityInspection.isGovernedBareBooleanOffset(file, leafStart)) {
+                return true;
+            }
+            for (StvnDiagnostic other : allDiagnostics) {
+                if (other != diag
+                        && other.startOffset() == leafStart
+                        && (DiagnosticBag.ERR_BARE_BOOLEAN_PROHIBITED.equals(resolvePrimaryDiagnosticId(other))
+                            || other.message().contains("Bare boolean literal '"))) {
+                    return true;
+                }
+            }
+        }
         return false;
     }
 
@@ -2644,7 +2807,8 @@ public final class StvnExternalAnnotator
                 }
                 if (kindFacet != null) {
                     var metaSummary = StvnFileRenameExecutor.resolveMetaIdentitySummary(file);
-                    if (metaSummary != null && metaSummary.mismatchedComponentCount() >= 2) {
+                    if (metaSummary != null
+                            && (metaSummary.mismatchedComponentCount() >= 2 || metaSummary.invalidFilenameStem())) {
                         annotationBuilder = annotationBuilder.withFix(
                             new StvnMatchMetaFileRenameQuickFix(kindFacet, metaSummary.targetFileName())
                         );
@@ -2661,28 +2825,77 @@ public final class StvnExternalAnnotator
             return annotationBuilder;
         }
 
+        // Pass A (0-inspection) E032 (invalid filename stem) quick-fixes
+        if (DiagnosticBag.ERR_INVALID_FILENAME_STEM.equals(diagnosticId)
+                || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_INVALID_FILENAME_STEM)
+                || "E032".equals(diagnosticId)
+                || rawMessage.startsWith("Invalid filename stem '")
+                || rawMessage.contains("bare dotfiles are prohibited")) {
+            MetaEntry primaryMeta = findPrimaryMetaEntryInFile(file);
+            PsiElement anchor = null;
+            if (primaryMeta != null) {
+                var kwNode = primaryMeta.getNode().findChildByType(StvnTypes.KW_META);
+                anchor = kwNode != null ? kwNode.getPsi() : primaryMeta;
+            } else {
+                anchor = StvnMetaTemplateUtil.findRootOpeningBrace(file);
+            }
+            List<IntentionAction> e032Actions = new ArrayList<>(2);
+            var metaSummary = StvnFileRenameExecutor.resolveMetaIdentitySummary(file);
+            if (metaSummary != null && anchor != null) {
+                e032Actions.add(new StvnMatchMetaFileRenameQuickFix(anchor, metaSummary.targetFileName()));
+            }
+            e032Actions.add(new StvnInteractiveRenameQuickFix());
+            for (IntentionAction ia : e032Actions) {
+                annotationBuilder = annotationBuilder.withFix(ia);
+            }
+            if (primaryMeta != null && primaryMeta.getMetaBlock() != null && anchor != null) {
+                TextRange nonOverlapRange = computeNonOverlappingMetaBlockRange(anchor, primaryMeta.getMetaBlock());
+                if (nonOverlapRange != null) {
+                    deferredStemKeywordRangeRef[0] = nonOverlapRange;
+                    deferredStemKeywordFixes.addAll(e032Actions);
+                }
+            }
+            return annotationBuilder;
+        }
+
         // Pass A (0-inspection) W002 (filename declares domain omitted in :meta) quick-fixes
         if (DiagnosticBag.WARN_DOCUMENT_DOMAIN_OMITTED_IN_META.equals(diagnosticId)
                 || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.WARN_DOCUMENT_DOMAIN_OMITTED_IN_META)
                 || rawMessage.contains("omits " + StvnVocabulary.FACET_KW_META_DOMAIN)) {
-            if (dotParts.length == 2 && !dotParts[0].isEmpty() && !dotParts[1].isEmpty() && !dotParts[1].startsWith("stvn_")) {
+            if (dotParts.length == 2
+                    && !dotParts[0].isEmpty()
+                    && !dotParts[1].isEmpty()
+                    && !dotParts[1].startsWith("stvn_")
+                    && POSIX_META_ID_PATTERN.matcher(dotParts[1]).matches()) {
                 PsiElement elem = file.findElementAt(rawStartOffset);
                 MetaEntry metaEntry = elem instanceof MetaEntry me
                     ? me
                     : PsiTreeUtil.getParentOfType(elem, MetaEntry.class, false);
                 if (metaEntry == null) {
-                    metaEntry = PsiTreeUtil.findChildOfType(file, MetaEntry.class);
+                    metaEntry = findPrimaryMetaEntryInFile(file);
                 }
+                List<IntentionAction> w002Actions = new ArrayList<>(2);
+                PsiElement anchor = null;
                 if (metaEntry != null) {
                     var kwNode = metaEntry.getNode().findChildByType(StvnTypes.KW_META);
-                    PsiElement anchor = kwNode != null ? kwNode.getPsi() : metaEntry;
-                    annotationBuilder = annotationBuilder.withFix(
+                    anchor = kwNode != null ? kwNode.getPsi() : metaEntry;
+                    w002Actions.add(
                         new StvnStemMismatchInspection.InsertMetaDomainQuickFix(anchor, dotParts[1])
                     );
                 }
                 var omitFix = StvnOmitDomainQuickFix.create(file);
                 if (omitFix != null) {
-                    annotationBuilder = annotationBuilder.withFix(omitFix);
+                    w002Actions.add(omitFix);
+                }
+                for (IntentionAction ia : w002Actions) {
+                    annotationBuilder = annotationBuilder.withFix(ia);
+                }
+                if (metaEntry != null && metaEntry.getMetaBlock() != null && anchor != null && !w002Actions.isEmpty()) {
+                    TextRange nonOverlapRange = computeNonOverlappingMetaBlockRange(anchor, metaEntry.getMetaBlock());
+                    if (nonOverlapRange != null) {
+                        deferredStemKeywordRangeRef[0] = nonOverlapRange;
+                        deferredStemKeywordFixes.addAll(w002Actions);
+                    }
                 }
             }
             return annotationBuilder;
@@ -2844,6 +3057,53 @@ public final class StvnExternalAnnotator
         return annotationBuilder;
     }
 
+    private static @Nullable MetaEntry findPrimaryMetaEntryInFile(PsiFile file) {
+        for (MetaEntry candidate : PsiTreeUtil.findChildrenOfType(file, MetaEntry.class)) {
+            if (StvnMetaTemplateUtil.isPrimaryMetaEntry(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable TextRange resolveRootMetaKeywordOrBraceSpan(PsiFile file) {
+        MetaEntry primaryMeta = findPrimaryMetaEntryInFile(file);
+        if (primaryMeta != null) {
+            var kwNode = primaryMeta.getNode().findChildByType(StvnTypes.KW_META);
+            return kwNode != null ? kwNode.getTextRange() : primaryMeta.getTextRange();
+        }
+        PsiElement brace = StvnMetaTemplateUtil.findRootOpeningBrace(file);
+        return brace != null ? brace.getTextRange() : null;
+    }
+
+    private static @Nullable TextRange computeNonOverlappingMetaBlockRange(
+            PsiElement kwMetaAnchor,
+            org.stvnadore.psi.MetaBlock metaBlock
+    ) {
+        int kwEnd = kwMetaAnchor.getTextRange().getEndOffset();
+        TextRange blockRange = metaBlock.getTextRange();
+        int start = blockRange.getStartOffset() > kwEnd
+            ? blockRange.getStartOffset()
+            : Math.min(blockRange.getEndOffset(), kwEnd + 1);
+        return start < blockRange.getEndOffset() ? new TextRange(start, blockRange.getEndOffset()) : null;
+    }
+
+    private static void emitPassARootFloatModeAnchors(PsiFile file, AnnotationHolder holder) {
+        for (SchemaType schemaType : PsiTreeUtil.findChildrenOfType(file, SchemaType.class)) {
+            var modeFixes = StvnFloatFacetQuickFixProvider.createRootFloatRepresentationSwitchFixes(schemaType);
+            if (modeFixes.length > 0) {
+                var infoBuilder = holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+                    .range(schemaType.getTextRange());
+                for (var fix : modeFixes) {
+                    if (fix instanceof IntentionAction ia) {
+                        infoBuilder = infoBuilder.withFix(ia);
+                    }
+                }
+                infoBuilder.create();
+            }
+        }
+    }
+
     private static @Nullable ListLiteral findMapTargetListLiteral(PsiFile file, TextRange range) {
         var lists = PsiTreeUtil.findChildrenOfType(file, ListLiteral.class);
         for (var listLit : lists) {
@@ -2851,6 +3111,7 @@ public final class StvnExternalAnnotator
                 var valueParent = PsiTreeUtil.getParentOfType(listLit, Value.class);
                 if (valueParent != null
                         && !(valueParent.getParent() instanceof ListLiteral)
+                        && !(valueParent.getParent() instanceof org.stvnadore.psi.MapEntry)
                         && !(valueParent.getParent() instanceof org.stvnadore.psi.MapLiteral)) {
                     var typeInfo = StvnTypeResolver.resolveBaseTypeInfo(valueParent);
                     if (typeInfo != null && StvnMapStructuralInspection.isMapSchema(typeInfo.getSchema())) {

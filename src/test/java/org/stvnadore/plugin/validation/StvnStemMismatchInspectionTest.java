@@ -228,7 +228,7 @@ public final class StvnStemMismatchInspectionTest extends BasePlatformTestCase {
             warnings.get(0).getDescription().contains("Filename stem slot 1 declares domain 'json', but :meta omits #domain \"json\"")
         );
 
-        var insertActions = myFixture.filterAvailableIntentions("Insert '#domain \"json\"' in :meta");
+        var insertActions = myFixture.filterAvailableIntentions("Insert '#domain \"json\"' in ':meta'");
         assertFalse("Expected InsertMetaDomainQuickFix intention", insertActions.isEmpty());
 
         var omitActions = myFixture.filterAvailableIntentions("Omit domain from filename (rename to 'use_nested.stvn_i')");

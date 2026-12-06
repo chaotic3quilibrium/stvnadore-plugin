@@ -520,12 +520,16 @@ public final class StvnConstantLaw2QuickFixSupport {
             if (mapLit == null || arity < 2) {
                 return List.of();
             }
-            List<Value> kv = mapLit.getValueList();
             List<Value> keys = new ArrayList<>();
             List<Value> vals = new ArrayList<>();
-            for (int i = 0; i + 1 < kv.size(); i += 2) {
-                keys.add(kv.get(i));
-                vals.add(kv.get(i + 1));
+            for (org.stvnadore.psi.MapEntry entry : mapLit.getMapEntryList()) {
+                var slots = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(entry);
+                if (slots != null) {
+                    if (slots.keyValue() != null) {
+                        keys.add(slots.keyValue());
+                    }
+                    vals.add(slots.mappedValue());
+                }
             }
             return List.of(keys, vals);
         }

@@ -24,6 +24,7 @@ import org.stvnadore.psi.EnumDef;
 import org.stvnadore.psi.ListLiteral;
 import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.MetaDomainFacet;
+import org.stvnadore.psi.MetaEntry;
 import org.stvnadore.psi.MetaKindFacet;
 import org.stvnadore.psi.MetaKindValue;
 import org.stvnadore.psi.MetaNameFacet;
@@ -93,6 +94,16 @@ public final class StvnGotoDeclarationHandler implements GotoDeclarationHandler 
                 };
             }
             return null;
+        }
+
+        // 0. MetaEntry Keyword (:meta -> :org/stvnadore/prelude/meta/StvnDocumentMeta)
+        if (sourceElement.getNode() != null
+                && sourceElement.getNode().getElementType() == StvnTypes.KW_META
+                && sourceElement.getParent() instanceof MetaEntry) {
+            var target = StvnPreludeBridge.isPreludeFile(file)
+                ? StvnPreludeBridge.resolvePreludeTypeDefinition(file, StvnVocabulary.META_TYPE_DOCUMENT_META)
+                : StvnPreludeBridge.resolvePreludeTypeDefinition(file.getProject(), StvnVocabulary.META_TYPE_DOCUMENT_META);
+            return target != null ? new PsiElement[]{ target } : null;
         }
 
         // 1. MetaKindValue (#DEFS, #BODY, etc.)
@@ -258,7 +269,10 @@ public final class StvnGotoDeclarationHandler implements GotoDeclarationHandler 
 
     private static boolean isContainerDelimiterToken(PsiElement token) {
         var parent = token.getParent();
-        if (!(parent instanceof TupleLiteral || parent instanceof ListLiteral || parent instanceof MapLiteral)) {
+        if (!(parent instanceof TupleLiteral
+                || parent instanceof ListLiteral
+                || parent instanceof MapLiteral
+                || parent instanceof org.stvnadore.psi.MapEntry)) {
             return false;
         }
         var type = token.getNode() != null ? token.getNode().getElementType() : null;
@@ -313,7 +327,8 @@ public final class StvnGotoDeclarationHandler implements GotoDeclarationHandler 
         var text = sourceElement.getText();
         if (text.equals(StvnVocabulary.FACET_KW_META_KIND)
                 || text.equals(StvnVocabulary.FACET_KW_META_NAME)
-                || text.equals(StvnVocabulary.FACET_KW_META_DOMAIN)) {
+                || text.equals(StvnVocabulary.FACET_KW_META_DOMAIN)
+                || (text.equals(StvnVocabulary.KEYWORD_META) && sourceElement.getParent() instanceof MetaEntry)) {
             return sourceElement.getTextRange();
         }
         var valKw = PsiTreeUtil.getParentOfType(sourceElement, ValueKeyword.class, false);

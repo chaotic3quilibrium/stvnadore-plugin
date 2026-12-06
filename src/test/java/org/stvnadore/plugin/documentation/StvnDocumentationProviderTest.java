@@ -1414,7 +1414,7 @@ public final class StvnDocumentationProviderTest extends BasePlatformTestCase {
                 case ":Method" -> assertEquals("#GET", exemplar);
                 case ":WriteMethod" -> assertEquals("#POST", exemplar);
                 case ":Pair" -> assertEquals("(#POST #TRUE)", exemplar);
-                case ":Lookup" -> assertEquals("{ [\"example\" #POST] }", exemplar);
+                case ":Lookup" -> assertEquals("{[\"example\" #POST]}", exemplar);
                 default -> {}
             }
         }

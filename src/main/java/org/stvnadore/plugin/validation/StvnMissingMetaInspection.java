@@ -109,6 +109,11 @@ public final class StvnMissingMetaInspection extends LocalInspectionTool {
                 if (!StvnMetaTemplateUtil.isMetaExtensionMandatory(fileName)) {
                     return;
                 }
+                if (StvnStemMismatchInspection.computeInvalidFilenameStemError(
+                        fileName,
+                        StvnStemMismatchInspection.isSystemPreludeOrSubstrateFile(file)) != null) {
+                    return;
+                }
 
                 var metaEntry = PsiTreeUtil.findChildOfType(file, MetaEntry.class);
                 if (metaEntry == null && !StvnMetaTemplateUtil.hasMetaHeader(file)) {

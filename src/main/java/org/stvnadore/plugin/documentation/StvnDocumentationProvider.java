@@ -60,6 +60,7 @@ import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.MetaBlock;
 import org.stvnadore.psi.MetaDomainFacet;
 import org.stvnadore.psi.MetaElement;
+import org.stvnadore.psi.MetaEntry;
 import org.stvnadore.psi.MetaKindFacet;
 import org.stvnadore.psi.MetaKindValue;
 import org.stvnadore.psi.MetaNameFacet;
@@ -111,6 +112,9 @@ import java.util.stream.Collectors;
  */
 @NullMarked
 public final class StvnDocumentationProvider implements DocumentationProvider {
+
+    private static final com.intellij.openapi.util.Key<Integer> HOVER_TARGET_OFFSET_KEY =
+        com.intellij.openapi.util.Key.create("STVN_HOVER_TARGET_OFFSET");
 
     /**
      * Constructs a new StvnDocumentationProvider.
@@ -265,7 +269,59 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return banner + baseDoc;
         }
 
+        var degradedConstBanner = buildDegradedDefsConstantBanner(target, effectiveOriginal);
+        if (degradedConstBanner != null) {
+            return degradedConstBanner + baseDoc;
+        }
+
         return baseDoc;
+    }
+
+    private @Nullable String buildDegradedDefsConstantBanner(
+            PsiElement target,
+            @Nullable PsiElement originalElement
+    ) {
+        if (!(target instanceof ConstantDefinition constDef)) {
+            return null;
+        }
+        if (originalElement != null && PsiTreeUtil.getParentOfType(originalElement, BodyEntry.class) != null) {
+            return null;
+        }
+        var status = StvnTypeResolver.resolvePoisonedConstantStatus(constDef);
+        if (status == null) {
+            return null;
+        }
+        String constName = constDef.getValueKeyword() != null
+            ? escapeHtmlBody(constDef.getValueKeyword().getText().trim())
+            : StvnVocabulary.SIGIL_VALUE + "CONST";
+        String title;
+        String detailsHtml;
+        if (status == StvnTypeResolver.PoisonedConstantStatus.CIRCULAR) {
+            title = "&#9888; Circular Constant Warning";
+            detailsHtml = "Constant <code>" + constName + "</code> participates in a circular constant definition in <code>"
+                + StvnVocabulary.KEYWORD_DEFS + "</code> (<code>E007</code>).<br/>Downstream reference evaluation is suspended.";
+        } else {
+            title = "&#9888; Poisoned Constant Warning";
+            if (org.stvnadore.plugin.validation.StvnConstantSchemaDisciplineUtil.isInsideLaw2ViolatingConstant(constDef)) {
+                detailsHtml = "Constant <code>" + constName + "</code> declares a prohibited inline constant schema in <code>"
+                    + StvnVocabulary.KEYWORD_DEFS + "</code> (<code>E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED</code>).<br/>"
+                    + "Downstream reference evaluation is suspended.";
+            } else if (constDef.getContainingFile() != null
+                    && constDef.getSchemaType() != null
+                    && StvnTypeResolver.isDegradedOrUngroundedSchema(constDef.getContainingFile(), constDef.getSchemaType())) {
+                detailsHtml = "Constant <code>" + constName + "</code> is governed by a degraded or unresolved schema in <code>"
+                    + StvnVocabulary.KEYWORD_DEFS + "</code>.<br/>Downstream reference evaluation is suspended.";
+            } else {
+                detailsHtml = "Constant <code>" + constName + "</code> contains a constant definition error in <code>"
+                    + StvnVocabulary.KEYWORD_DEFS + "</code>.<br/>Downstream reference evaluation is suspended.";
+            }
+        }
+        return """
+            <div style="padding: 6px 10px; border-left: 4px solid #F5A623; background-color: rgba(245, 166, 35, 0.12); color: #D68910; margin-bottom: 10px; border-radius: 2px; font-family: sans-serif;">
+                <b style="font-size: 1.05em;">%s</b><br/>
+                %s
+            </div>
+            """.formatted(title, detailsHtml);
     }
 
     private record DegradedSchemaInfo(String aliasName, @Nullable String fallbackBase) {}
@@ -740,6 +796,31 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return renderMetaIdentityStringValueCard(metaStrLit);
         }
 
+        MetaEntry metaSection = target instanceof MetaEntry me
+            ? me
+            : (target.getNode() != null
+                && target.getNode().getElementType() == StvnTypes.KW_META
+                && target.getParent() instanceof MetaEntry me ? me : null);
+        if (metaSection != null) {
+            String baseDoc = null;
+            try {
+                var containingFile = metaSection.getContainingFile();
+                var preludeDef = StvnPreludeBridge.isPreludeFile(containingFile)
+                    ? StvnPreludeBridge.resolvePreludeTypeDefinition(containingFile, StvnVocabulary.META_TYPE_DOCUMENT_META)
+                    : StvnPreludeBridge.resolvePreludeTypeDefinition(metaSection.getProject(), StvnVocabulary.META_TYPE_DOCUMENT_META);
+                baseDoc = preludeDef != null ? buildTargetDocumentation(preludeDef, null) : null;
+            } catch (Exception ignored) {
+            }
+            return """
+                <b>Root Metadata Section:</b> <code>%s</code> &rarr; <code>%s</code><br/>
+                Declares canonical document identity metadata (<code>#name</code>, <code>#domain</code>, <code>#kind</code>).<br/>
+                <hr/>
+                """.formatted(StvnVocabulary.KEYWORD_META, StvnVocabulary.META_TYPE_DOCUMENT_META)
+                + (baseDoc != null
+                    ? baseDoc
+                    : "<b>Underlying Structure:</b> <code>:Tuple(:StvnPosixId64 :Option(:StvnPosixId64) :Option(:StvnDocumentKind))</code>");
+        }
+
         MetaNameFacet nameFacet = target instanceof MetaNameFacet mnf
             ? mnf
             : (target.getNode() != null
@@ -859,6 +940,25 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
 
         if (target instanceof AtomicType atomicType) {
             var text = atomicType.getText().trim();
+            if (StvnVocabulary.TYPE_FLOAT.equals(text)) {
+                var enclosingSchema = PsiTreeUtil.getParentOfType(
+                    originalElement != null ? originalElement : atomicType,
+                    SchemaType.class
+                );
+                if (enclosingSchema != null) {
+                    var ir = StvnTypeResolver.resolveIrSchema(enclosingSchema);
+                    return """
+                        <b>Built-in Floating-Point:</b> :Float<br/>
+                        %s<hr/>
+                        Represents an IEEE-754 floating-point or arbitrary-precision exact decimal numeric value.<br/>
+                        %s<b>Lexical Form:</b> Standard decimal or scientific notation with decimal point (e.g. <code>3.14159</code>, <code>-0.5</code>, <code>1.0e+6</code>).<br/>
+                        <b>Supported Facets:</b> <code>#size</code>, <code>#exact</code>, <code>#maxSize</code> (with <code>#exact</code>), <code>#minIncl</code>, <code>#maxIncl</code>, <code>#minExcl</code>, <code>#maxExcl</code>, <code>#equatable</code>, <code>#comparable</code>.
+                        """.formatted(
+                            formatFloatActiveRepresentationHtml(enclosingSchema, null, ir),
+                            formatFloatThreeModeGuidanceHtml()
+                        );
+                }
+            }
             var doc = getBuiltInSpecificationDoc(text);
             if (doc != null) {
                 return doc;
@@ -1520,11 +1620,13 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                     sb.append("<hr/>");
                     sb.append("<b>Compliance Status:</b> <b style=\"color: #")
                       .append(getViolationBadgeColorHex())
-                      .append(";\">In Violation</b><br/>")
-                      .append(termCheck.detailExplanation());
-                    String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(leafSchema, rawLeafIr);
-                    if (exemplar != null && !exemplar.isBlank()) {
-                        sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+                      .append(";\">In Violation</b>");
+                    appendComplianceExplanationHtml(sb, termCheck.detailExplanation(), false);
+                    if (!hasPass1LexicalStringFailure(constChain.terminalValue())) {
+                        String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(leafSchema, rawLeafIr);
+                        if (exemplar != null && !exemplar.isBlank()) {
+                            sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+                        }
                     }
                     return;
                 }
@@ -1566,17 +1668,19 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         String detail = satisfied
             ? "Constant <code>" + escapeHtmlBody(constLabel)
                 + "</code> conforms to slot schema <code>" + escapeHtmlBody(leafLabel) + "</code>"
-            : compilerErrs.stream()
-                .map(StvnDocumentationProvider::escapeHtmlBody)
-                .collect(Collectors.joining("<br/>"));
+            : formatMultiViolationMessagesHtml(
+                compilerErrs.stream().map(StvnDocumentationProvider::escapeHtmlBody).toList()
+            );
 
         sb.append("<hr/>");
         String colorHex = satisfied ? getSatisfiedBadgeColorHex() : getViolationBadgeColorHex();
         String badge = satisfied ? "Satisfied" : "In Violation";
         sb.append("<b>Compliance Status:</b> <b style=\"color: #").append(colorHex).append(";\">")
-          .append(badge).append("</b><br/>")
-          .append(detail);
-        if (!satisfied && !wrapperCheck.invalid()) {
+          .append(badge).append("</b>");
+        appendComplianceExplanationHtml(sb, detail, false);
+        boolean lexicalConstFailure = constChain.terminalValue() != null
+            && hasPass1LexicalStringFailure(constChain.terminalValue());
+        if (!satisfied && !wrapperCheck.invalid() && !lexicalConstFailure) {
             String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(leafSchema, rawLeafIr);
             if (exemplar != null && !exemplar.isBlank()) {
                 sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
@@ -1621,10 +1725,13 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
           .append(getViolationBadgeColorHex())
           .append(";\">In Violation</b><br/>")
           .append(escapeHtmlBody(errMsg));
-        StvnSchema rawIr = resolveRawLeafIrSchemaForCompliance(usageVal, slotSchema);
-        String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(slotSchema, rawIr);
-        if (exemplar != null && !exemplar.isBlank()) {
-            sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+        var termChain = resolveConstantTerminalValue(constDef);
+        if (termChain.terminalValue() == null || !hasPass1LexicalStringFailure(termChain.terminalValue())) {
+            StvnSchema rawIr = resolveRawLeafIrSchemaForCompliance(usageVal, slotSchema);
+            String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(slotSchema, rawIr);
+            if (exemplar != null && !exemplar.isBlank()) {
+                sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+            }
         }
     }
 
@@ -2024,6 +2131,187 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             }
         }
         return List.copyOf(messages);
+    }
+
+    private static List<String> collectContainedCompilerErrorHtmlItems(
+            PsiElement element,
+            @Nullable Integer hoveredOffset
+    ) {
+        var file = element.getContainingFile();
+        var range = element.getTextRange();
+        if (file == null || range == null) {
+            return List.of();
+        }
+        var snapshot = StvnCompiledDocumentCache.getSnapshot(file);
+        String activeNormalizedPath = snapshot.normalizedDocPath();
+        List<StvnDiagnostic> matched = new ArrayList<>();
+        for (var diag : snapshot.diagnostics()) {
+            if (diag.severity() != StvnDiagnostic.DiagnosticSeverity.ERROR) {
+                continue;
+            }
+            if (!isDiagnosticForActiveFile(file, diag, activeNormalizedPath)) {
+                continue;
+            }
+            if (diag.startOffset() >= range.getStartOffset()
+                    && diag.endOffset() <= range.getEndOffset()
+                    && diag.endOffset() > diag.startOffset()) {
+                matched.add(diag);
+            }
+        }
+        if (matched.isEmpty()) {
+            return List.of();
+        }
+        boolean multiError = matched.size() >= 2;
+        List<String> focusedFirst = new ArrayList<>();
+        Set<String> rest = new LinkedHashSet<>();
+        for (var diag : matched) {
+            String escaped = escapeHtmlBody(StvnDiagnosticFormatter.formatCore(diag));
+            if (multiError
+                    && hoveredOffset != null
+                    && hoveredOffset >= diag.startOffset()
+                    && hoveredOffset < diag.endOffset()
+                    && focusedFirst.isEmpty()) {
+                focusedFirst.add("<b>" + escaped + "</b>");
+            } else {
+                rest.add(escaped);
+            }
+        }
+        List<String> out = new ArrayList<>(focusedFirst.size() + rest.size());
+        out.addAll(focusedFirst);
+        out.addAll(rest);
+        return out;
+    }
+
+    private static String formatMultiViolationMessagesHtml(List<String> htmlItems) {
+        if (htmlItems.isEmpty()) {
+            return "";
+        }
+        if (htmlItems.size() == 1) {
+            return htmlItems.get(0);
+        }
+        return "<ul style=\"margin-top: 4px; margin-bottom: 2px; padding-left: 18px;\"><li>"
+            + String.join("</li><li>", htmlItems)
+            + "</li></ul>";
+    }
+
+    private static void appendComplianceExplanationHtml(
+            StringBuilder sb,
+            String detailHtml,
+            boolean trailingBreakForSingleLine
+    ) {
+        if (detailHtml.startsWith("<ul")) {
+            sb.append(detailHtml);
+        } else {
+            sb.append("<br/>").append(detailHtml);
+            if (trailingBreakForSingleLine) {
+                sb.append("<br/>");
+            }
+        }
+    }
+
+    private static boolean hasPass1LexicalStringFailure(@Nullable Value targetVal) {
+        if (targetVal == null) {
+            return false;
+        }
+        Value checkVal = unwrapExplicitWrapperValue(targetVal);
+        StringLiteral strLit = checkVal.getStringLiteral();
+        if (strLit == null && checkVal.getValueKeyword() != null) {
+            var ref = checkVal.getValueKeyword().getReference();
+            var resolved = ref != null ? ref.resolve() : new StvnConstantReference(checkVal.getValueKeyword()).resolve();
+            ConstantDefinition cd = StvnPsiUtils.resolveTargetConstantDefinition(resolved);
+            if (cd != null) {
+                var chain = resolveConstantTerminalValue(cd);
+                if (chain.terminalValue() != null) {
+                    checkVal = unwrapExplicitWrapperValue(chain.terminalValue());
+                    strLit = checkVal.getStringLiteral();
+                }
+            }
+        }
+        if (strLit == null) {
+            return false;
+        }
+        String rawText = strLit.getText();
+        if (!rawText.startsWith("\"\"\"")
+                && StvnPsiLiteralEvaluator.decodeStringLiteral(rawText, false).isEmpty()) {
+            return true;
+        }
+        var file = strLit.getContainingFile();
+        var range = strLit.getTextRange();
+        if (file == null || range == null) {
+            return false;
+        }
+        var snapshot = StvnCompiledDocumentCache.getSnapshot(file);
+        String activeNormalizedPath = snapshot.normalizedDocPath();
+        for (var diag : snapshot.diagnostics()) {
+            if (diag.severity() != StvnDiagnostic.DiagnosticSeverity.ERROR
+                    || !isDiagnosticForActiveFile(file, diag, activeNormalizedPath)) {
+                continue;
+            }
+            if (diag.startOffset() >= range.getStartOffset() && diag.endOffset() <= range.getEndOffset()) {
+                String canon = diag.canonicalCode().orElse("");
+                String sym = diag.symbolicId().orElse("");
+                if ("E001".equals(canon)
+                        || DiagnosticBag.ERR_FORBIDDEN_RAW_CHARACTER.equals(sym)
+                        || DiagnosticBag.ERR_UNPAIRED_SURROGATE.equals(sym)
+                        || DiagnosticBag.ERR_TAB_CHARACTER_FORBIDDEN.equals(sym)
+                        || "E002".equals(canon)
+                        || "STVN_SYNTAX_ERROR".equals(sym)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String formatFloatActiveRepresentationHtml(
+            @Nullable SchemaType schemaType,
+            @Nullable TypeDefinition typeDef,
+            @Nullable StvnSchema irSchema
+    ) {
+        StvnSchema unwrappedIr = unwrapPoisonedSchema(irSchema);
+        boolean hasExplicitSize64 = hasExplicitFloatSize64Psi(schemaType, typeDef);
+        if (unwrappedIr instanceof StvnSchema.FloatSchema fs) {
+            return switch (fs.representation()) {
+                case EXACT_DECIMAL -> "<b>Representation:</b> <code>Arbitrary-precision decimal ('#exact')</code><br/>";
+                case IEEE_32 -> "<b>Representation:</b> <code>32-bit IEEE-754 single precision ('#size 32')</code><br/>";
+                case IEEE_64 -> hasExplicitSize64
+                    ? "<b>Representation:</b> <code>64-bit IEEE-754 double precision</code> (<code>#size 64</code> &mdash; omit <code>#size 64</code> to avoid <code>W003</code>)<br/>"
+                    : "<b>Representation:</b> <code>64-bit IEEE-754 double precision (implicit default &mdash; omit '#size 64' to avoid W003)</code><br/>";
+            };
+        }
+        var lineageMeta = StvnExemplarValueGenerator.extractLineageMetadata(schemaType);
+        if (lineageMeta.containsKey(StvnVocabulary.FACET_KW_EXACT)) {
+            return "<b>Representation:</b> <code>Arbitrary-precision decimal ('#exact')</code><br/>";
+        }
+        String rawSize = lineageMeta.get(StvnVocabulary.FACET_KW_SIZE);
+        if ("32".equals(rawSize)) {
+            return "<b>Representation:</b> <code>32-bit IEEE-754 single precision ('#size 32')</code><br/>";
+        }
+        if ("64".equals(rawSize) || hasExplicitSize64) {
+            return "<b>Representation:</b> <code>64-bit IEEE-754 double precision</code> (<code>#size 64</code> &mdash; omit <code>#size 64</code> to avoid <code>W003</code>)<br/>";
+        }
+        return "<b>Representation:</b> <code>64-bit IEEE-754 double precision (implicit default &mdash; omit '#size 64' to avoid W003)</code><br/>";
+    }
+
+    private static boolean hasExplicitFloatSize64Psi(@Nullable SchemaType schemaType, @Nullable TypeDefinition typeDef) {
+        if (schemaType != null && schemaType.getMetadataMap() != null) {
+            for (var entry : schemaType.getMetadataMap().getMetadataEntryList()) {
+                String txt = entry.getText().trim();
+                if (txt.equals(StvnVocabulary.FACET_KW_SIZE + " 64")) {
+                    return true;
+                }
+            }
+        }
+        if (typeDef != null && typeDef.getSchemaType() != null && typeDef.getSchemaType() != schemaType) {
+            return hasExplicitFloatSize64Psi(typeDef.getSchemaType(), null);
+        }
+        return false;
+    }
+
+    private static String formatFloatThreeModeGuidanceHtml() {
+        return "<b>Representation Modes:</b> Default 64-bit IEEE-754 (omit <code>#size</code> and <code>#exact</code>) &bull; "
+            + "32-bit IEEE-754 (<code>{ #size 32 } :Float</code>) &bull; "
+            + "Arbitrary-precision decimal (<code>{ #exact } :Float</code>)<br/>";
     }
 
     private @Nullable String buildTemporalValueHoverDoc(Value value, @Nullable SchemaType explicitSchema) {
@@ -3395,6 +3683,13 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return "Enum Variant: " + valKw.getText() + " in " + typeName;
         }
 
+        if (target instanceof MetaEntry
+                || (target.getNode() != null
+                    && target.getNode().getElementType() == StvnTypes.KW_META
+                    && target.getParent() instanceof MetaEntry)) {
+            return "Root Metadata Section: " + StvnVocabulary.KEYWORD_META + " -> " + StvnVocabulary.META_TYPE_DOCUMENT_META;
+        }
+
         if (target instanceof MetaNameFacet) {
             return "Root Metadata Facet: #name -> :org/stvnadore/prelude/meta/StvnPosixId64";
         }
@@ -3542,10 +3837,12 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (keyword.equals(StvnVocabulary.TYPE_FLOAT)) {
             return """
                 <b>Built-in Floating-Point:</b> :Float<br/>
+                <b>Default Representation:</b> <code>64-bit IEEE-754 double precision</code> (implicit default &mdash; omit <code>#size 64</code> to avoid <code>W003</code>)<br/>
                 <hr/>
-                Represents a floating-point numeric value.<br/>
-                <b>Lexical Form:</b> Standard decimal notation with decimal point (e.g. <code>3.14159</code>, <code>-0.5</code>).<br/>
-                <b>Supported Facets:</b> <code>#size</code>, <code>#exact</code>, <code>#minIncl</code>, <code>#maxIncl</code>, <code>#minExcl</code>, <code>#maxExcl</code>, <code>#equatable</code>, <code>#comparable</code>.
+                Represents an IEEE-754 floating-point or arbitrary-precision exact decimal numeric value.<br/>
+                """ + formatFloatThreeModeGuidanceHtml() + """
+                <b>Lexical Form:</b> Standard decimal or scientific notation with decimal point (e.g. <code>3.14159</code>, <code>-0.5</code>, <code>1.0e+6</code>).<br/>
+                <b>Supported Facets:</b> <code>#size</code>, <code>#exact</code>, <code>#maxSize</code> (with <code>#exact</code>), <code>#minIncl</code>, <code>#maxIncl</code>, <code>#minExcl</code>, <code>#maxExcl</code>, <code>#equatable</code>, <code>#comparable</code>.
                 """;
         }
 
@@ -3872,8 +4169,11 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
     }
 
     private @Nullable PsiElement getDocumentationElement(PsiElement element, @Nullable PsiElement originalElement) {
-        if (element instanceof MetaNameFacet || element instanceof MetaDomainFacet
-            || element instanceof MetaKindFacet || element instanceof MetaKindValue || element instanceof MetadataEntry) {
+        if (element instanceof MetaEntry || element instanceof MetaNameFacet || element instanceof MetaDomainFacet
+            || element instanceof MetaKindFacet || element instanceof MetaKindValue || element instanceof MetadataEntry
+            || (element.getNode() != null
+                && element.getNode().getElementType() == StvnTypes.KW_META
+                && element.getParent() instanceof MetaEntry)) {
             return element;
         }
         if (originalElement != null && isContainerDocumentationSuppressionTarget(originalElement)) {
@@ -4147,6 +4447,11 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return null;
         }
 
+        if (contextElement.getNode() != null
+                && contextElement.getNode().getElementType() == StvnTypes.LITERAL_STRING_SIMPLE) {
+            contextElement.putUserData(HOVER_TARGET_OFFSET_KEY, targetOffset);
+        }
+
         // 0. Escape-Sequence Glyph & Emoji Hover Preview strictly when targetOffset is inside a valid '\...' escape
         var escapeHoverElement = StvnStringEscapeHoverSupport.resolveEscapeHoverElement(file, contextElement, targetOffset);
         if (escapeHoverElement != null) {
@@ -4405,13 +4710,15 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 && (metaStrLit.getParent() instanceof MetaNameFacet || metaStrLit.getParent() instanceof MetaDomainFacet)) {
             return metaStrLit;
         }
-        if (element instanceof MetaNameFacet || element instanceof MetaDomainFacet || element instanceof MetaKindFacet) {
+        if (element instanceof MetaEntry || element instanceof MetaNameFacet
+                || element instanceof MetaDomainFacet || element instanceof MetaKindFacet) {
             return element;
         }
         var node = element.getNode();
         if (node != null) {
             var elemType = node.getElementType();
-            if ((elemType == StvnTypes.KW_META_NAME && element.getParent() instanceof MetaNameFacet)
+            if ((elemType == StvnTypes.KW_META && element.getParent() instanceof MetaEntry)
+                    || (elemType == StvnTypes.KW_META_NAME && element.getParent() instanceof MetaNameFacet)
                     || (elemType == StvnTypes.KW_META_DOMAIN && element.getParent() instanceof MetaDomainFacet)
                     || (elemType == StvnTypes.KW_META_KIND && element.getParent() instanceof MetaKindFacet)) {
                 return element;
@@ -4747,7 +5054,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (element == targetContainer.getFirstChild() || element == targetContainer.getLastChild()) {
             return true;
         }
-        if (targetContainer instanceof MapLiteral && element.getParent() == targetContainer && element.getNode() != null) {
+        if (targetContainer instanceof MapLiteral
+                && (element.getParent() == targetContainer || element.getParent() instanceof org.stvnadore.psi.MapEntry)
+                && element.getNode() != null) {
             var elemType = element.getNode().getElementType();
             return elemType == StvnTypes.LBRACK || elemType == StvnTypes.RBRACK;
         }
@@ -5142,6 +5451,17 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         sb.append("<div class='content'>");
         var inlineSchema = originalElement != null ? PsiTreeUtil.getParentOfType(originalElement, SchemaType.class) : null;
         boolean isInlineCompositeChild = inlineSchema != null && inlineSchema != enclosingDef.getSchemaType();
+        if (StvnVocabulary.TYPE_FLOAT.equals(baseName)) {
+            SchemaType floatTargetSchema = isInlineCompositeChild ? inlineSchema : enclosingDef.getSchemaType();
+            StvnSchema floatIr = isInlineCompositeChild
+                ? (inlineSchema != null ? StvnTypeResolver.resolveIrSchema(inlineSchema) : null)
+                : StvnTypeResolver.resolveNominalIrSchema(enclosingDef);
+            sb.append(formatFloatActiveRepresentationHtml(
+                floatTargetSchema,
+                isInlineCompositeChild ? null : enclosingDef,
+                floatIr
+            ));
+        }
         var facetsTable = isInlineCompositeChild
             ? buildInlineSchemaFacetsSummaryHtml(inlineSchema)
             : buildEffectiveFacetsTable(enclosingDef);
@@ -5155,6 +5475,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         // Zone 3: Authoring Capabilities & Context
         sb.append("<div class='content'>");
         sb.append("<b>Authoring Capabilities &amp; Context:</b><br/>");
+        if (StvnVocabulary.TYPE_FLOAT.equals(baseName)) {
+            sb.append(formatFloatThreeModeGuidanceHtml());
+        }
         var activeTags = isInlineCompositeChild
             ? extractInlineSchemaFacetTags(inlineSchema, baseName)
             : extractActiveFacetTags(enclosingDef);
@@ -5287,12 +5610,20 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
 
         // Zone 2: Effective Semantic Contract
         sb.append("<div class='content'>");
+        var lhsIrSchema = StvnTypeResolver.resolveNominalIrSchema(typeDef);
+        var unwrappedLhsIr = unwrapPoisonedSchema(lhsIrSchema);
+        String lhsBaseClean = unwrappedLhsIr != null
+            ? StvnSchemaFormatter.formatCleanIrSchema(unwrappedLhsIr)
+            : (schemaType != null ? StvnSchemaFormatter.formatCleanSchema(schemaType) : "");
+        if (unwrappedLhsIr instanceof StvnSchema.FloatSchema
+                || StvnVocabulary.TYPE_FLOAT.equals(lhsBaseClean)) {
+            sb.append(formatFloatActiveRepresentationHtml(schemaType, typeDef, lhsIrSchema));
+        }
         var facetsTable = buildEffectiveFacetsTable(typeDef, originalElement);
         if (facetsTable != null) {
             sb.append(facetsTable).append("<br/>");
         }
         sb.append("<b>Underlying Structure:</b> ").append(underlying);
-        var lhsIrSchema = StvnTypeResolver.resolveNominalIrSchema(typeDef);
         boolean lhsDegraded = (lhsIrSchema instanceof StvnSchema.PoisonedSchema)
             || (keyword != null && StvnTypeResolver.isDegradedNominalAlias(keyword, keyword.getText().trim()))
             || (schemaType != null && StvnTypeResolver.isDegradedOrUngroundedSchema(typeDef.getContainingFile(), schemaType));
@@ -5307,7 +5638,11 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         // Zone 3: Authoring Capabilities & Context
         sb.append("<div class='content'>");
         sb.append("<b>Authoring Capabilities &amp; Context:</b><br/>");
-        var irSchema = StvnTypeResolver.resolveNominalIrSchema(typeDef);
+        if (unwrappedLhsIr instanceof StvnSchema.FloatSchema
+                || StvnVocabulary.TYPE_FLOAT.equals(lhsBaseClean)) {
+            sb.append(formatFloatThreeModeGuidanceHtml());
+        }
+        var irSchema = lhsIrSchema;
         var baseType = irSchema != null
             ? StvnSchemaFormatter.formatCleanIrSchema(irSchema)
             : (schemaType != null ? StvnSchemaFormatter.formatCleanSchema(schemaType) : "unresolved");
@@ -6003,6 +6338,18 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         // Zone 2: Effective Semantic Contract
         sb.append("<div class='content'>");
         sb.append("<b>Governing Payload Contract:</b><br/>");
+        StvnSchema rootIr = typeDef != null
+            ? StvnTypeResolver.resolveNominalIrSchema(typeDef)
+            : StvnTypeResolver.resolveIrSchema(rootSchema);
+        var unwrappedRootIr = unwrapPoisonedSchema(rootIr);
+        String rootCleanBase = unwrappedRootIr != null
+            ? StvnSchemaFormatter.formatCleanIrSchema(unwrappedRootIr)
+            : StvnSchemaFormatter.formatCleanSchema(rootSchema);
+        if (unwrappedRootIr instanceof StvnSchema.FloatSchema
+                || StvnVocabulary.TYPE_FLOAT.equals(rootCleanBase)) {
+            sb.append(formatFloatActiveRepresentationHtml(rootSchema, typeDef, rootIr))
+              .append(formatFloatThreeModeGuidanceHtml());
+        }
         if (typeDef != null) {
             var facetsTable = buildEffectiveFacetsTable(typeDef);
             if (facetsTable != null) {
@@ -6051,7 +6398,6 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         sb.append("<b>Document Payload Authoring Rules:</b><br/>");
         sb.append("&bull; Body clause (<code>:body</code>) must supply root payload matching this schema.<br/>");
         sb.append("&bull; Collections enforce delimiter matching: <code>[ ... ]</code> for sequences and sets, <code>{ ... }</code> for maps.<br/>");
-        StvnSchema rootIr = unwrapPoisonedSchema(StvnTypeResolver.resolveIrSchema(rootSchema));
         BigInteger rootEffectiveMinSize = resolveEffectiveCollectionMinSize(rootSchema, rootIr);
         if (rootEffectiveMinSize.compareTo(BigInteger.ONE) < 0) {
             boolean isMapRoot = rootIr instanceof StvnSchema.MapSchema
@@ -6211,7 +6557,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
 
         // Zone 2: Effective Semantic Contract (Dynamic Constraint Evaluation)
         sb.append("<div class='content'>");
-        var compliance = evaluateValueCompliance(targetValueForCompliance, targetSchemaForCompliance);
+        Integer hoveredOffset = originalElement != null ? originalElement.getUserData(HOVER_TARGET_OFFSET_KEY) : null;
+        var compliance = evaluateValueCompliance(targetValueForCompliance, targetSchemaForCompliance, hoveredOffset);
         String badgeColor = ("Satisfied (Precision Loss)".equals(compliance.statusLabel())
                 || "Suspended (Degraded Schema)".equals(compliance.statusLabel())
                 || "Suspended (Ungrounded Schema)".equals(compliance.statusLabel())
@@ -6219,8 +6566,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             ? getWarningBadgeColorHex()
             : (compliance.isSatisfied() ? getSatisfiedBadgeColorHex() : getViolationBadgeColorHex());
         String badgeText = compliance.statusLabel();
-        sb.append("<b>Compliance Status:</b> <b style=\"color: #").append(badgeColor).append(";\">").append(badgeText).append("</b><br/>");
-        sb.append(compliance.detailExplanation()).append("<br/>");
+        sb.append("<b>Compliance Status:</b> <b style=\"color: #").append(badgeColor).append(";\">").append(badgeText).append("</b>");
+        appendComplianceExplanationHtml(sb, compliance.detailExplanation(), true);
 
         var temporalDoc = wrapperValidation.invalid()
             ? null
@@ -6236,6 +6583,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 && !"Suspended (Document Errors)".equals(compliance.statusLabel())
                 && !wrapperValidation.invalid()
                 && !targetSchemaSuspended
+                && !hasPass1LexicalStringFailure(targetValueForCompliance)
                 && findEnclosingDegradedBodyAncestor(targetValueForCompliance) == null) {
             StvnSchema rawLeafIrSchema = targetSchemaForCompliance != null
                 ? resolveRawLeafIrSchemaForCompliance(targetValueForCompliance, targetSchemaForCompliance)
@@ -6268,21 +6616,27 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
      * explanation text, and valid alternative lexical representations.
      */
     private static @NotNull StvnValueComplianceResult evaluateValueCompliance(Value value, @Nullable SchemaType schemaType) {
-        var rawResult = evaluateValueComplianceInternal(value, schemaType);
+        return evaluateValueCompliance(value, schemaType, null);
+    }
+
+    private static @NotNull StvnValueComplianceResult evaluateValueCompliance(
+            Value value,
+            @Nullable SchemaType schemaType,
+            @Nullable Integer hoveredOffset
+    ) {
+        var rawResult = evaluateValueComplianceInternal(value, schemaType, hoveredOffset);
         if ("Suspended (Ungrounded Schema)".equals(rawResult.statusLabel())
                 || "Suspended (Degraded Schema)".equals(rawResult.statusLabel())) {
             boolean lexicallyCorruptString = value.getStringLiteral() != null
                 && StvnPsiLiteralEvaluator.decodeStringLiteral(value.getStringLiteral().getText(), false).isEmpty();
-            List<String> containedErrors = !isContainerLiteral(value)
-                ? collectContainedCompilerErrorMessages(value)
+            List<String> containedHtmlErrors = !isContainerLiteral(value)
+                ? collectContainedCompilerErrorHtmlItems(value, hoveredOffset)
                 : List.of();
-            if (!lexicallyCorruptString && containedErrors.isEmpty()) {
+            if (!lexicallyCorruptString && containedHtmlErrors.isEmpty()) {
                 return rawResult;
             }
-            String explanation = !containedErrors.isEmpty()
-                ? containedErrors.stream()
-                    .map(StvnDocumentationProvider::escapeHtmlBody)
-                    .collect(Collectors.joining("<br/>"))
+            String explanation = !containedHtmlErrors.isEmpty()
+                ? formatMultiViolationMessagesHtml(containedHtmlErrors)
                 : appendCoreCodeSuffixHtml(
                     "Malformed string literal: " + escapeHtmlBody(value.getText().trim()),
                     "E002",
@@ -6304,6 +6658,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 String activeNormalizedPath = snapshot.normalizedDocPath();
                 boolean isContainer = isContainerLiteral(value);
                 Value slotRootVal = findEnclosingSlotRootValue(value);
+                List<String> focusedFirst = new ArrayList<>();
                 Set<String> matchedMessages = new LinkedHashSet<>();
                 for (var diag : snapshot.diagnostics()) {
                     if (diag.severity() != StvnDiagnostic.DiagnosticSeverity.ERROR) {
@@ -6328,20 +6683,34 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                     boolean containerSliceMatch = isContainer
                         && diag.startOffset() >= range.getStartOffset()
                         && diag.endOffset() <= range.getEndOffset()
-                        && (isExcessSliceDiagnostic(diagCode) || isContainerLevelDiagnostic(diagCode))
+                        && (isExcessSliceDiagnostic(diagCode)
+                            || isContainerLevelDiagnostic(diagCode)
+                            || diag.message().contains("Malformed map entry"))
                         && resolveOwningContainerValue(file, diag.startOffset()) == value;
                     if (exactSpanMatch || scalarContainedMatch || wrapperSpineTagMatch || containerSliceMatch) {
-                        matchedMessages.add(escapeHtmlBody(StvnDiagnosticFormatter.formatCore(diag)));
+                        String escaped = escapeHtmlBody(StvnDiagnosticFormatter.formatCore(diag));
+                        if (hoveredOffset != null
+                                && scalarContainedMatch
+                                && hoveredOffset >= diag.startOffset()
+                                && hoveredOffset < diag.endOffset()
+                                && focusedFirst.isEmpty()) {
+                            focusedFirst.add("<b>" + escaped + "</b>");
+                        } else {
+                            matchedMessages.add(escaped);
+                        }
                         if (isContainer) {
                             break;
                         }
                     }
                 }
-                if (!matchedMessages.isEmpty()) {
+                List<String> combined = new ArrayList<>(focusedFirst.size() + matchedMessages.size());
+                combined.addAll(focusedFirst);
+                combined.addAll(matchedMessages);
+                if (!combined.isEmpty()) {
                     rawResult = new StvnValueComplianceResult(
                         false,
                         "Violated",
-                        String.join("<br/>", matchedMessages),
+                        formatMultiViolationMessagesHtml(combined),
                         rawResult.evaluatedConstraints(),
                         rawResult.validLexicalForms()
                     );
@@ -6626,7 +6995,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return null;
         }
         var parentVal = PsiTreeUtil.getParentOfType(elemVal, Value.class, true);
-        if (parentVal != null && parentVal.getParent() instanceof MapLiteral) {
+        if (parentVal != null
+                && (parentVal.getParent() instanceof MapLiteral
+                    || parentVal.getParent() instanceof org.stvnadore.psi.MapEntry)) {
             return PsiTreeUtil.getParentOfType(parentVal, Value.class, true);
         }
         return parentVal;
@@ -6757,6 +7128,14 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
     }
 
     private static @NotNull StvnValueComplianceResult evaluateValueComplianceInternal(Value value, @Nullable SchemaType schemaType) {
+        return evaluateValueComplianceInternal(value, schemaType, null);
+    }
+
+    private static @NotNull StvnValueComplianceResult evaluateValueComplianceInternal(
+            Value value,
+            @Nullable SchemaType schemaType,
+            @Nullable Integer hoveredOffset
+    ) {
         if (schemaType == null) {
             return new StvnValueComplianceResult(true, "Unchecked", "No governing schema identified", Collections.emptyMap(), Collections.emptyList());
         }
@@ -7155,11 +7534,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             );
             Optional<String> decodedOpt = StvnPsiLiteralEvaluator.decodeStringLiteral(rawText, preserveIndent);
             if (decodedOpt.isEmpty()) {
-                List<String> containedErrors = collectContainedCompilerErrorMessages(value);
-                String explanation = !containedErrors.isEmpty()
-                    ? containedErrors.stream()
-                        .map(StvnDocumentationProvider::escapeHtmlBody)
-                        .collect(Collectors.joining("<br/>"))
+                List<String> containedHtmlErrors = collectContainedCompilerErrorHtmlItems(value, hoveredOffset);
+                String explanation = !containedHtmlErrors.isEmpty()
+                    ? formatMultiViolationMessagesHtml(containedHtmlErrors)
                     : appendCoreCodeSuffixHtml(
                         "Malformed string literal: " + escapeHtmlBody(rawText.trim()),
                         "E002",
@@ -7173,11 +7550,23 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             var minSize = BigInteger.ZERO;
             var maxSize = StvnVocabulary.DEFAULT_MAX_SIZE;
             String regex = null;
+            String lowerBound = null;
+            boolean lowerExcl = false;
+            String upperBound = null;
+            boolean upperExcl = false;
 
             if (irSchema instanceof StvnSchema.StringSchema strSchema) {
                 minSize = strSchema.minSize();
                 maxSize = strSchema.maxSize();
                 regex = strSchema.rawRegexPattern().orElse(null);
+                if (strSchema.lowerBound().isPresent()) {
+                    lowerBound = strSchema.lowerBound().get().value();
+                    lowerExcl = strSchema.lowerBound().get().kind() == StvnSchema.BoundKind.EXCLUSIVE;
+                }
+                if (strSchema.upperBound().isPresent()) {
+                    upperBound = strSchema.upperBound().get().value();
+                    upperExcl = strSchema.upperBound().get().kind() == StvnSchema.BoundKind.EXCLUSIVE;
+                }
             } else {
                 var lineageMeta = StvnExemplarValueGenerator.extractLineageMetadata(schemaType);
                 if (lineageMeta.containsKey(StvnVocabulary.FACET_KW_MIN_SIZE)) {
@@ -7200,6 +7589,36 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                         lineageMeta.get(StvnVocabulary.FACET_KW_REGEX),
                         false
                     ).orElse(null);
+                }
+                if (lineageMeta.containsKey(StvnVocabulary.FACET_KW_MIN_EXCL)) {
+                    lowerBound = StvnPsiLiteralEvaluator.resolveStringOrConst(
+                        value,
+                        lineageMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL),
+                        false
+                    ).orElse(null);
+                    lowerExcl = lowerBound != null;
+                } else if (lineageMeta.containsKey(StvnVocabulary.FACET_KW_MIN_INCL)) {
+                    lowerBound = StvnPsiLiteralEvaluator.resolveStringOrConst(
+                        value,
+                        lineageMeta.get(StvnVocabulary.FACET_KW_MIN_INCL),
+                        false
+                    ).orElse(null);
+                    lowerExcl = false;
+                }
+                if (lineageMeta.containsKey(StvnVocabulary.FACET_KW_MAX_EXCL)) {
+                    upperBound = StvnPsiLiteralEvaluator.resolveStringOrConst(
+                        value,
+                        lineageMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL),
+                        false
+                    ).orElse(null);
+                    upperExcl = upperBound != null;
+                } else if (lineageMeta.containsKey(StvnVocabulary.FACET_KW_MAX_INCL)) {
+                    upperBound = StvnPsiLiteralEvaluator.resolveStringOrConst(
+                        value,
+                        lineageMeta.get(StvnVocabulary.FACET_KW_MAX_INCL),
+                        false
+                    ).orElse(null);
+                    upperExcl = false;
                 }
             }
 
@@ -7227,8 +7646,44 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                             regex = StvnPsiLiteralEvaluator.resolveStringOrConst(entry, p[1].trim(), false).orElse(null);
                         }
                     }
+                    if (hasExactFacetTag(t, StvnVocabulary.FACET_KW_MIN_EXCL) && lowerBound == null) {
+                        var p = t.split("\\s+", 2);
+                        if (p.length >= 2) {
+                            lowerBound = StvnPsiLiteralEvaluator.resolveStringOrConst(entry, p[1].trim(), false).orElse(null);
+                            lowerExcl = lowerBound != null;
+                        }
+                    } else if (hasExactFacetTag(t, StvnVocabulary.FACET_KW_MIN_INCL) && lowerBound == null) {
+                        var p = t.split("\\s+", 2);
+                        if (p.length >= 2) {
+                            lowerBound = StvnPsiLiteralEvaluator.resolveStringOrConst(entry, p[1].trim(), false).orElse(null);
+                            lowerExcl = false;
+                        }
+                    }
+                    if (hasExactFacetTag(t, StvnVocabulary.FACET_KW_MAX_EXCL) && upperBound == null) {
+                        var p = t.split("\\s+", 2);
+                        if (p.length >= 2) {
+                            upperBound = StvnPsiLiteralEvaluator.resolveStringOrConst(entry, p[1].trim(), false).orElse(null);
+                            upperExcl = upperBound != null;
+                        }
+                    } else if (hasExactFacetTag(t, StvnVocabulary.FACET_KW_MAX_INCL) && upperBound == null) {
+                        var p = t.split("\\s+", 2);
+                        if (p.length >= 2) {
+                            upperBound = StvnPsiLiteralEvaluator.resolveStringOrConst(entry, p[1].trim(), false).orElse(null);
+                            upperExcl = false;
+                        }
+                    }
                 }
             }
+
+            var strProfile = org.stvnadore.plugin.validation.quickfix.StvnStringConstraintUtil.createProfile(
+                minSize.longValue(),
+                maxSize.longValue(),
+                lowerBound,
+                lowerExcl,
+                upperBound,
+                upperExcl,
+                regex
+            );
 
             var lenBI = BigInteger.valueOf(len);
             boolean satisfied = lenBI.compareTo(minSize) >= 0 && lenBI.compareTo(maxSize) <= 0;
@@ -7239,7 +7694,27 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                         ? String.format("String length %d is below minimum required size %s", len, minSize)
                         : String.format("String length %d exceeds maximum capacity %s", len, maxSize),
                     "E012",
-                    DiagnosticBag.ERR_CAPACITY_OVERFLOW
+                    DiagnosticBag.ERR_CONSTRAINT_VIOLATION
+                );
+            } else if (org.stvnadore.plugin.validation.quickfix.StvnStringConstraintUtil.violatesLowerBound(decodedContent, strProfile)) {
+                satisfied = false;
+                String boundFacet = lowerExcl ? StvnVocabulary.FACET_KW_MIN_EXCL : StvnVocabulary.FACET_KW_MIN_INCL;
+                explanation = appendCoreCodeSuffixHtml(
+                    "String violates UTF-8 lexicographical lower bound " + boundFacet + " <code>"
+                        + escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(lowerBound != null ? lowerBound : ""))
+                        + "</code>",
+                    "E012",
+                    DiagnosticBag.ERR_CONSTRAINT_VIOLATION
+                );
+            } else if (org.stvnadore.plugin.validation.quickfix.StvnStringConstraintUtil.violatesUpperBound(decodedContent, strProfile)) {
+                satisfied = false;
+                String boundFacet = upperExcl ? StvnVocabulary.FACET_KW_MAX_EXCL : StvnVocabulary.FACET_KW_MAX_INCL;
+                explanation = appendCoreCodeSuffixHtml(
+                    "String violates UTF-8 lexicographical upper bound " + boundFacet + " <code>"
+                        + escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(upperBound != null ? upperBound : ""))
+                        + "</code>",
+                    "E012",
+                    DiagnosticBag.ERR_CONSTRAINT_VIOLATION
                 );
             } else if (regex != null) {
                 boolean regexMatches;
@@ -7814,7 +8289,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                     );
                 }
             } else if (coll.getMapLiteral() != null && irSchema instanceof StvnSchema.MapSchema mp) {
-                var count = BigInteger.valueOf(coll.getMapLiteral().getValueList().size() / 2);
+                var count = BigInteger.valueOf(coll.getMapLiteral().getMapEntryList().size());
                 if (count.compareTo(mp.minSize()) < 0 || count.compareTo(mp.maxSize()) > 0) {
                     boolean emptyViolation = count.signum() == 0 && mp.minSize().signum() > 0;
                     return new StvnValueComplianceResult(
@@ -7844,7 +8319,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                         collKw = StvnVocabulary.TYPE_SET;
                     }
                 } else if (coll.getMapLiteral() != null) {
-                    count = BigInteger.valueOf(coll.getMapLiteral().getValueList().size() / 2);
+                    count = BigInteger.valueOf(coll.getMapLiteral().getMapEntryList().size());
                     collKw = StvnVocabulary.TYPE_MAP;
                 }
                 if (count != null && (count.compareTo(psiMinSize) < 0 || count.compareTo(psiMaxSize) > 0)) {
@@ -8358,12 +8833,15 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         }
 
         if (!rawText.startsWith("\"\"\"") && StvnPsiLiteralEvaluator.decodeStringLiteral(rawText, false).isEmpty()) {
-            List<String> containedErrors = collectContainedCompilerErrorMessages(value);
-            if (!containedErrors.isEmpty()) {
-                String joined = containedErrors.stream()
-                    .map(StvnDocumentationProvider::escapeHtmlBody)
-                    .collect(Collectors.joining("<br/>"));
-                return new StvnValueComplianceResult(false, "Violated", joined, Collections.emptyMap(), forms);
+            List<String> containedHtmlErrors = collectContainedCompilerErrorHtmlItems(value, null);
+            if (!containedHtmlErrors.isEmpty()) {
+                return new StvnValueComplianceResult(
+                    false,
+                    "Violated",
+                    formatMultiViolationMessagesHtml(containedHtmlErrors),
+                    Collections.emptyMap(),
+                    forms
+                );
             }
         }
 

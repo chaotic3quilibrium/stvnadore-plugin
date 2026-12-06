@@ -502,25 +502,30 @@ public abstract class AbstractStvnCapacityInspection extends LocalInspectionTool
         }
         String decoded = decodedOpt.get();
         int decodedLength = decoded.codePointCount(0, decoded.length());
-        BigInteger thresholdBI = BigInteger.valueOf(clampThreshold(getConfiguredThreshold()));
-        boolean boundedByDeclaredSchema = profile.hasExplicitMaxSize() && profile.capacity().compareTo(thresholdBI) <= 0;
-        BigInteger effectiveLimit = boundedByDeclaredSchema ? profile.capacity() : thresholdBI;
-
-        if (BigInteger.valueOf(decodedLength).compareTo(effectiveLimit) <= 0) {
+        if (profile.hasExplicitMaxSize() && BigInteger.valueOf(decodedLength).compareTo(profile.capacity()) > 0) {
             return;
         }
-        int capInt = effectiveLimit.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0
+        BigInteger thresholdBI = BigInteger.valueOf(clampThreshold(getConfiguredThreshold()));
+        if (BigInteger.valueOf(decodedLength).compareTo(thresholdBI) <= 0) {
+            return;
+        }
+        int capInt = thresholdBI.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0
             ? Integer.MAX_VALUE
-            : effectiveLimit.intValue();
-        String msg = boundedByDeclaredSchema
-            ? "String literal length (" + decodedLength + ") exceeds declared schema capacity (" + effectiveLimit + ")"
-            : "String literal length (" + decodedLength + ") exceeds configured capacity threshold (" + effectiveLimit + " characters)";
+            : thresholdBI.intValue();
+        String msg = "String literal length (" + decodedLength + ") exceeds configured capacity threshold (" + thresholdBI + " characters)";
+        LocalQuickFix[] strFixes = profile.hasExplicitMaxSize()
+            ? new LocalQuickFix[]{
+                new StvnStringCapacityInspection.TruncateStringLiteralQuickFix(capInt)
+            }
+            : new LocalQuickFix[]{
+                new StvnStringCapacityInspection.TruncateStringLiteralQuickFix(capInt),
+                new StvnStringCapacityInspection.WidenSchemaCapacityQuickFix(governingSchema, decodedLength)
+            };
         holder.registerProblem(
             literal,
             StvnDiagnosticFormatter.formatPlugin(msg, StvnDiagnosticCodes.WARN_STRING_LITERAL_CAPACITY_OVERFLOW),
             ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
-            new StvnStringCapacityInspection.TruncateStringLiteralQuickFix(capInt),
-            new StvnStringCapacityInspection.WidenSchemaCapacityQuickFix(governingSchema, decodedLength)
+            strFixes
         );
     }
 
@@ -541,31 +546,36 @@ public abstract class AbstractStvnCapacityInspection extends LocalInspectionTool
         if (profile == null || profile.kind() != targetKind) {
             return;
         }
+        if (profile.hasExplicitMaxSize() && BigInteger.valueOf(itemCount).compareTo(profile.capacity()) > 0) {
+            return;
+        }
         BigInteger thresholdBI = BigInteger.valueOf(clampThreshold(getConfiguredThreshold()));
-        boolean boundedByDeclaredSchema = profile.hasExplicitMaxSize() && profile.capacity().compareTo(thresholdBI) <= 0;
-        BigInteger effectiveLimit = boundedByDeclaredSchema ? profile.capacity() : thresholdBI;
-        if (BigInteger.valueOf(itemCount).compareTo(effectiveLimit) <= 0) {
+        if (BigInteger.valueOf(itemCount).compareTo(thresholdBI) <= 0) {
             return;
         }
 
-        int capInt = effectiveLimit.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0
+        int capInt = thresholdBI.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0
             ? Integer.MAX_VALUE
-            : effectiveLimit.intValue();
+            : thresholdBI.intValue();
         String kindLabel = capitalize(targetKind.literalKindNoun());
         String countNoun = targetKind == CapacityTargetKind.MAP ? "entry count" : "element count";
-        String msg = boundedByDeclaredSchema
-            ? kindLabel + " literal " + countNoun + " (" + itemCount + ") exceeds declared schema capacity ("
-                + effectiveLimit + " " + targetKind.unitNoun() + ")"
-            : kindLabel + " literal " + countNoun + " (" + itemCount + ") exceeds configured capacity threshold ("
-                + effectiveLimit + " " + targetKind.unitNoun() + ")";
+        String msg = kindLabel + " literal " + countNoun + " (" + itemCount + ") exceeds configured capacity threshold ("
+            + thresholdBI + " " + targetKind.unitNoun() + ")";
 
+        LocalQuickFix[] collFixes = profile.hasExplicitMaxSize()
+            ? new LocalQuickFix[]{
+                new TruncateCollectionLiteralQuickFix(targetKind, capInt)
+            }
+            : new LocalQuickFix[]{
+                new TruncateCollectionLiteralQuickFix(targetKind, capInt),
+                new WidenCollectionSchemaCapacityQuickFix(governingSchema, targetKind, itemCount)
+            };
         PsiElement anchor = resolveCollectionLiteralHighlightAnchor(literal);
         holder.registerProblem(
             anchor,
             StvnDiagnosticFormatter.formatPlugin(msg, StvnDiagnosticCodes.WARN_COLLECTION_LITERAL_CAPACITY_OVERFLOW),
             ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
-            new TruncateCollectionLiteralQuickFix(targetKind, capInt),
-            new WidenCollectionSchemaCapacityQuickFix(governingSchema, targetKind, itemCount)
+            collFixes
         );
     }
 
@@ -929,18 +939,7 @@ public abstract class AbstractStvnCapacityInspection extends LocalInspectionTool
     }
 
     private static int countMapLiteralEntries(MapLiteral map) {
-        int count = 0;
-        ASTNode open = map.getNode().findChildByType(StvnTypes.LBRACE);
-        ASTNode close = findLastDirectAstChild(map.getNode(), StvnTypes.RBRACE);
-        if (open == null) {
-            return 0;
-        }
-        for (ASTNode cur = open.getTreeNext(); cur != null && cur != close; cur = cur.getTreeNext()) {
-            if (cur.getElementType() == StvnTypes.LBRACK) {
-                count++;
-            }
-        }
-        return count;
+        return map.getMapEntryList().size();
     }
 
     private static @Nullable ASTNode findLastDirectAstChild(ASTNode parent, com.intellij.psi.tree.IElementType type) {
@@ -1059,19 +1058,8 @@ public abstract class AbstractStvnCapacityInspection extends LocalInspectionTool
 
         private static List<TextRange> collectMapEntryRanges(MapLiteral map) {
             List<TextRange> ranges = new ArrayList<>();
-            ASTNode open = map.getNode().findChildByType(StvnTypes.LBRACE);
-            ASTNode close = findLastDirectAstChild(map.getNode(), StvnTypes.RBRACE);
-            if (open == null) {
-                return ranges;
-            }
-            int currentStart = -1;
-            for (ASTNode cur = open.getTreeNext(); cur != null && cur != close; cur = cur.getTreeNext()) {
-                if (cur.getElementType() == StvnTypes.LBRACK && currentStart < 0) {
-                    currentStart = cur.getStartOffset();
-                } else if (cur.getElementType() == StvnTypes.RBRACK && currentStart >= 0) {
-                    ranges.add(new TextRange(currentStart, cur.getTextRange().getEndOffset()));
-                    currentStart = -1;
-                }
+            for (org.stvnadore.psi.MapEntry entry : map.getMapEntryList()) {
+                ranges.add(entry.getTextRange());
             }
             return ranges;
         }

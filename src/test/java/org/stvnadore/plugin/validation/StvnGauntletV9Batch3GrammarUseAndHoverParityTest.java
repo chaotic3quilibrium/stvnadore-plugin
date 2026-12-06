@@ -558,7 +558,7 @@ public final class StvnGauntletV9Batch3GrammarUseAndHoverParityTest extends Base
 
         String twoMapHover = generateHoverAt(docProvider, exemplarsFile, exemplarsDoc.indexOf(":TwoMap") + 2);
         assertTrue("#minSize 2 #invertible :Map(:String :Int) must synthesize 2 distinct key/value pairs:\n" + twoMapHover,
-            twoMapHover.contains("{ [\"example\" 0] [\"example_1\" 1] }"));
+            twoMapHover.contains("{[\"example\" 0] [\"example_1\" 1]}"));
 
         TypeDefinition hugeSeqDef = PsiTreeUtil.findChildrenOfType(exemplarsFile, TypeDefinition.class).stream()
             .filter(td -> ":HugeSeq".equals(td.getTypeDefTarget().getText()))

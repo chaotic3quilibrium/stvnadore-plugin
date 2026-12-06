@@ -95,13 +95,15 @@ public final class StvnUseMapAliasInlayUnificationTest extends BasePlatformTestC
         // Map values: 120, 480, #MAX_FLOW_LPM governed by :LoopFlowLpm
         MapLiteral zoneMap = outerSlots.get(4).getCollectionValue().getMapLiteral();
         assertNotNull(zoneMap);
-        List<Value> mapValues = zoneMap.getValueList();
-        assertEquals(6, mapValues.size());
-        for (int i = 0; i < mapValues.size(); i += 2) {
-            assertEquals(":String", StvnTypeResolver.resolveValueType(mapValues.get(i)));
+        var mapEntries = zoneMap.getMapEntryList();
+        assertEquals(3, mapEntries.size());
+        for (var entry : mapEntries) {
+            List<Value> entryVals = entry.getValueList();
+            assertEquals(2, entryVals.size());
+            assertEquals(":String", StvnTypeResolver.resolveValueType(entryVals.get(0)));
             assertEquals(
                 ":LoopFlowLpm (-> :cooling/manifold/FlowTargetLpm -> :Int)",
-                StvnTypeResolver.resolveValueType(mapValues.get(i + 1))
+                StvnTypeResolver.resolveValueType(entryVals.get(1))
             );
         }
 
@@ -152,12 +154,14 @@ public final class StvnUseMapAliasInlayUnificationTest extends BasePlatformTestC
             StvnTypeResolver.resolveValueType(stateBSlots.get(1)));
         MapLiteral stateBMap = stateBSlots.get(4).getCollectionValue().getMapLiteral();
         assertNotNull(stateBMap);
-        List<Value> stateBMapValues = stateBMap.getValueList();
-        assertEquals(6, stateBMapValues.size());
-        for (int i = 0; i < stateBMapValues.size(); i += 2) {
+        var stateBMapEntries = stateBMap.getMapEntryList();
+        assertEquals(3, stateBMapEntries.size());
+        for (var entry : stateBMapEntries) {
+            List<Value> entryVals = entry.getValueList();
+            assertEquals(2, entryVals.size());
             assertEquals(
                 ":LoopFlowLpm (-> :cooling/manifold/FlowTargetLpm -> :Int)",
-                StvnTypeResolver.resolveValueType(stateBMapValues.get(i + 1))
+                StvnTypeResolver.resolveValueType(entryVals.get(1))
             );
         }
     }

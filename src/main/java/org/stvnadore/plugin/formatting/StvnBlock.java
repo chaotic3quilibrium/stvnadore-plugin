@@ -164,8 +164,15 @@ public final class StvnBlock implements ASTBlock {
             if (childType == StvnTypes.LBRACE || childType == StvnTypes.RBRACE) {
                 return Indent.getNoneIndent();
             }
-            if (isChildInsideMultiLineMapEntrySlice(child)) {
-                return Indent.getSpaceIndent(4);
+            return Indent.getNormalIndent();
+        }
+
+        if (parentType == StvnTypes.MAP_ENTRY) {
+            if (!isMapEntryNodeMultiLine(node)) {
+                return Indent.getNoneIndent();
+            }
+            if (childType == StvnTypes.LBRACK || childType == StvnTypes.RBRACK) {
+                return Indent.getNoneIndent();
             }
             return Indent.getNormalIndent();
         }
@@ -300,30 +307,13 @@ public final class StvnBlock implements ASTBlock {
         return containerNode.textContains('\n') || StvnPsiFormatContext.containsComment(containerNode);
     }
 
-    private boolean isChildInsideMultiLineMapEntrySlice(ASTNode child) {
-        IElementType ct = child.getElementType();
-        if (ct == StvnTypes.LBRACE || ct == StvnTypes.RBRACE || ct == StvnTypes.LBRACK || ct == StvnTypes.RBRACK) {
-            return false;
-        }
-        ASTNode sliceOpen = findEnclosingMapEntryOpenBracket(child);
+    private boolean isMapEntryNodeMultiLine(ASTNode mapEntryNode) {
+        ASTNode sliceOpen = mapEntryNode.findChildByType(StvnTypes.LBRACK);
         if (sliceOpen == null) {
-            return false;
+            return mapEntryNode.textContains('\n') || StvnPsiFormatContext.containsComment(mapEntryNode);
         }
         ASTNode sliceClose = findMatchingMapEntryCloseBracket(sliceOpen);
         return isMapEntrySliceMultiLine(sliceOpen, sliceClose);
-    }
-
-    private static @Nullable ASTNode findEnclosingMapEntryOpenBracket(ASTNode child) {
-        for (ASTNode cur = child.getTreePrev(); cur != null; cur = cur.getTreePrev()) {
-            IElementType t = cur.getElementType();
-            if (t == StvnTypes.RBRACK || t == StvnTypes.LBRACE) {
-                return null;
-            }
-            if (t == StvnTypes.LBRACK) {
-                return cur;
-            }
-        }
-        return null;
     }
 
     private static @Nullable ASTNode findMatchingMapEntryCloseBracket(ASTNode sliceOpen) {
@@ -400,6 +390,9 @@ public final class StvnBlock implements ASTBlock {
 
     @Override
     public @Nullable Spacing getSpacing(@Nullable Block child1, @NotNull Block child2) {
+        if (formatContext != null && formatContext.hasWrongArityMapEntry()) {
+            return Spacing.getReadOnlySpacing();
+        }
         if (child1 instanceof ASTBlock b1 && child2 instanceof ASTBlock b2) {
             if (formatContext != null && formatContext.isCompleteDocument()) {
                 Spacing exact = formatContext.getSpacingBefore(b2.getNode());
@@ -454,39 +447,38 @@ public final class StvnBlock implements ASTBlock {
             }
             if (parentType == StvnTypes.MAP_LITERAL) {
                 if (isContainerMultiLine(node)) {
-                    if ((t1 == StvnTypes.LBRACE && t2 == StvnTypes.LBRACK)
-                            || (t1 == StvnTypes.RBRACK && t2 == StvnTypes.LBRACK)
-                            || (t1 == StvnTypes.RBRACK && t2 == StvnTypes.RBRACE)) {
+                    if ((t1 == StvnTypes.LBRACE && t2 == StvnTypes.MAP_ENTRY)
+                            || (t1 == StvnTypes.MAP_ENTRY && t2 == StvnTypes.MAP_ENTRY)
+                            || (t1 == StvnTypes.MAP_ENTRY && t2 == StvnTypes.RBRACE)) {
                         return Spacing.createSpacing(0, 0, 1, true, keepBlankLines);
                     }
-                    ASTNode sliceOpen = t1 == StvnTypes.LBRACK ? b1.getNode() : findEnclosingMapEntryOpenBracket(b1.getNode());
-                    if (sliceOpen != null) {
-                        ASTNode sliceClose = findMatchingMapEntryCloseBracket(sliceOpen);
-                        if (isMapEntrySliceMultiLine(sliceOpen, sliceClose)) {
-                            if ((t1 == StvnTypes.LBRACK && t2 == StvnTypes.VALUE)
-                                    || (t1 == StvnTypes.VALUE && t2 == StvnTypes.VALUE)
-                                    || (t1 == StvnTypes.VALUE && t2 == StvnTypes.RBRACK)) {
-                                return Spacing.createSpacing(0, 0, 1, true, keepBlankLines);
-                            }
-                        } else {
-                            if ((t1 == StvnTypes.LBRACK && t2 == StvnTypes.VALUE)
-                                    || (t1 == StvnTypes.VALUE && t2 == StvnTypes.RBRACK)) {
-                                return Spacing.createSpacing(0, 0, 0, false, 0);
-                            }
-                            if (t1 == StvnTypes.VALUE && t2 == StvnTypes.VALUE) {
-                                return Spacing.createSpacing(1, 1, 0, false, 0);
-                            }
-                        }
+                } else {
+                    if ((t1 == StvnTypes.LBRACE && t2 == StvnTypes.MAP_ENTRY)
+                            || (t1 == StvnTypes.MAP_ENTRY && t2 == StvnTypes.RBRACE)) {
+                        return Spacing.createSpacing(0, 0, 0, false, 0);
+                    }
+                    if (t1 == StvnTypes.MAP_ENTRY && t2 == StvnTypes.MAP_ENTRY) {
+                        return Spacing.createSpacing(1, 1, 0, false, 0);
+                    }
+                }
+            }
+            if (parentType == StvnTypes.MAP_ENTRY) {
+                if (node.getPsi() instanceof org.stvnadore.psi.MapEntry me
+                        && org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(me) == null) {
+                    return Spacing.getReadOnlySpacing();
+                }
+                if (isMapEntryNodeMultiLine(node)) {
+                    if ((t1 == StvnTypes.LBRACK && t2 == StvnTypes.VALUE)
+                            || (t1 == StvnTypes.VALUE && t2 == StvnTypes.VALUE)
+                            || (t1 == StvnTypes.VALUE && t2 == StvnTypes.RBRACK)) {
+                        return Spacing.createSpacing(0, 0, 1, true, keepBlankLines);
                     }
                 } else {
-                    if ((t1 == StvnTypes.LBRACE && t2 == StvnTypes.LBRACK)
-                            || (t1 == StvnTypes.RBRACK && t2 == StvnTypes.RBRACE)
-                            || (t1 == StvnTypes.LBRACK && t2 == StvnTypes.VALUE)
+                    if ((t1 == StvnTypes.LBRACK && t2 == StvnTypes.VALUE)
                             || (t1 == StvnTypes.VALUE && t2 == StvnTypes.RBRACK)) {
                         return Spacing.createSpacing(0, 0, 0, false, 0);
                     }
-                    if ((t1 == StvnTypes.RBRACK && t2 == StvnTypes.LBRACK)
-                            || (t1 == StvnTypes.VALUE && t2 == StvnTypes.VALUE)) {
+                    if (t1 == StvnTypes.VALUE && t2 == StvnTypes.VALUE) {
                         return Spacing.createSpacing(1, 1, 0, false, 0);
                     }
                 }
@@ -561,21 +553,8 @@ public final class StvnBlock implements ASTBlock {
                 : Indent.getNormalIndent();
             return new ChildAttributes(childIndent, null);
         }
-        if (type == StvnTypes.MAP_LITERAL) {
-            List<Block> children = getSubBlocks();
-            int openBracketBalance = 0;
-            for (int i = 0; i < Math.min(newChildIndex, children.size()); i++) {
-                if (children.get(i) instanceof StvnBlock sb) {
-                    IElementType ct = sb.node.getElementType();
-                    if (ct == StvnTypes.LBRACK) {
-                        openBracketBalance++;
-                    } else if (ct == StvnTypes.RBRACK && openBracketBalance > 0) {
-                        openBracketBalance--;
-                    }
-                }
-            }
-            Indent childIndent = openBracketBalance > 0 ? Indent.getSpaceIndent(4) : Indent.getNormalIndent();
-            return new ChildAttributes(childIndent, null);
+        if (type == StvnTypes.MAP_LITERAL || type == StvnTypes.MAP_ENTRY) {
+            return new ChildAttributes(Indent.getNormalIndent(), null);
         }
         if (type == StvnTypes.LIST_LITERAL || type == StvnTypes.TUPLE_LITERAL) {
             return new ChildAttributes(Indent.getNormalIndent(), null);
@@ -609,6 +588,7 @@ public final class StvnBlock implements ASTBlock {
         return lastChild.getElementType() == TokenType.ERROR_ELEMENT
                 || (node.getElementType() == StvnTypes.DEFS_ENTRY && lastChild.getElementType() != StvnTypes.RBRACE)
                 || (node.getElementType() == StvnTypes.MAP_LITERAL && lastChild.getElementType() != StvnTypes.RBRACE)
+                || (node.getElementType() == StvnTypes.MAP_ENTRY && lastChild.getElementType() != StvnTypes.RBRACK)
                 || (node.getElementType() == StvnTypes.METADATA_MAP && lastChild.getElementType() != StvnTypes.RBRACE)
                 || (node.getElementType() == StvnTypes.USE_ALIAS_BLOCK && lastChild.getElementType() != StvnTypes.RBRACE)
                 || (node.getElementType() == StvnTypes.USE_STMT && lastChild.getElementType() != StvnTypes.RBRACK)

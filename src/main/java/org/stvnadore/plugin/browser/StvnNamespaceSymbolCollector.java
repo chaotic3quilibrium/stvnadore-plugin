@@ -1369,12 +1369,14 @@ public final class StvnNamespaceSymbolCollector {
 
             MapLiteral mapLit = collVal.getMapLiteral();
             if (mapLit != null) {
-                List<Value> kvValues = mapLit.getValueList();
+                List<org.stvnadore.psi.MapEntry> mapEntries = mapLit.getMapEntryList();
                 if (matches.isEmpty()) {
-                    for (Value kv : kvValues) {
-                        collectBodyConstantSeeds(
-                            rootFile, contextFile, kv, null, Math.max(1, slotNextSymbolDepth), seededConstants
-                        );
+                    for (org.stvnadore.psi.MapEntry entry : mapEntries) {
+                        for (Value kv : entry.getValueList()) {
+                            collectBodyConstantSeeds(
+                                rootFile, contextFile, kv, null, Math.max(1, slotNextSymbolDepth), seededConstants
+                            );
+                        }
                     }
                 } else {
                     for (UnwrappedSchemaConstructor match : matches) {
@@ -1382,11 +1384,33 @@ public final class StvnNamespaceSymbolCollector {
                         SchemaType keySchema = slotSchemas.size() >= 1 ? slotSchemas.get(0) : null;
                         SchemaType valSchema = slotSchemas.size() >= 2 ? slotSchemas.get(1) : null;
                         int nextDepth = Math.max(1, match.nextSymbolDepth());
-                        for (int i = 0; i < kvValues.size(); i++) {
-                            SchemaType entrySchema = (i % 2 == 0) ? keySchema : valSchema;
-                            collectBodyConstantSeeds(
-                                rootFile, match.contextFile(), kvValues.get(i), entrySchema, nextDepth, seededConstants
-                            );
+                        for (org.stvnadore.psi.MapEntry entry : mapEntries) {
+                            var slots = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(entry);
+                            if (slots != null) {
+                                if (slots.keyValue() != null) {
+                                    collectBodyConstantSeeds(
+                                        rootFile, match.contextFile(), slots.keyValue(), keySchema, nextDepth, seededConstants
+                                    );
+                                } else if (slots.keyElement() instanceof ValueKeyword vk
+                                        && !isNonConstantValueKeyword(vk)) {
+                                    seededConstants.merge(vk, nextDepth, Math::min);
+                                }
+                                collectBodyConstantSeeds(
+                                    rootFile, match.contextFile(), slots.mappedValue(), valSchema, nextDepth, seededConstants
+                                );
+                            } else {
+                                List<Value> rawVals = entry.getValueList();
+                                if (!rawVals.isEmpty()) {
+                                    collectBodyConstantSeeds(
+                                        rootFile, match.contextFile(), rawVals.get(0), keySchema, nextDepth, seededConstants
+                                    );
+                                }
+                                if (rawVals.size() >= 2) {
+                                    collectBodyConstantSeeds(
+                                        rootFile, match.contextFile(), rawVals.get(1), valSchema, nextDepth, seededConstants
+                                    );
+                                }
+                            }
                         }
                     }
                 }

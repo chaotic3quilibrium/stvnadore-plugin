@@ -177,11 +177,32 @@ public final class StvnStringCapacityInspectionTest extends BasePlatformTestCase
 
     public void testPayloadScopeEnabledAndTruncateQuickFix() {
         inspection.inspectPayload = true;
+        inspection.thresholdCapacity = 8;
 
-        var text = """
+        // 1. Explicit #maxSize 8 violation yields PW004 to fatal Core E012 (zero duplicate PW004 warning)
+        var maxSizeOverflowText = """
             {
               :defs {
                 :ShortStr { #maxSize 8 } :String
+              }
+              :type :ShortStr
+              :body "123456789012"
+            }
+            """;
+        myFixture.configureByText("payload_maxsize_yield.stvn", maxSizeOverflowText);
+        var overflowHighlights = myFixture.doHighlighting();
+        assertTrue(
+            "Explicit #maxSize overflow must yield PW004 to fatal E012",
+            overflowHighlights.stream().noneMatch(h ->
+                h.getDescription() != null
+                    && h.getDescription().contains("WARN_STRING_LITERAL_CAPACITY_OVERFLOW"))
+        );
+
+        // 2. Soft threshold overflow within legal #maxSize 16 emits PW004 and truncates to threshold 8
+        var text = """
+            {
+              :defs {
+                :ShortStr { #maxSize 16 } :String
               }
               :type :ShortStr
               :body "123456789012"
@@ -199,7 +220,7 @@ public final class StvnStringCapacityInspectionTest extends BasePlatformTestCase
         myFixture.checkResult("""
             {
               :defs {
-                :ShortStr { #maxSize 8 } :String
+                :ShortStr { #maxSize 16 } :String
               }
               :type :ShortStr
               :body "12345678"
@@ -209,11 +230,12 @@ public final class StvnStringCapacityInspectionTest extends BasePlatformTestCase
 
     public void testPayloadScopeWidenQuickFix() {
         inspection.inspectPayload = true;
+        inspection.thresholdCapacity = 8;
 
         var text = """
             {
               :defs {
-                :ShortStr { #maxSize 8 } :String
+                :ShortStr :String
               }
               :type :ShortStr
               :body "123456789012"
@@ -231,7 +253,7 @@ public final class StvnStringCapacityInspectionTest extends BasePlatformTestCase
         myFixture.checkResult("""
             {
               :defs {
-                :ShortStr { #maxSize 12 } :String
+                :ShortStr { #minSize 1 #maxSize 12 } :String
               }
               :type :ShortStr
               :body "123456789012"

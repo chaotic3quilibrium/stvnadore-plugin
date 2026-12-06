@@ -172,14 +172,15 @@ public final class StvnFormattingModelBuilder implements FormattingModelBuilder 
                 .beforeInside(StvnTypes.RBRACK, StvnTypes.LIST_LITERAL).spacing(0, 0, 0, true, 1)
                 .betweenInside(StvnTypes.VALUE, StvnTypes.VALUE, StvnTypes.LIST_LITERAL).spacing(1, 1, 0, true, 1)
 
-                // Map entries (STVN 2.0.0 § 3.3): ["key" val] inside MAP_LITERAL have 0 bracket padding, 1 key-value space
+                // Map entries (STVN 2.0.0 § 3.3): ["key" val] inside MAP_ENTRY have 0 bracket padding, 1 key-value space
                 .betweenInside(StvnTypes.LBRACE, StvnTypes.RBRACE, StvnTypes.MAP_LITERAL).spaces(0)
-                .afterInside(StvnTypes.LBRACK, StvnTypes.MAP_LITERAL).spacing(0, 0, 0, true, 1)
-                .beforeInside(StvnTypes.RBRACK, StvnTypes.MAP_LITERAL).spacing(0, 0, 0, true, 1)
-                .betweenInside(StvnTypes.VALUE, StvnTypes.VALUE, StvnTypes.MAP_LITERAL).spacing(1, 1, 0, true, 1)
+                .betweenInside(StvnTypes.LBRACK, StvnTypes.RBRACK, StvnTypes.MAP_ENTRY).spaces(0)
+                .afterInside(StvnTypes.LBRACK, StvnTypes.MAP_ENTRY).spacing(0, 0, 0, true, 1)
+                .beforeInside(StvnTypes.RBRACK, StvnTypes.MAP_ENTRY).spacing(0, 0, 0, true, 1)
+                .betweenInside(StvnTypes.VALUE, StvnTypes.VALUE, StvnTypes.MAP_ENTRY).spacing(1, 1, 0, true, 1)
 
                 // Map entries separation: keep line breaks in multiline maps; 0 brace padding on single-line maps
-                .betweenInside(StvnTypes.RBRACK, StvnTypes.LBRACK, StvnTypes.MAP_LITERAL).spacing(1, 1, 0, true, 1)
+                .betweenInside(StvnTypes.MAP_ENTRY, StvnTypes.MAP_ENTRY, StvnTypes.MAP_LITERAL).spacing(1, 1, 0, true, 1)
                 .afterInside(StvnTypes.LBRACE, StvnTypes.MAP_LITERAL).spacing(0, 0, 0, true, 1)
                 .beforeInside(StvnTypes.RBRACE, StvnTypes.MAP_LITERAL).spacing(0, 0, 0, true, 1)
 
@@ -253,8 +254,8 @@ public final class StvnFormattingModelBuilder implements FormattingModelBuilder 
                 .between(StvnTypes.KW_INCLUDE, StvnTypes.LBRACK).spaces(1)
 
                 // Comments inside MAP_LITERAL
-                .betweenInside(StvnTypes.RBRACK, StvnTypes.COMMENT, StvnTypes.MAP_LITERAL).spacing(1, Integer.MAX_VALUE, 0, true, 1)
-                .betweenInside(StvnTypes.COMMENT, StvnTypes.LBRACK, StvnTypes.MAP_LITERAL).lineBreakInCode()
+                .betweenInside(StvnTypes.MAP_ENTRY, StvnTypes.COMMENT, StvnTypes.MAP_LITERAL).spacing(1, Integer.MAX_VALUE, 0, true, 1)
+                .betweenInside(StvnTypes.COMMENT, StvnTypes.MAP_ENTRY, StvnTypes.MAP_LITERAL).lineBreakInCode()
 
                 // Preservation of comment lines
                 .after(StvnTypes.COMMENT).lineBreakInCode()

@@ -2289,8 +2289,7 @@ public final class StvnPayloadValueQuickFixProvider {
     private static @Nullable PsiElement findEnclosingMapEntry(@Nullable PsiElement elem) {
         PsiElement current = elem;
         while (current != null && !(current instanceof PsiFile)) {
-            if (current.getParent() instanceof MapLiteral
-                    && (current instanceof Value || current instanceof ListLiteral)) {
+            if (current instanceof org.stvnadore.psi.MapEntry && current.getParent() instanceof MapLiteral) {
                 return current;
             }
             current = current.getParent();

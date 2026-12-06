@@ -308,7 +308,7 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                             StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK
                         ),
                         ProblemHighlightType.GENERIC_ERROR,
-                        new RemoveElementQuickFix("Remove empty metadata block")
+                        StvnFloatFacetQuickFixProvider.createGenericRemoveEmptyMetadataBlockQuickFix(metaMap, false)
                     );
                     return;
                 }
@@ -384,23 +384,23 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                 if (StvnMetaTemplateUtil.isInSecondaryRootSection(def)) {
                     return;
                 }
+                var schemaType = def.getSchemaType();
                 var metaMap = def.getMetadataMap();
                 if (metaMap != null) {
                     for (var entry : metaMap.getMetadataEntryList()) {
                         checkIncompleteTraitEntry(entry, holder);
                     }
                     if (isGenuinelyEmptyConstraintBlock(metaMap)) {
-                        holder.registerProblem(
-                            metaMap,
-                            StvnDiagnosticFormatter.formatPlugin(
-                                "Empty type constraint block is invalid; remove '{}' or specify valid constraint facets",
-                                StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK
-                            ),
-                            ProblemHighlightType.GENERIC_ERROR,
-                            new RemoveElementQuickFix("Remove empty type constraint block")
-                        );
-                    } else if (def.getSchemaType() != null) {
-                        validateMetadataEntries(metaMap, def.getSchemaType(), holder, isOnTheFly);
+                        registerEmptyConstraintBlockProblem(metaMap, schemaType, holder, isOnTheFly);
+                        return;
+                    } else if (schemaType != null) {
+                        validateMetadataEntries(metaMap, schemaType, holder, isOnTheFly);
+                    }
+                }
+                if (isOnTheFly && schemaType != null) {
+                    LocalQuickFix[] modeFixes = StvnFloatFacetQuickFixProvider.createRootFloatRepresentationSwitchFixes(schemaType);
+                    if (modeFixes.length > 0) {
+                        holder.registerProblem(schemaType, "", ProblemHighlightType.INFORMATION, modeFixes);
                     }
                 }
             }
@@ -422,17 +422,16 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                         checkIncompleteTraitEntry(entry, holder);
                     }
                     if (isGenuinelyEmptyConstraintBlock(metaMap)) {
-                        holder.registerProblem(
-                            metaMap,
-                            StvnDiagnosticFormatter.formatPlugin(
-                                "Empty type constraint block is invalid; remove '{}' or specify valid constraint facets",
-                                StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK
-                            ),
-                            ProblemHighlightType.GENERIC_ERROR,
-                            new RemoveElementQuickFix("Remove empty type constraint block")
-                        );
+                        registerEmptyConstraintBlockProblem(metaMap, schemaType, holder, isOnTheFly);
+                        return;
                     } else {
                         validateMetadataEntries(metaMap, schemaType, holder, isOnTheFly);
+                    }
+                }
+                if (isOnTheFly) {
+                    LocalQuickFix[] modeFixes = StvnFloatFacetQuickFixProvider.createRootFloatRepresentationSwitchFixes(schemaType);
+                    if (modeFixes.length > 0) {
+                        holder.registerProblem(schemaType, "", ProblemHighlightType.INFORMATION, modeFixes);
                     }
                 }
             }
@@ -455,7 +454,7 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                             StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK
                         ),
                         ProblemHighlightType.GENERIC_ERROR,
-                        new RemoveElementQuickFix("Remove empty type constraint block")
+                        StvnFloatFacetQuickFixProvider.createGenericRemoveEmptyMetadataBlockQuickFix(metaMap, true)
                     );
                     return;
                 }
@@ -1485,6 +1484,42 @@ public final class StvnMetadataFacetInspection extends LocalInspectionTool {
                     }
                 }
                 toDelete.delete();
+            }
+        }
+    }
+
+    private static void registerEmptyConstraintBlockProblem(
+            @NotNull MetadataMap metaMap,
+            @Nullable SchemaType schemaType,
+            @NotNull ProblemsHolder holder,
+            boolean isOnTheFly
+    ) {
+        LocalQuickFix[] floatFixes = StvnFloatFacetQuickFixProvider.createEmptyMetadataBlockFloatQuickFixes(
+            metaMap,
+            schemaType
+        );
+        LocalQuickFix[] fixes = floatFixes.length > 0
+            ? floatFixes
+            : new LocalQuickFix[]{
+                StvnFloatFacetQuickFixProvider.createGenericRemoveEmptyMetadataBlockQuickFix(metaMap, true)
+            };
+        holder.registerProblem(
+            metaMap,
+            StvnDiagnosticFormatter.formatPlugin(
+                "Empty type constraint block is invalid; remove '{}' or specify valid constraint facets",
+                StvnDiagnosticCodes.ERR_EMPTY_METADATA_BLOCK
+            ),
+            ProblemHighlightType.GENERIC_ERROR,
+            fixes
+        );
+        if (isOnTheFly
+                && floatFixes.length > 0
+                && schemaType != null
+                && schemaType.getSchemaConstructor() != null
+                && schemaType.getSchemaConstructor().getAtomicType() != null) {
+            var atomicType = schemaType.getSchemaConstructor().getAtomicType();
+            if (atomicType.getTextRange().getStartOffset() > metaMap.getTextRange().getEndOffset()) {
+                holder.registerProblem(atomicType, "", ProblemHighlightType.INFORMATION, floatFixes);
             }
         }
     }

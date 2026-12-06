@@ -415,11 +415,20 @@ public final class StvnSumTagRedundancyPsiBridge {
                 out
             );
         } else if (irVal instanceof StvnValue.StvnMap mapVal && collPsi.getMapLiteral() != null) {
-            List<Value> psiChildren = collPsi.getMapLiteral().getValueList();
+            List<org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.MapEntrySlots> validSlots = new ArrayList<>();
+            for (org.stvnadore.psi.MapEntry me : collPsi.getMapLiteral().getMapEntryList()) {
+                var s = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(me);
+                if (s != null) {
+                    validSlots.add(s);
+                }
+            }
             var entries = mapVal.entries();
-            for (int i = 0; i < psiChildren.size() / 2 && i < entries.size(); i++) {
-                collectSlotsRecursive(psiChildren.get(i * 2), entries.get(i).key(), fileText, catalog, activeErrors, out);
-                collectSlotsRecursive(psiChildren.get(i * 2 + 1), entries.get(i).value(), fileText, catalog, activeErrors, out);
+            for (int i = 0; i < validSlots.size() && i < entries.size(); i++) {
+                var slots = validSlots.get(i);
+                if (slots.keyValue() != null) {
+                    collectSlotsRecursive(slots.keyValue(), entries.get(i).key(), fileText, catalog, activeErrors, out);
+                }
+                collectSlotsRecursive(slots.mappedValue(), entries.get(i).value(), fileText, catalog, activeErrors, out);
             }
         }
     }
@@ -829,11 +838,20 @@ public final class StvnSumTagRedundancyPsiBridge {
                     mapPsiValuesSimple(ch.get(i), els.get(i), out);
                 }
             } else if (irVal instanceof StvnValue.StvnMap map && coll.getMapLiteral() != null) {
-                List<Value> ch = coll.getMapLiteral().getValueList();
+                List<org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.MapEntrySlots> validSlots = new ArrayList<>();
+                for (org.stvnadore.psi.MapEntry me : coll.getMapLiteral().getMapEntryList()) {
+                    var s = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(me);
+                    if (s != null) {
+                        validSlots.add(s);
+                    }
+                }
                 var entries = map.entries();
-                for (int i = 0; i < ch.size() / 2 && i < entries.size(); i++) {
-                    mapPsiValuesSimple(ch.get(i * 2), entries.get(i).key(), out);
-                    mapPsiValuesSimple(ch.get(i * 2 + 1), entries.get(i).value(), out);
+                for (int i = 0; i < validSlots.size() && i < entries.size(); i++) {
+                    var slots = validSlots.get(i);
+                    if (slots.keyValue() != null) {
+                        mapPsiValuesSimple(slots.keyValue(), entries.get(i).key(), out);
+                    }
+                    mapPsiValuesSimple(slots.mappedValue(), entries.get(i).value(), out);
                 }
             }
         }

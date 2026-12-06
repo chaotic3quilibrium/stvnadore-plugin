@@ -303,13 +303,13 @@ public final class StvnCapacitySplitAndMapEntryIntentionsTest extends BasePlatfo
             myFixture.disableInspections(seqInsp);
         }
 
-        // 2. Truncate & Widen quick-fixes + IntentionPreviewInfo.DIFF on :Map literal
+        // 2. Truncate & Widen quick-fixes + IntentionPreviewInfo.DIFF on :Map literal (and yield on explicit #maxSize overflow)
         myFixture.enableInspections(mapInsp);
         try {
-            String mapLitDoc = """
+            String explicitOverflowMapDoc = """
                 {
                   :meta {
-                    #name   "map_lit_fix"
+                    #name   "map_lit_overflow"
                     #domain "capacity"
                     #kind   #BODY
                   }
@@ -320,10 +320,27 @@ public final class StvnCapacitySplitAndMapEntryIntentionsTest extends BasePlatfo
                   :body {["a" 1] ["b" 2] ["c" 3]}
                 }
                 """;
+            myFixture.configureByText("map_lit_overflow.capacity.stvn", explicitOverflowMapDoc);
+            assertTrue("Explicit #maxSize overflow must yield PW004 to fatal E017", collectPw004Warnings().isEmpty());
+
+            String mapLitDoc = """
+                {
+                  :meta {
+                    #name   "map_lit_fix"
+                    #domain "capacity"
+                    #kind   #BODY
+                  }
+                  :defs {
+                    :TinyMap :Map({ #maxSize 16 } :String :Int)
+                  }
+                  :type :TinyMap
+                  :body {["a" 1] ["b" 2] ["c" 3]}
+                }
+                """;
             PsiFile mapFile = myFixture.configureByText("map_lit_fix.capacity.stvn", mapLitDoc);
             var pw004 = collectPw004Warnings();
             assertEquals(1, pw004.size());
-            assertTrue(pw004.get(0).getDescription().contains("Map literal entry count (3) exceeds declared schema capacity (2 entries)"));
+            assertTrue(pw004.get(0).getDescription().contains("Map literal entry count (3) exceeds configured capacity threshold (2 entries)"));
 
             myFixture.getEditor().getCaretModel().moveToOffset(mapFile.getText().indexOf("[\"a\" 1]"));
             IntentionAction truncateMap = myFixture.findSingleIntention("Truncate map literal to 2 entries");

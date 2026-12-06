@@ -289,12 +289,12 @@ public final class StvnGauntletV11Batch2PluginRemediationTest extends BasePlatfo
         assertFalse("Expected '[1]' exemplar quick-fix on empty :PilotHistory []", seqFixes.isEmpty());
         assertTrue(myFixture.getIntentionPreviewText(seqFixes.get(0)).contains("[1]"));
 
-        // Slot 1: :ChannelMap {} -> '{ ["example" 1] }'
+        // Slot 1: :ChannelMap {} -> '{["example" 1]}'
         int slot1 = docText.indexOf("{}", bodyIdx) + 1;
         myFixture.getEditor().getCaretModel().moveToOffset(slot1);
-        List<IntentionAction> mapFixes = myFixture.filterAvailableIntentions("Replace with exemplar value '{ [\"example\" 1] }'");
+        List<IntentionAction> mapFixes = myFixture.filterAvailableIntentions("Replace with exemplar value '{[\"example\" 1]}'");
         assertFalse("Expected map exemplar quick-fix on empty :ChannelMap {}", mapFixes.isEmpty());
-        assertTrue(myFixture.getIntentionPreviewText(mapFixes.get(0)).contains("{ [\"example\" 1] }"));
+        assertTrue(myFixture.getIntentionPreviewText(mapFixes.get(0)).contains("{[\"example\" 1]}"));
 
         // Slot 2: :CoordPair () -> '(1 #TRUE)'
         int slot2 = docText.indexOf("()", bodyIdx) + 1;

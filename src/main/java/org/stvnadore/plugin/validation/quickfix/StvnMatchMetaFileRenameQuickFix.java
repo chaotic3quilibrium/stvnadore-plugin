@@ -14,6 +14,8 @@ import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
 
+import java.util.Objects;
+
 /**
  * Primary atomic quick-fix ({@link PriorityAction.Priority#TOP}) offered on every mismatching
  * {@code :meta} identity facet ({@code #name}, {@code #domain}, {@code #kind}) whenever {@code >= 2}
@@ -75,7 +77,7 @@ public final class StvnMatchMetaFileRenameQuickFix extends LocalQuickFixAndInten
         }
         var summary = StvnFileRenameExecutor.resolveMetaIdentitySummary(file);
         return summary != null
-            && summary.mismatchedComponentCount() >= 2
+            && (summary.mismatchedComponentCount() >= 2 || summary.invalidFilenameStem())
             && !file.getName().equals(summary.targetFileName());
     }
 
@@ -115,5 +117,22 @@ public final class StvnMatchMetaFileRenameQuickFix extends LocalQuickFixAndInten
             getText(),
             null
         );
+    }
+
+    @Override
+    public boolean equals(@Nullable Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof StvnMatchMetaFileRenameQuickFix other)) {
+            return false;
+        }
+        return Objects.equals(getStartElement(), other.getStartElement())
+            && Objects.equals(previewTargetFileName, other.previewTargetFileName);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(getStartElement(), previewTargetFileName);
     }
 }

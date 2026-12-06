@@ -20,9 +20,10 @@
 
 <p><b>Payload and Constant Literal Scope (Optional):</b></p>
 <p>
-  When <b>Inspect map literals in body payloads and constants</b> is enabled, flags <code>{ [key value] ... }</code> map literals
-  in <code>:body</code> and <code>#CONST</code> definitions whose entry count exceeds the active bound (<code>PW004</code>),
-  offering quick-fixes to truncate excess entries or widen the governing <code>:Map</code> schema <code>#maxSize</code>.
+  When <b>Inspect map literals in body payloads and constants</b> is enabled, flags <code>{[key value]}</code> map literals
+  in <code>:body</code> and <code>#CONST</code> definitions whose entry count exceeds the configured soft threshold
+  while remaining within legal schema <code>#maxSize</code> bounds (<code>PW004</code>), yielding to fatal compiler diagnostic
+  <code>E017-ERR_CAPACITY_OVERFLOW</code> whenever <code>#maxSize</code> is exceeded.
 </p>
 
 <p><b>Example (Violation):</b></p>

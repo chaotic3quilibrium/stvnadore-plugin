@@ -925,6 +925,7 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         myFixture.doHighlighting();
 
         List<String> slot10Labels = myFixture.getAllQuickFixes().stream()
+            .filter(a -> a.isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()))
             .map(IntentionAction::getText)
             .toList();
         assertEquals(
@@ -951,6 +952,7 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         myFixture.doHighlighting();
 
         List<String> slot11Labels = myFixture.getAllQuickFixes().stream()
+            .filter(a -> a.isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()))
             .map(IntentionAction::getText)
             .toList();
         assertEquals(
@@ -979,6 +981,7 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         myFixture.doHighlighting();
 
         List<String> narrowLabels = myFixture.getAllQuickFixes().stream()
+            .filter(a -> a.isAvailable(getProject(), myFixture.getEditor(), myFixture.getFile()))
             .map(IntentionAction::getText)
             .toList();
         assertEquals(

@@ -25,7 +25,9 @@ import org.stvnadore.psi.DefsEntry;
 import org.stvnadore.psi.EnumDef;
 import org.stvnadore.psi.IncludeStmt;
 import org.stvnadore.psi.ListLiteral;
+import org.stvnadore.psi.MapEntry;
 import org.stvnadore.psi.MapLiteral;
+import org.stvnadore.plugin.psi.StvnMapEntryPsiUtil;
 import org.stvnadore.psi.MetaBlock;
 import org.stvnadore.psi.MetaEntry;
 import org.stvnadore.psi.MetadataEntry;
@@ -116,7 +118,8 @@ public final class StvnContainerLayoutUtil {
 
     private record MapEntrySlice(
         ASTNode lbrack,
-        Value keyValue,
+        PsiElement keyElement,
+        @Nullable Value keyValue,
         Value entryValue,
         ASTNode rbrack
     ) {
@@ -369,14 +372,16 @@ public final class StvnContainerLayoutUtil {
         MapEntrySlice targetSlice = findEnclosingMapEntrySlice(mapLit, caretOffset);
         if (targetSlice == null
                 || !isSingleLineSpan(chars, targetSlice.lbrack(), targetSlice.rbrack())
-                || PsiTreeUtil.hasErrorElements(targetSlice.keyValue())
+                || PsiTreeUtil.hasErrorElements(targetSlice.keyElement())
                 || PsiTreeUtil.hasErrorElements(targetSlice.entryValue())
                 || !isRangeCommentAndFenceFree(mapLit.getNode(), targetSlice.lbrack(), targetSlice.rbrack())) {
             return null;
         }
         PriorityAction.Priority priority = computeSingleMapEntryPriority(file, caretOffset, targetSlice);
         if (isSingleLineSpan(chars, mapOpen, mapClose)) {
-            if (PsiTreeUtil.hasErrorElements(mapLit) || !isRangeCommentAndFenceFree(mapLit.getNode(), mapOpen, mapClose)) {
+            if (PsiTreeUtil.hasErrorElements(mapLit)
+                    || hasInvalidMapEntries(mapLit)
+                    || !isRangeCommentAndFenceFree(mapLit.getNode(), mapOpen, mapClose)) {
                 return null;
             }
             List<MapEntrySlice> slices = listMapEntrySlices(mapLit);
@@ -444,7 +449,7 @@ public final class StvnContainerLayoutUtil {
         MapEntrySlice slice = findEnclosingMapEntrySlice(mapLit, caretOffset);
         if (slice == null
                 || isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())
-                || PsiTreeUtil.hasErrorElements(slice.keyValue())
+                || PsiTreeUtil.hasErrorElements(slice.keyElement())
                 || PsiTreeUtil.hasErrorElements(slice.entryValue())) {
             return null;
         }
@@ -491,7 +496,7 @@ public final class StvnContainerLayoutUtil {
             if (!(cur instanceof MapLiteral mapLit) || !isCaretWithinContainerBounds(mapLit, caretOffset)) {
                 continue;
             }
-            if (PsiTreeUtil.hasErrorElements(mapLit)) {
+            if (PsiTreeUtil.hasErrorElements(mapLit) || hasInvalidMapEntries(mapLit)) {
                 return null;
             }
             ASTNode open = findOpenDelim(mapLit);
@@ -572,7 +577,7 @@ public final class StvnContainerLayoutUtil {
             if (!(cur instanceof MapLiteral mapLit) || !isCaretWithinContainerBounds(mapLit, caretOffset)) {
                 continue;
             }
-            if (PsiTreeUtil.hasErrorElements(mapLit)) {
+            if (PsiTreeUtil.hasErrorElements(mapLit) || hasInvalidMapEntries(mapLit)) {
                 return null;
             }
             ASTNode open = findOpenDelim(mapLit);
@@ -619,6 +624,9 @@ public final class StvnContainerLayoutUtil {
     }
 
     private static @Nullable CollapseMetrics analyzeAllMultiLineMapEntries(MapLiteral mapLit, CharSequence chars) {
+        if (hasInvalidMapEntries(mapLit)) {
+            return null;
+        }
         List<MapEntrySlice> slices = listMapEntrySlices(mapLit);
         if (slices.isEmpty()) {
             return null;
@@ -629,7 +637,7 @@ public final class StvnContainerLayoutUtil {
         for (MapEntrySlice slice : slices) {
             if (!isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())) {
                 hasMultiLine = true;
-                if (PsiTreeUtil.hasErrorElements(slice.keyValue())
+                if (PsiTreeUtil.hasErrorElements(slice.keyElement())
                         || PsiTreeUtil.hasErrorElements(slice.entryValue())) {
                     return null;
                 }
@@ -721,7 +729,8 @@ public final class StvnContainerLayoutUtil {
             if (atNode == slice.lbrack() || atNode == slice.rbrack()) {
                 return PriorityAction.Priority.HIGH;
             }
-            if (atNode.getElementType() == TokenType.WHITE_SPACE && at.getParent() instanceof MapLiteral) {
+            if (atNode.getElementType() == TokenType.WHITE_SPACE
+                    && (at.getParent() instanceof MapLiteral || at.getParent() instanceof MapEntry)) {
                 return PriorityAction.Priority.HIGH;
             }
         }
@@ -751,7 +760,8 @@ public final class StvnContainerLayoutUtil {
                 ASTNode atNode = at.getNode();
                 if (atNode == enclosingSlice.lbrack()
                         || atNode == enclosingSlice.rbrack()
-                        || (atNode.getElementType() == TokenType.WHITE_SPACE && at.getParent() == mapLit)) {
+                        || (atNode.getElementType() == TokenType.WHITE_SPACE
+                            && (at.getParent() == mapLit || at.getParent() instanceof MapEntry))) {
                     return PriorityAction.Priority.NORMAL;
                 }
             }
@@ -859,7 +869,7 @@ public final class StvnContainerLayoutUtil {
         } else if (parent instanceof MapLiteral map) {
             for (MapEntrySlice slice : listMapEntrySlices(map)) {
                 if (!isSingleLineSpan(chars, slice.lbrack(), slice.rbrack())
-                        && !PsiTreeUtil.hasErrorElements(slice.keyValue())
+                        && !PsiTreeUtil.hasErrorElements(slice.keyElement())
                         && !PsiTreeUtil.hasErrorElements(slice.entryValue())) {
                     CollapseMetrics m = analyzeCollapseWindow(
                         map.getNode(),
@@ -1020,6 +1030,9 @@ public final class StvnContainerLayoutUtil {
             );
         }
         if (container instanceof MapLiteral map) {
+            if (hasInvalidMapEntries(map)) {
+                return null;
+            }
             List<MapEntrySlice> slices = listMapEntrySlices(map);
             if (slices.isEmpty()) {
                 return null;
@@ -1027,7 +1040,7 @@ public final class StvnContainerLayoutUtil {
             StringBuilder sb = new StringBuilder(StvnVocabulary.DELIM_OPEN_BRACE);
             for (MapEntrySlice slice : slices) {
                 boolean sliceCollapsible = isRangeCommentAndFenceFree(map.getNode(), slice.lbrack(), slice.rbrack())
-                    && isSingleLineSpan(chars, slice.keyValue().getNode(), slice.keyValue().getNode())
+                    && isSingleLineSpan(chars, slice.keyElement().getNode(), slice.keyElement().getNode())
                     && isSingleLineSpan(chars, slice.entryValue().getNode(), slice.entryValue().getNode());
                 sb.append('\n').append(childIndent);
                 if (sliceCollapsible) {
@@ -1127,6 +1140,9 @@ public final class StvnContainerLayoutUtil {
             );
         }
         if (container instanceof MapLiteral map) {
+            if (hasInvalidMapEntries(map)) {
+                return null;
+            }
             List<MapEntrySlice> slices = listMapEntrySlices(map);
             StringBuilder sb = new StringBuilder(StvnVocabulary.DELIM_OPEN_BRACE);
             for (int i = 0; i < slices.size(); i++) {
@@ -1375,8 +1391,11 @@ public final class StvnContainerLayoutUtil {
     }
 
     private static String renderCollapsedMapEntry(MapEntrySlice slice, boolean escapeNonAscii) {
+        String keyStr = slice.keyValue() != null
+            ? renderCollapsedValue(slice.keyValue(), escapeNonAscii)
+            : slice.keyElement().getText().trim();
         return StvnVocabulary.DELIM_OPEN_BRACKET
-            + renderCollapsedValue(slice.keyValue(), escapeNonAscii)
+            + keyStr
             + " "
             + renderCollapsedValue(slice.entryValue(), escapeNonAscii)
             + StvnVocabulary.DELIM_CLOSE_BRACKET;
@@ -1384,9 +1403,14 @@ public final class StvnContainerLayoutUtil {
 
     private static String renderExpandedMapEntrySlice(MapEntrySlice slice, String sliceIndent) {
         String slotIndent = sliceIndent + INDENT_STEP;
-        String keyRendered = isSubtreeCommentAndFenceFree(slice.keyValue().getNode())
-            ? renderCollapsedValue(slice.keyValue(), false)
-            : reindentMultiLineValueText(slice.keyValue(), slotIndent);
+        String keyRendered;
+        if (slice.keyValue() != null) {
+            keyRendered = isSubtreeCommentAndFenceFree(slice.keyValue().getNode())
+                ? renderCollapsedValue(slice.keyValue(), false)
+                : reindentMultiLineValueText(slice.keyValue(), slotIndent);
+        } else {
+            keyRendered = slice.keyElement().getText().trim();
+        }
         String valRendered = isSubtreeCommentAndFenceFree(slice.entryValue().getNode())
             ? renderCollapsedValue(slice.entryValue(), false)
             : reindentMultiLineValueText(slice.entryValue(), slotIndent);
@@ -1690,30 +1714,28 @@ public final class StvnContainerLayoutUtil {
         return true;
     }
 
+    private static boolean hasInvalidMapEntries(MapLiteral map) {
+        for (MapEntry entry : map.getMapEntryList()) {
+            if (StvnMapEntryPsiUtil.extractSlots(entry) == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static List<MapEntrySlice> listMapEntrySlices(MapLiteral map) {
         List<MapEntrySlice> result = new ArrayList<>();
-        ASTNode open = map.getNode().findChildByType(StvnTypes.LBRACE);
-        ASTNode close = findLastDirectAstChild(map.getNode(), StvnTypes.RBRACE);
-        if (open == null || close == null) {
-            return result;
-        }
-        ASTNode cur = open.getTreeNext();
-        while (cur != null && cur != close) {
-            if (cur.getElementType() == StvnTypes.LBRACK) {
-                ASTNode lbrack = cur;
-                ASTNode keyNode = nextNonWsAstSibling(lbrack);
-                ASTNode valNode = keyNode != null ? nextNonWsAstSibling(keyNode) : null;
-                ASTNode rbrack = valNode != null ? nextNonWsAstSibling(valNode) : null;
-                if (keyNode != null && valNode != null && rbrack != null
-                        && rbrack.getElementType() == StvnTypes.RBRACK
-                        && keyNode.getPsi() instanceof Value keyPsi
-                        && valNode.getPsi() instanceof Value valPsi) {
-                    result.add(new MapEntrySlice(lbrack, keyPsi, valPsi, rbrack));
-                    cur = rbrack.getTreeNext();
-                    continue;
-                }
+        for (MapEntry entry : map.getMapEntryList()) {
+            var slots = StvnMapEntryPsiUtil.extractSlots(entry);
+            if (slots != null) {
+                result.add(new MapEntrySlice(
+                    slots.lbrack(),
+                    slots.keyElement(),
+                    slots.keyValue(),
+                    slots.mappedValue(),
+                    slots.rbrack()
+                ));
             }
-            cur = cur.getTreeNext();
         }
         return result;
     }

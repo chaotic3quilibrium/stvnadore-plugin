@@ -17,13 +17,17 @@ import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
+import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.plugin.validation.RemoveRedundantFacetQuickFix;
 import org.stvnadore.plugin.validation.StvnMetadataFacetInsertionUtil;
 import org.stvnadore.plugin.validation.StvnMetadataOrderInspection;
+import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.MetadataEntry;
 import org.stvnadore.psi.MetadataMap;
 import org.stvnadore.psi.SchemaType;
 import org.stvnadore.psi.StvnTypes;
+import org.stvnadore.psi.TypeDefinition;
+import org.stvnadore.psi.TypeEntry;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -281,6 +285,304 @@ public final class StvnFloatFacetQuickFixProvider {
         return fixes.toArray(LocalQuickFix.EMPTY_ARRAY);
     }
 
+    /**
+     * Resolves the {@link SchemaType} directly governed by {@code metaMap}, or {@code null} when
+     * {@code metaMap} stands alone without a following schema type.
+     *
+     * @param metaMap metadata map PSI node
+     * @return governed {@link SchemaType}, or {@code null}
+     */
+    public static @Nullable SchemaType resolveGovernedSchemaType(@NotNull MetadataMap metaMap) {
+        PsiElement parent = metaMap.getParent();
+        if (parent instanceof SchemaType st) {
+            return st;
+        }
+        if (parent instanceof TypeDefinition td) {
+            return td.getSchemaType();
+        }
+        if (parent instanceof TypeEntry te) {
+            return te.getSchemaType();
+        }
+        if (parent instanceof ConstantDefinition cd) {
+            return cd.getSchemaType();
+        }
+        return null;
+    }
+
+    /**
+     * Builds the ordered three-option {@code :Float} representation menu for an empty {@code {}}
+     * {@link MetadataMap} ({@code E003-ERR_EMPTY_METADATA_BLOCK}) when {@code ownerSchema} is a
+     * primary-section, non-{@code #CONST} direct primitive {@code :Float} schema:
+     * <ol>
+     *   <li>{@code Configure as 32-bit IEEE-754 ':Float' ('{ #size 32 }')} ({@link PriorityAction.Priority#TOP})</li>
+     *   <li>{@code Configure as arbitrary-precision decimal ':Float' ('{ #exact }')} ({@link PriorityAction.Priority#HIGH})</li>
+     *   <li>{@code Use default 64-bit ':Float' (remove empty '{}')} ({@link PriorityAction.Priority#NORMAL})</li>
+     * </ol>
+     * Returns an empty array for {@code #CONST {} :Float}, secondary root sections, and all non-{@code :Float}
+     * schemas so callers fall back to generic empty-block removal.
+     *
+     * @param emptyMetaMap offending empty {@code {}} metadata map
+     * @param ownerSchema  governed schema type, or {@code null}
+     * @return three-option {@code :Float} quick-fix array, or empty array when ineligible
+     */
+    public static LocalQuickFix @NotNull [] createEmptyMetadataBlockFloatQuickFixes(
+            @NotNull MetadataMap emptyMetaMap,
+            @Nullable SchemaType ownerSchema
+    ) {
+        if (ownerSchema == null
+                || !isDirectPrimitiveFloatSchema(ownerSchema)
+                || StvnMetaTemplateUtil.isInSecondaryRootSection(emptyMetaMap)
+                || PsiTreeUtil.getParentOfType(emptyMetaMap, ConstantDefinition.class, false) != null
+                || PsiTreeUtil.getParentOfType(ownerSchema, ConstantDefinition.class, false) != null) {
+            return LocalQuickFix.EMPTY_ARRAY;
+        }
+        return new LocalQuickFix[]{
+            new ConfigureEmptyMetadataFloatModeQuickFix(
+                emptyMetaMap,
+                StvnVocabulary.FACET_KW_SIZE + " 32",
+                "Configure as 32-bit IEEE-754 '" + StvnVocabulary.TYPE_FLOAT
+                    + "' ('{ " + StvnVocabulary.FACET_KW_SIZE + " 32 }')",
+                "Configure empty metadata block as 32-bit IEEE-754 " + StvnVocabulary.TYPE_FLOAT,
+                PriorityAction.Priority.TOP
+            ),
+            new ConfigureEmptyMetadataFloatModeQuickFix(
+                emptyMetaMap,
+                StvnVocabulary.FACET_KW_EXACT,
+                "Configure as arbitrary-precision decimal '" + StvnVocabulary.TYPE_FLOAT
+                    + "' ('{ " + StvnVocabulary.FACET_KW_EXACT + " }')",
+                "Configure empty metadata block as arbitrary-precision decimal " + StvnVocabulary.TYPE_FLOAT,
+                PriorityAction.Priority.HIGH
+            ),
+            new RemoveEmptyMetadataBlockQuickFix(
+                emptyMetaMap,
+                "Use default 64-bit '" + StvnVocabulary.TYPE_FLOAT + "' (remove empty '{}')",
+                "Use default 64-bit " + StvnVocabulary.TYPE_FLOAT,
+                PriorityAction.Priority.NORMAL
+            )
+        };
+    }
+
+    /**
+     * Creates a {@code IntentionPreviewInfo.DIFF}-safe quick-fix that removes a generic empty
+     * type constraint block {@code {}} ({@code E003-ERR_EMPTY_METADATA_BLOCK}).
+     *
+     * @param emptyMetaMap offending empty {@code {}} metadata map
+     * @param typeConstraintContext {@code true} when attached to a type or constant constraint block
+     *                              ({@code "Remove empty type constraint block '{}'"}), or {@code false}
+     *                              for a standalone {@code :type {}} metadata block
+     * @return preview-safe {@link LocalQuickFix}
+     */
+    public static @NotNull LocalQuickFix createGenericRemoveEmptyMetadataBlockQuickFix(
+            @NotNull MetadataMap emptyMetaMap,
+            boolean typeConstraintContext
+    ) {
+        String text = typeConstraintContext
+            ? "Remove empty type constraint block '{}'"
+            : "Remove empty metadata block '{}'";
+        String family = typeConstraintContext
+            ? "Remove empty type constraint block"
+            : "Remove empty metadata block";
+        return new RemoveEmptyMetadataBlockQuickFix(emptyMetaMap, text, family, PriorityAction.Priority.TOP);
+    }
+
+    /**
+     * Checks whether {@code schemaType} is eligible for non-error root {@code :Float} representation
+     * switching ({@code 64-bit IEEE-754 default} vs. {@code #size 32} vs. {@code #exact}).
+     *
+     * @param schemaType candidate schema type
+     * @return {@code true} when {@code schemaType} is a healthy root {@code :Float} outside {@code #CONST}
+     */
+    public static boolean isEligibleRootFloatModeSwitchTarget(@Nullable SchemaType schemaType) {
+        if (!isDirectPrimitiveFloatSchema(schemaType) || schemaType == null) {
+            return false;
+        }
+        if (StvnMetaTemplateUtil.isInSecondaryRootSection(schemaType)
+                || PsiTreeUtil.getParentOfType(schemaType, ConstantDefinition.class, false) != null) {
+            return false;
+        }
+        MetadataMap metaMap = schemaType.getMetadataMap();
+        if (metaMap == null) {
+            return true;
+        }
+        if (PsiTreeUtil.hasErrorElements(metaMap)) {
+            return false;
+        }
+        List<MetadataEntry> entries = metaMap.getMetadataEntryList();
+        if (entries.isEmpty()) {
+            return false;
+        }
+        int sizeCount = 0;
+        int exactCount = 0;
+        MetadataEntry singleSizeEntry = null;
+        MetadataEntry singleExactEntry = null;
+        for (MetadataEntry entry : entries) {
+            if (isSizeEntry(entry)) {
+                sizeCount++;
+                singleSizeEntry = entry;
+            }
+            if (isExactEntry(entry)) {
+                exactCount++;
+                singleExactEntry = entry;
+            }
+        }
+        if (sizeCount > 1 || exactCount > 1 || (sizeCount > 0 && exactCount > 0)) {
+            return false;
+        }
+        if (singleSizeEntry != null) {
+            BigInteger parsedSize = resolveFloatSizeArgument(singleSizeEntry);
+            if (!SIZE_32.equals(parsedSize)) {
+                return false;
+            }
+        }
+        if (singleExactEntry != null) {
+            if (singleExactEntry.getMetadataValue() != null
+                    || PsiTreeUtil.findChildOfType(
+                        singleExactEntry,
+                        org.stvnadore.psi.StandaloneFacetIllegalArg.class
+                    ) != null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Builds {@code IntentionPreviewInfo.DIFF}-safe representation-switching actions for a valid
+     * root {@code :Float} {@link SchemaType} (unadorned 64-bit default, {@code #size 32}, or {@code #exact}),
+     * filtering out any target mode that would invalidate existing sibling bounds or {@code #maxSize}.
+     *
+     * @param schemaType target root {@code :Float} schema type
+     * @return ordered array of representation-switching quick-fixes, or empty array when ineligible
+     */
+    public static LocalQuickFix @NotNull [] createRootFloatRepresentationSwitchFixes(@NotNull SchemaType schemaType) {
+        if (!isEligibleRootFloatModeSwitchTarget(schemaType)) {
+            return LocalQuickFix.EMPTY_ARRAY;
+        }
+        MetadataMap metaMap = schemaType.getMetadataMap();
+        if (metaMap == null) {
+            return new LocalQuickFix[]{
+                new ConfigureRootFloatModeQuickFix(
+                    schemaType,
+                    StvnVocabulary.FACET_KW_SIZE,
+                    StvnVocabulary.FACET_KW_SIZE + " 32",
+                    "Configure as 32-bit IEEE-754 '" + StvnVocabulary.TYPE_FLOAT
+                        + "' ('" + StvnVocabulary.FACET_KW_SIZE + " 32')",
+                    "Configure " + StvnVocabulary.TYPE_FLOAT + " as 32-bit IEEE-754",
+                    PriorityAction.Priority.HIGH
+                ),
+                new ConfigureRootFloatModeQuickFix(
+                    schemaType,
+                    StvnVocabulary.FACET_KW_EXACT,
+                    StvnVocabulary.FACET_KW_EXACT,
+                    "Configure as arbitrary-precision decimal '" + StvnVocabulary.TYPE_FLOAT
+                        + "' ('" + StvnVocabulary.FACET_KW_EXACT + "')",
+                    "Configure " + StvnVocabulary.TYPE_FLOAT + " as arbitrary-precision decimal",
+                    PriorityAction.Priority.NORMAL
+                )
+            };
+        }
+
+        MetadataEntry sizeEntry = findFirstSizeEntry(metaMap);
+        MetadataEntry exactEntry = findFirstExactEntry(metaMap);
+        boolean hasContinuousOnlyBound = hasContinuousOnlyFloatBound(metaMap);
+        boolean hasExactOnlyMax = hasExactOnlyMaxSize(metaMap);
+
+        if (sizeEntry == null && exactEntry == null) {
+            if (hasExactOnlyMax) {
+                return LocalQuickFix.EMPTY_ARRAY;
+            }
+            List<LocalQuickFix> fixes = new ArrayList<>(2);
+            fixes.add(new ConfigureRootFloatModeQuickFix(
+                schemaType,
+                StvnVocabulary.FACET_KW_SIZE,
+                StvnVocabulary.FACET_KW_SIZE + " 32",
+                "Configure as 32-bit IEEE-754 '" + StvnVocabulary.TYPE_FLOAT
+                    + "' ('" + StvnVocabulary.FACET_KW_SIZE + " 32')",
+                "Configure " + StvnVocabulary.TYPE_FLOAT + " as 32-bit IEEE-754",
+                PriorityAction.Priority.HIGH
+            ));
+            if (!hasContinuousOnlyBound) {
+                fixes.add(new ConfigureRootFloatModeQuickFix(
+                    schemaType,
+                    StvnVocabulary.FACET_KW_EXACT,
+                    StvnVocabulary.FACET_KW_EXACT,
+                    "Configure as arbitrary-precision decimal '" + StvnVocabulary.TYPE_FLOAT
+                        + "' ('" + StvnVocabulary.FACET_KW_EXACT + "')",
+                    "Configure " + StvnVocabulary.TYPE_FLOAT + " as arbitrary-precision decimal",
+                    PriorityAction.Priority.NORMAL
+                ));
+            }
+            return fixes.toArray(LocalQuickFix.EMPTY_ARRAY);
+        }
+
+        if (sizeEntry != null && exactEntry == null) {
+            if (hasExactOnlyMax) {
+                return LocalQuickFix.EMPTY_ARRAY;
+            }
+            String sizeSnippet = sizeEntry.getText().trim();
+            List<LocalQuickFix> fixes = new ArrayList<>(2);
+            fixes.add(new UseDefault64BitFloatQuickFix(sizeEntry, sizeSnippet, true));
+            if (!hasContinuousOnlyBound) {
+                fixes.add(new ReplaceFloatSizeWithExactQuickFix(sizeEntry, sizeSnippet, true));
+            }
+            return fixes.toArray(LocalQuickFix.EMPTY_ARRAY);
+        }
+
+        if (exactEntry != null && sizeEntry == null) {
+            if (hasExactOnlyMax) {
+                return LocalQuickFix.EMPTY_ARRAY;
+            }
+            String exactSnippet = exactEntry.getText().trim();
+            return new LocalQuickFix[]{
+                new UseDefault64BitFloatQuickFix(exactEntry, exactSnippet, true),
+                new ReplaceExactWithFloatSize32QuickFix(exactEntry, exactSnippet)
+            };
+        }
+
+        return LocalQuickFix.EMPTY_ARRAY;
+    }
+
+    private static boolean isCaretWithinEnclosingSchema(@Nullable Editor editor, @NotNull PsiElement startElement) {
+        if (editor == null) {
+            return true;
+        }
+        SchemaType enclosingSchema = startElement instanceof SchemaType st
+            ? st
+            : PsiTreeUtil.getParentOfType(startElement, SchemaType.class, false);
+        return enclosingSchema != null && enclosingSchema.getTextRange().containsOffset(editor.getCaretModel().getOffset());
+    }
+
+    private static void deleteEmptyMetadataMapFromDocument(@NotNull Document doc, @NotNull MetadataMap map) {
+        int mapStart = map.getTextRange().getStartOffset();
+        int mapEnd = map.getTextRange().getEndOffset();
+        CharSequence seq = doc.getCharsSequence();
+        int lineNum = doc.getLineNumber(mapStart);
+        int lineStart = doc.getLineStartOffset(lineNum);
+        int lineEnd = doc.getLineEndOffset(lineNum);
+        String prefix = seq.subSequence(lineStart, mapStart).toString();
+        String suffix = seq.subSequence(mapEnd, lineEnd).toString();
+        int delStart = mapStart;
+        int delEnd = mapEnd;
+        if (prefix.isBlank() && suffix.isBlank()) {
+            if (lineEnd + 1 < seq.length() && seq.charAt(lineEnd) == '\r' && seq.charAt(lineEnd + 1) == '\n') {
+                delStart = lineStart;
+                delEnd = lineEnd + 2;
+            } else if (lineEnd < seq.length() && seq.charAt(lineEnd) == '\n') {
+                delStart = lineStart;
+                delEnd = lineEnd + 1;
+            } else if (delStart > 0 && seq.charAt(delStart - 1) == ' ') {
+                delStart--;
+            }
+        } else if (delStart > 0 && seq.charAt(delStart - 1) == ' ' && delEnd < seq.length() && seq.charAt(delEnd) == ' ') {
+            delStart--;
+        } else if (delEnd < seq.length() && seq.charAt(delEnd) == ' ') {
+            delEnd++;
+        } else if (delStart > 0 && seq.charAt(delStart - 1) == ' ') {
+            delStart--;
+        }
+        doc.deleteString(delStart, delEnd);
+    }
+
     private static final class ChangeFloatSizeTo32QuickFix extends LocalQuickFixAndIntentionActionOnPsiElement
             implements PriorityAction {
         @SafeFieldForPreview
@@ -352,10 +654,28 @@ public final class StvnFloatFacetQuickFixProvider {
             implements PriorityAction {
         @SafeFieldForPreview
         private final String sizeSnippet;
+        @SafeFieldForPreview
+        private final boolean caretScoped;
 
         UseDefault64BitFloatQuickFix(@NotNull MetadataEntry sizeEntry, String sizeSnippet) {
+            this(sizeEntry, sizeSnippet, false);
+        }
+
+        UseDefault64BitFloatQuickFix(@NotNull MetadataEntry sizeEntry, String sizeSnippet, boolean caretScoped) {
             super(sizeEntry);
             this.sizeSnippet = sizeSnippet;
+            this.caretScoped = caretScoped;
+        }
+
+        @Override
+        public boolean isAvailable(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            return startElement.isValid() && (!caretScoped || isCaretWithinEnclosingSchema(editor, startElement));
         }
 
         @Override
@@ -392,13 +712,14 @@ public final class StvnFloatFacetQuickFixProvider {
             if (!(obj instanceof UseDefault64BitFloatQuickFix other)) {
                 return false;
             }
-            return Objects.equals(getStartElement(), other.getStartElement())
+            return caretScoped == other.caretScoped
+                && Objects.equals(getStartElement(), other.getStartElement())
                 && Objects.equals(sizeSnippet, other.sizeSnippet);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(getStartElement(), sizeSnippet);
+            return Objects.hash(getStartElement(), sizeSnippet, caretScoped);
         }
     }
 
@@ -406,10 +727,28 @@ public final class StvnFloatFacetQuickFixProvider {
             implements PriorityAction {
         @SafeFieldForPreview
         private final String sizeSnippet;
+        @SafeFieldForPreview
+        private final boolean caretScoped;
 
         ReplaceFloatSizeWithExactQuickFix(@NotNull MetadataEntry sizeEntry, String sizeSnippet) {
+            this(sizeEntry, sizeSnippet, false);
+        }
+
+        ReplaceFloatSizeWithExactQuickFix(@NotNull MetadataEntry sizeEntry, String sizeSnippet, boolean caretScoped) {
             super(sizeEntry);
             this.sizeSnippet = sizeSnippet;
+            this.caretScoped = caretScoped;
+        }
+
+        @Override
+        public boolean isAvailable(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            return startElement.isValid() && (!caretScoped || isCaretWithinEnclosingSchema(editor, startElement));
         }
 
         @Override
@@ -461,13 +800,14 @@ public final class StvnFloatFacetQuickFixProvider {
             if (!(obj instanceof ReplaceFloatSizeWithExactQuickFix other)) {
                 return false;
             }
-            return Objects.equals(getStartElement(), other.getStartElement())
+            return caretScoped == other.caretScoped
+                && Objects.equals(getStartElement(), other.getStartElement())
                 && Objects.equals(sizeSnippet, other.sizeSnippet);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(getStartElement(), sizeSnippet);
+            return Objects.hash(getStartElement(), sizeSnippet, caretScoped);
         }
     }
 
@@ -679,6 +1019,342 @@ public final class StvnFloatFacetQuickFixProvider {
         @Override
         public int hashCode() {
             return Objects.hashCode(getStartElement());
+        }
+    }
+
+    private static final class ConfigureEmptyMetadataFloatModeQuickFix
+            extends LocalQuickFixAndIntentionActionOnPsiElement implements PriorityAction {
+        @SafeFieldForPreview
+        private final String facetEntryText;
+        @SafeFieldForPreview
+        private final String label;
+        @SafeFieldForPreview
+        private final String familyName;
+        @SafeFieldForPreview
+        private final Priority priority;
+
+        ConfigureEmptyMetadataFloatModeQuickFix(
+                @NotNull MetadataMap emptyMetaMap,
+                String facetEntryText,
+                String label,
+                String familyName,
+                Priority priority
+        ) {
+            super(emptyMetaMap);
+            this.facetEntryText = facetEntryText;
+            this.label = label;
+            this.familyName = familyName;
+            this.priority = priority;
+        }
+
+        @Override
+        public @Nls @NotNull String getText() {
+            return label;
+        }
+
+        @Override
+        public @Nls @NotNull String getFamilyName() {
+            return familyName;
+        }
+
+        @Override
+        public @NotNull Priority getPriority() {
+            return priority;
+        }
+
+        @Override
+        public void invoke(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            MetadataMap map = startElement instanceof MetadataMap mm
+                ? mm
+                : PsiTreeUtil.getParentOfType(startElement, MetadataMap.class, false);
+            Document doc = file.getViewProvider().getDocument();
+            if (map == null || doc == null) {
+                return;
+            }
+            doc.replaceString(
+                map.getTextRange().getStartOffset(),
+                map.getTextRange().getEndOffset(),
+                "{ " + facetEntryText + " }"
+            );
+            PsiDocumentManager.getInstance(project).commitDocument(doc);
+        }
+
+        @Override
+        public boolean equals(@Nullable Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof ConfigureEmptyMetadataFloatModeQuickFix other)) {
+                return false;
+            }
+            return Objects.equals(getStartElement(), other.getStartElement())
+                && Objects.equals(facetEntryText, other.facetEntryText);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(getStartElement(), facetEntryText);
+        }
+    }
+
+    private static final class RemoveEmptyMetadataBlockQuickFix
+            extends LocalQuickFixAndIntentionActionOnPsiElement implements PriorityAction {
+        @SafeFieldForPreview
+        private final String label;
+        @SafeFieldForPreview
+        private final String familyName;
+        @SafeFieldForPreview
+        private final Priority priority;
+
+        RemoveEmptyMetadataBlockQuickFix(
+                @NotNull MetadataMap emptyMetaMap,
+                String label,
+                String familyName,
+                Priority priority
+        ) {
+            super(emptyMetaMap);
+            this.label = label;
+            this.familyName = familyName;
+            this.priority = priority;
+        }
+
+        @Override
+        public @Nls @NotNull String getText() {
+            return label;
+        }
+
+        @Override
+        public @Nls @NotNull String getFamilyName() {
+            return familyName;
+        }
+
+        @Override
+        public @NotNull Priority getPriority() {
+            return priority;
+        }
+
+        @Override
+        public void invoke(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            MetadataMap map = startElement instanceof MetadataMap mm
+                ? mm
+                : PsiTreeUtil.getParentOfType(startElement, MetadataMap.class, false);
+            Document doc = file.getViewProvider().getDocument();
+            if (map == null || doc == null) {
+                return;
+            }
+            deleteEmptyMetadataMapFromDocument(doc, map);
+            PsiDocumentManager.getInstance(project).commitDocument(doc);
+        }
+
+        @Override
+        public boolean equals(@Nullable Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof RemoveEmptyMetadataBlockQuickFix other)) {
+                return false;
+            }
+            return Objects.equals(getStartElement(), other.getStartElement())
+                && Objects.equals(label, other.label);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(getStartElement(), label);
+        }
+    }
+
+    private static final class ConfigureRootFloatModeQuickFix
+            extends LocalQuickFixAndIntentionActionOnPsiElement implements PriorityAction {
+        @SafeFieldForPreview
+        private final String facetKeyword;
+        @SafeFieldForPreview
+        private final String fullEntryText;
+        @SafeFieldForPreview
+        private final String label;
+        @SafeFieldForPreview
+        private final String familyName;
+        @SafeFieldForPreview
+        private final Priority priority;
+
+        ConfigureRootFloatModeQuickFix(
+                @NotNull SchemaType schemaType,
+                String facetKeyword,
+                String fullEntryText,
+                String label,
+                String familyName,
+                Priority priority
+        ) {
+            super(schemaType);
+            this.facetKeyword = facetKeyword;
+            this.fullEntryText = fullEntryText;
+            this.label = label;
+            this.familyName = familyName;
+            this.priority = priority;
+        }
+
+        @Override
+        public boolean isAvailable(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            return startElement.isValid() && isCaretWithinEnclosingSchema(editor, startElement);
+        }
+
+        @Override
+        public @Nls @NotNull String getText() {
+            return label;
+        }
+
+        @Override
+        public @Nls @NotNull String getFamilyName() {
+            return familyName;
+        }
+
+        @Override
+        public @NotNull Priority getPriority() {
+            return priority;
+        }
+
+        @Override
+        public void invoke(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            SchemaType schema = startElement instanceof SchemaType st
+                ? st
+                : PsiTreeUtil.getParentOfType(startElement, SchemaType.class, false);
+            Document doc = file.getViewProvider().getDocument();
+            if (schema == null || doc == null) {
+                return;
+            }
+            MetadataMap existingMap = schema.getMetadataMap();
+            if (existingMap == null) {
+                doc.insertString(schema.getTextRange().getStartOffset(), "{ " + fullEntryText + " } ");
+            } else {
+                StvnMetadataFacetInsertionUtil.insertOrReplaceSingleFacet(
+                    doc,
+                    existingMap,
+                    facetKeyword,
+                    fullEntryText
+                );
+            }
+            PsiDocumentManager.getInstance(project).commitDocument(doc);
+        }
+
+        @Override
+        public boolean equals(@Nullable Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof ConfigureRootFloatModeQuickFix other)) {
+                return false;
+            }
+            return Objects.equals(getStartElement(), other.getStartElement())
+                && Objects.equals(fullEntryText, other.fullEntryText);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(getStartElement(), fullEntryText);
+        }
+    }
+
+    private static final class ReplaceExactWithFloatSize32QuickFix
+            extends LocalQuickFixAndIntentionActionOnPsiElement implements PriorityAction {
+        @SafeFieldForPreview
+        private final String exactSnippet;
+
+        ReplaceExactWithFloatSize32QuickFix(@NotNull MetadataEntry exactEntry, String exactSnippet) {
+            super(exactEntry);
+            this.exactSnippet = exactSnippet;
+        }
+
+        @Override
+        public boolean isAvailable(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            return startElement.isValid() && isCaretWithinEnclosingSchema(editor, startElement);
+        }
+
+        @Override
+        public @Nls @NotNull String getText() {
+            return "Replace '" + exactSnippet + "' with '" + StvnVocabulary.FACET_KW_SIZE + " 32'";
+        }
+
+        @Override
+        public @Nls @NotNull String getFamilyName() {
+            return "Replace " + StvnVocabulary.FACET_KW_EXACT + " with "
+                + StvnVocabulary.FACET_KW_SIZE + " 32";
+        }
+
+        @Override
+        public @NotNull Priority getPriority() {
+            return Priority.NORMAL;
+        }
+
+        @Override
+        public void invoke(
+                @NotNull Project project,
+                @NotNull PsiFile file,
+                @Nullable Editor editor,
+                @NotNull PsiElement startElement,
+                @NotNull PsiElement endElement
+        ) {
+            MetadataMap map = startElement instanceof MetadataMap mm
+                ? mm
+                : PsiTreeUtil.getParentOfType(startElement, MetadataMap.class, false);
+            Document doc = file.getViewProvider().getDocument();
+            if (map == null || doc == null) {
+                return;
+            }
+            StvnMetadataFacetInsertionUtil.insertOrReplaceSingleFacetRemoving(
+                doc,
+                map,
+                StvnVocabulary.FACET_KW_SIZE,
+                StvnVocabulary.FACET_KW_SIZE + " 32",
+                Set.of(StvnVocabulary.FACET_KW_EXACT)
+            );
+            PsiDocumentManager.getInstance(project).commitDocument(doc);
+        }
+
+        @Override
+        public boolean equals(@Nullable Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof ReplaceExactWithFloatSize32QuickFix other)) {
+                return false;
+            }
+            return Objects.equals(getStartElement(), other.getStartElement())
+                && Objects.equals(exactSnippet, other.exactSnippet);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(getStartElement(), exactSnippet);
         }
     }
 }

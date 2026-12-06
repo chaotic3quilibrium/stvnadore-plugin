@@ -22,6 +22,7 @@ import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.actions.StvnWorkspaceNotificationHelper;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
+import org.stvnadore.plugin.validation.StvnStemMismatchInspection;
 import org.stvnadore.psi.MetaBlock;
 import org.stvnadore.psi.MetaDomainFacet;
 import org.stvnadore.psi.MetaElement;
@@ -63,6 +64,7 @@ public final class StvnFileRenameExecutor {
      * @param domainMismatch           {@code true} when declared {@code #domain} differs from filename stem slot 1
      * @param kindMismatch             {@code true} when declared {@code #kind} differs from the current file extension
      * @param mismatchedComponentCount total count of mismatching {@code :meta} identity components ({@code 0..3})
+     * @param invalidFilenameStem      {@code true} when the physical filename violates {@code E032} stem cardinality
      */
     public record MetaIdentitySummary(
         String targetFileName,
@@ -71,8 +73,40 @@ public final class StvnFileRenameExecutor {
         boolean nameMismatch,
         boolean domainMismatch,
         boolean kindMismatch,
-        int mismatchedComponentCount
+        int mismatchedComponentCount,
+        boolean invalidFilenameStem
     ) {
+        /**
+         * Compatibility constructor assuming a structurally valid physical filename stem.
+         *
+         * @param targetFileName           canonical target filename synthesized from {@code :meta}
+         * @param kindOnlyTargetFileName   kind-only extension target filename, or {@code null}
+         * @param targetExtension          canonical file extension corresponding to {@code #kind}
+         * @param nameMismatch             {@code true} when declared {@code #name} differs from stem slot 0
+         * @param domainMismatch           {@code true} when declared {@code #domain} differs from stem slot 1
+         * @param kindMismatch             {@code true} when declared {@code #kind} differs from file extension
+         * @param mismatchedComponentCount total count of mismatching {@code :meta} identity components
+         */
+        public MetaIdentitySummary(
+            String targetFileName,
+            @Nullable String kindOnlyTargetFileName,
+            @Nullable String targetExtension,
+            boolean nameMismatch,
+            boolean domainMismatch,
+            boolean kindMismatch,
+            int mismatchedComponentCount
+        ) {
+            this(
+                targetFileName,
+                kindOnlyTargetFileName,
+                targetExtension,
+                nameMismatch,
+                domainMismatch,
+                kindMismatch,
+                mismatchedComponentCount,
+                false
+            );
+        }
     }
 
     /**
@@ -111,14 +145,21 @@ public final class StvnFileRenameExecutor {
         }
         String fileName = file.getName();
         int lastDot = fileName.lastIndexOf('.');
-        if (lastDot <= 0) {
+        if (lastDot < 0) {
             return null;
         }
         String currentExt = fileName.substring(lastDot);
         String stemPart = fileName.substring(0, lastDot);
-        String[] dotParts = stemPart.split("\\.", -1);
-        if (dotParts.length == 0 || dotParts[0].isEmpty() || dotParts.length > 2) {
-            return null;
+        boolean isSystemFile = isSystemPreludeOrSubstrateFile(file);
+        boolean invalidStem = StvnStemMismatchInspection.computeInvalidFilenameStemError(fileName, isSystemFile) != null;
+        String[] dotParts = stemPart.isEmpty() ? new String[0] : stemPart.split("\\.", -1);
+        if (!invalidStem) {
+            if (dotParts.length == 0 || dotParts[0].isEmpty() || dotParts.length > 2) {
+                return null;
+            }
+            if (!isSystemFile && dotParts.length >= 2 && dotParts[1].startsWith(RESERVED_DOMAIN_PREFIX)) {
+                return null;
+            }
         }
 
         MetaEntry primaryMeta = null;
@@ -132,10 +173,6 @@ public final class StvnFileRenameExecutor {
             return null;
         }
         MetaBlock metaBlock = primaryMeta.getMetaBlock();
-        boolean isSystemFile = isSystemPreludeOrSubstrateFile(file);
-        if (!isSystemFile && dotParts.length >= 2 && dotParts[1].startsWith(RESERVED_DOMAIN_PREFIX)) {
-            return null;
-        }
 
         @Nullable String declaredName = null;
         @Nullable String declaredDomain = null;
@@ -175,18 +212,23 @@ public final class StvnFileRenameExecutor {
             }
         }
 
-        String effectiveName = declaredName != null ? declaredName : dotParts[0];
-        boolean nameMismatch = declaredName != null && !declaredName.equals(dotParts[0]);
+        if (invalidStem && declaredName == null) {
+            return null;
+        }
 
-        String currentDomain = dotParts.length == 2 ? dotParts[1] : null;
+        String currentSlot0 = dotParts.length > 0 ? dotParts[0] : "";
+        String effectiveName = declaredName != null ? declaredName : currentSlot0;
+        boolean nameMismatch = declaredName != null && (invalidStem || !declaredName.equals(currentSlot0));
+
+        String currentDomain = (!invalidStem && dotParts.length == 2) ? dotParts[1] : null;
         boolean domainMismatch;
         @Nullable String effectiveDomain;
         if (sawDomainFacet) {
             effectiveDomain = declaredDomain;
-            domainMismatch = !Objects.equals(declaredDomain, currentDomain);
+            domainMismatch = invalidStem || !Objects.equals(declaredDomain, currentDomain);
         } else {
             effectiveDomain = null;
-            domainMismatch = currentDomain != null && !currentDomain.isEmpty();
+            domainMismatch = invalidStem || (currentDomain != null && !currentDomain.isEmpty());
         }
 
         @Nullable String mappedExt = declaredKind != null ? mapKindKeywordToExtension(declaredKind) : null;
@@ -195,12 +237,15 @@ public final class StvnFileRenameExecutor {
             && mappedExt != null
             && !declaredKind.equals(expectedCurrentKind);
         String effectiveExt = kindMismatch ? mappedExt : currentExt;
+        if (!StvnStemMismatchInspection.isCanonicalStvnExtension(effectiveExt)) {
+            return null;
+        }
 
         String targetStem = effectiveDomain != null && !effectiveDomain.isEmpty()
             ? effectiveName + "." + effectiveDomain
             : effectiveName;
         String fullTargetFileName = targetStem + effectiveExt;
-        @Nullable String kindOnlyTarget = mappedExt != null ? (stemPart + mappedExt) : null;
+        @Nullable String kindOnlyTarget = (!invalidStem && mappedExt != null) ? (stemPart + mappedExt) : null;
 
         int mismatches = (nameMismatch ? 1 : 0) + (domainMismatch ? 1 : 0) + (kindMismatch ? 1 : 0);
         return new MetaIdentitySummary(
@@ -210,7 +255,8 @@ public final class StvnFileRenameExecutor {
             nameMismatch,
             domainMismatch,
             kindMismatch,
-            mismatches
+            mismatches,
+            invalidStem
         );
     }
 
