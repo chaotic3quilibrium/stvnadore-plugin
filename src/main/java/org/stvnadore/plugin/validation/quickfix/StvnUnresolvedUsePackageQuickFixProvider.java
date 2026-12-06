@@ -341,7 +341,10 @@ public final class StvnUnresolvedUsePackageQuickFixProvider {
             }
             for (DefsElement elem : defsEntry.getDefsElementList()) {
                 PackageEnclosure pkg = elem.getPackageEnclosure();
-                if (pkg != null && !StvnPsiUtils.hasIllegalTrailingSlash(pkg) && pkg.getPackagePath() != null) {
+                if (pkg != null
+                        && !StvnPsiUtils.hasIllegalTrailingSlash(pkg)
+                        && pkg.getPackagePath() != null
+                        && StvnPsiUtils.hasDirectSymbolDeclarations(pkg)) {
                     String pkgPath = pkg.getPackagePath().getText().trim();
                     if (!pkgPath.startsWith(StvnVocabulary.SIGIL_TYPIC)) {
                         continue;

@@ -181,6 +181,9 @@ public final class StvnDiagnosticAnnotatorMapping {
         // 14. Nested Package Enclosures Inspection
         map.put(DiagnosticBag.ERR_NESTED_PACKAGE_PROHIBITED, "StvnNestedPackage");
         putDual(map, StvnDiagnosticCodes.ERR_NESTED_PACKAGE_PROHIBITED, "StvnNestedPackage");
+        map.put(StvnVocabulary.ERR_EMPTY_PACKAGE_BLOCK, "StvnNestedPackage");
+        map.put(DiagnosticBag.ERR_EMPTY_PACKAGE_BLOCK, "StvnNestedPackage");
+        putDual(map, StvnDiagnosticCodes.ERR_EMPTY_PACKAGE_BLOCK, "StvnNestedPackage");
 
         // 15. Trailing Slash Inspection
         map.put(DiagnosticBag.ERR_TRAILING_SLASH_PROHIBITED, "StvnTrailingSlash");
@@ -430,8 +433,21 @@ public final class StvnDiagnosticAnnotatorMapping {
         if (DiagnosticBag.ERR_DUPLICATE_MODULE_IMPORT.equals(sym)
                 || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(sym, StvnDiagnosticCodes.ERR_DUPLICATE_MODULE_IMPORT)
                 || DiagnosticBag.ERR_DUPLICATE_MODULE_IMPORT.equals(err)
-                || message.startsWith("Duplicate '" + StvnVocabulary.KEYWORD_USE + "' ")) {
+                || message.startsWith("Duplicate '" + StvnVocabulary.KEYWORD_USE + "' ")
+                || message.startsWith("Duplicate module import detected for path: ")) {
             if (!StvnFlatDocumentIncludeInspection.isGovernedDuplicateModuleImportOffset(file, diag.startOffset())) {
+                return false;
+            }
+            if (!ApplicationManager.getApplication().isUnitTestMode()) {
+                return true;
+            }
+            return isInspectionActive(file, "StvnFlatDocumentInclude");
+        }
+
+        if (DiagnosticBag.ERR_MODULE_IMPORT.equals(sym)
+                || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(sym, StvnDiagnosticCodes.ERR_MODULE_IMPORT)
+                || DiagnosticBag.ERR_MODULE_IMPORT.equals(err)) {
+            if (!StvnFlatDocumentIncludeInspection.isGovernedModuleImportFailedDiagnostic(file, diag)) {
                 return false;
             }
             if (!ApplicationManager.getApplication().isUnitTestMode()) {
@@ -808,7 +824,13 @@ public final class StvnDiagnosticAnnotatorMapping {
             return "StvnFencedString";
         }
         if (message.contains("Nested packages are prohibited")
-                || message.contains("Nested package enclosures are prohibited")) {
+                || message.contains("Nested package enclosures are prohibited")
+                || message.startsWith(
+                    "Empty '" + StvnVocabulary.KEYWORD_PACKAGE + "' block '"
+                        + StvnVocabulary.DELIM_OPEN_BRACE + StvnVocabulary.DELIM_CLOSE_BRACE
+                        + "' is prohibited"
+                )
+                || (message.startsWith("Package enclosure '") && message.contains("declares zero '"))) {
             return "StvnNestedPackage";
         }
         if (message.contains("Trailing slash prohibited")) {

@@ -528,7 +528,9 @@ public final class StvnPayloadValueQuickFixProvider {
                     : resolveStringOrConstOrNull(value, meta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
 
                 String converted = tryConvertDateTimeLiteral(rawValueText, mode, clock);
-                if (converted != null && !converted.equals(rawValueText)) {
+                if (converted != null
+                        && !converted.equals(rawValueText)
+                        && isDateTimeLiteralWithinBounds(converted, mode, minIncl, maxExcl, clock)) {
                     fixes.add(
                         new PayloadValueQuickFix(
                             value,
@@ -544,7 +546,7 @@ public final class StvnPayloadValueQuickFixProvider {
                 addDateTimeClampFixesIfOutOfBounds(fixes, value, rawValueText, mode, minIncl, maxExcl, clock);
 
                 String initialExemplar = StvnExemplarValueGenerator.generateDateTimeExemplar(mode, minIncl, maxExcl, clock);
-                if (isValidCanonicalDateTimeLiteral(initialExemplar, mode)) {
+                if (isDateTimeLiteralWithinBounds(initialExemplar, mode, minIncl, maxExcl, clock)) {
                     fixes.add(
                         new PayloadValueQuickFix(
                             value,
@@ -578,18 +580,29 @@ public final class StvnPayloadValueQuickFixProvider {
                     ? ep.explicitMaxExcl().get()
                     : parseBigIntOrNull(value, meta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
 
+                BigInteger[] epochBounds = StvnExemplarValueGenerator.computeEffectiveIntegerBounds(
+                    unsigned,
+                    sizeBits,
+                    minIncl,
+                    maxExcl
+                );
+                boolean epochDomainNonEmpty = epochBounds[0].compareTo(epochBounds[1]) <= 0;
+
                 String convertedTicks = tryConvertIsoStringToEpochTicks(rawValueText, scale, clock);
-                if (convertedTicks != null) {
-                    fixes.add(
-                        new PayloadValueQuickFix(
-                            value,
-                            "Convert timestamp to " + scaleFlag + " " + StvnVocabulary.TYPE_TIME_EPOCH + " '" + convertedTicks + "'",
-                            "STVN Temporal Epoch Conversion",
-                            convertedTicks,
-                            null,
-                            PriorityAction.Priority.TOP
-                        )
-                    );
+                if (convertedTicks != null && epochDomainNonEmpty) {
+                    BigInteger convVal = new BigInteger(convertedTicks);
+                    if (convVal.compareTo(epochBounds[0]) >= 0 && convVal.compareTo(epochBounds[1]) <= 0) {
+                        fixes.add(
+                            new PayloadValueQuickFix(
+                                value,
+                                "Convert timestamp to " + scaleFlag + " " + StvnVocabulary.TYPE_TIME_EPOCH + " '" + convertedTicks + "'",
+                                "STVN Temporal Epoch Conversion",
+                                convertedTicks,
+                                null,
+                                PriorityAction.Priority.TOP
+                            )
+                        );
+                    }
                 }
 
                 boolean rescaledAdded = addTimeEpochRescaleFixIfApplicable(
@@ -615,31 +628,38 @@ public final class StvnPayloadValueQuickFixProvider {
                     PriorityAction.Priority.HIGH
                 );
 
-                String initialExemplar = StvnExemplarValueGenerator.generateTimeEpochExemplar(
-                    scale,
-                    unsigned,
-                    sizeBits,
-                    minIncl,
-                    maxExcl,
-                    clock
-                );
-                fixes.add(
-                    new PayloadValueQuickFix(
-                        value,
-                        "Replace with current " + scaleFlag + " " + StvnVocabulary.TYPE_TIME_EPOCH,
-                        "STVN Exemplar Value Replacement",
-                        initialExemplar,
-                        () -> StvnExemplarValueGenerator.generateTimeEpochExemplar(
-                            scale,
-                            unsigned,
-                            sizeBits,
-                            minIncl,
-                            maxExcl,
-                            clock
-                        ),
-                        PriorityAction.Priority.LOW
-                    )
-                );
+                if (epochDomainNonEmpty) {
+                    String initialExemplar = StvnExemplarValueGenerator.generateTimeEpochExemplar(
+                        scale,
+                        unsigned,
+                        sizeBits,
+                        minIncl,
+                        maxExcl,
+                        clock
+                    );
+                    BigInteger exTicks = StvnPsiLiteralEvaluator.parseBigInteger(initialExemplar).orElse(null);
+                    if (exTicks != null
+                            && exTicks.compareTo(epochBounds[0]) >= 0
+                            && exTicks.compareTo(epochBounds[1]) <= 0) {
+                        fixes.add(
+                            new PayloadValueQuickFix(
+                                value,
+                                "Replace with current " + scaleFlag + " " + StvnVocabulary.TYPE_TIME_EPOCH,
+                                "STVN Exemplar Value Replacement",
+                                initialExemplar,
+                                () -> StvnExemplarValueGenerator.generateTimeEpochExemplar(
+                                    scale,
+                                    unsigned,
+                                    sizeBits,
+                                    minIncl,
+                                    maxExcl,
+                                    clock
+                                ),
+                                PriorityAction.Priority.LOW
+                            )
+                        );
+                    }
+                }
             }
             case StvnVocabulary.TYPE_INT -> {
                 boolean unsigned = (irSchema instanceof StvnSchema.IntSchema is && is.unsigned())
@@ -693,18 +713,31 @@ public final class StvnPayloadValueQuickFixProvider {
                     PriorityAction.Priority.HIGH
                 );
 
-                String exemplar = StvnExemplarValueGenerator.generateIntExemplar(unsigned, sizeBits, minIncl, maxExcl);
-                if (!exemplar.equals(rawValueText) && !offeredIntClamps.contains(exemplar)) {
-                    fixes.add(
-                        new PayloadValueQuickFix(
-                            value,
-                            "Replace with exemplar value '" + exemplar + "'",
-                            "STVN Exemplar Value Replacement",
-                            exemplar,
-                            null,
-                            PriorityAction.Priority.LOW
-                        )
-                    );
+                BigInteger[] intBounds = StvnExemplarValueGenerator.computeEffectiveIntegerBounds(
+                    unsigned,
+                    sizeBits,
+                    minIncl,
+                    maxExcl
+                );
+                if (intBounds[0].compareTo(intBounds[1]) <= 0) {
+                    String exemplar = StvnExemplarValueGenerator.generateIntExemplar(unsigned, sizeBits, minIncl, maxExcl);
+                    BigInteger exInt = StvnPsiLiteralEvaluator.parseBigInteger(exemplar).orElse(null);
+                    if (exInt != null
+                            && exInt.compareTo(intBounds[0]) >= 0
+                            && exInt.compareTo(intBounds[1]) <= 0
+                            && !exemplar.equals(rawValueText)
+                            && !offeredIntClamps.contains(exemplar)) {
+                        fixes.add(
+                            new PayloadValueQuickFix(
+                                value,
+                                "Replace with exemplar value '" + exemplar + "'",
+                                "STVN Exemplar Value Replacement",
+                                exemplar,
+                                null,
+                                PriorityAction.Priority.LOW
+                            )
+                        );
+                    }
                 }
             }
             case StvnVocabulary.TYPE_FLOAT -> {
@@ -712,8 +745,7 @@ public final class StvnPayloadValueQuickFixProvider {
                 if (value.getIntegerLiteral() != null) {
                     String rawIntText = value.getIntegerLiteral().getText().trim();
                     String appended = rawIntText + ".0";
-                    BigDecimal appendedBd = StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(value, appended).orElse(null);
-                    if (appendedBd != null && isValidFloatCandidate(appendedBd, floatProfile)) {
+                    if (isValidFloatCandidateLiteral(appended, floatProfile)) {
                         fixes.add(
                             new PayloadValueQuickFix(
                                 value,
@@ -736,29 +768,38 @@ public final class StvnPayloadValueQuickFixProvider {
                             BigDecimal truncatedBd = bd.round(new MathContext(maxDigits, RoundingMode.DOWN));
                             String roundedStr = formatExactDecimalLiteral(roundedBd, maxDigits);
                             String truncatedStr = formatExactDecimalLiteral(truncatedBd, maxDigits);
-                            fixes.add(
-                                new PayloadValueQuickFix(
-                                    value,
-                                    "Round value to " + StvnVocabulary.FACET_KW_MAX_SIZE + " "
-                                        + maxDigits + " significant digits '" + roundedStr + "'",
-                                    "STVN Exact Float Precision Rounding",
-                                    roundedStr,
-                                    null,
-                                    PriorityAction.Priority.TOP
-                                )
-                            );
-                            fixes.add(
-                                new PayloadValueQuickFix(
-                                    value,
-                                    "Truncate value to " + StvnVocabulary.FACET_KW_MAX_SIZE + " "
-                                        + maxDigits + " significant digits '" + truncatedStr + "'",
-                                    "STVN Exact Float Precision Truncation",
-                                    truncatedStr,
-                                    null,
-                                    PriorityAction.Priority.TOP
-                                )
-                            );
-                            emittedPrecisionFixes = true;
+                            boolean offeredRound = false;
+                            if (!roundedStr.equals(rawValueText) && isValidFloatCandidateLiteral(roundedStr, floatProfile)) {
+                                fixes.add(
+                                    new PayloadValueQuickFix(
+                                        value,
+                                        "Round value to " + StvnVocabulary.FACET_KW_MAX_SIZE + " "
+                                            + maxDigits + " significant digits '" + roundedStr + "'",
+                                        "STVN Exact Float Precision Rounding",
+                                        roundedStr,
+                                        null,
+                                        PriorityAction.Priority.TOP
+                                    )
+                                );
+                                offeredRound = true;
+                                emittedPrecisionFixes = true;
+                            }
+                            if (!truncatedStr.equals(rawValueText)
+                                    && !truncatedStr.equals(roundedStr)
+                                    && isValidFloatCandidateLiteral(truncatedStr, floatProfile)) {
+                                fixes.add(
+                                    new PayloadValueQuickFix(
+                                        value,
+                                        "Truncate value to " + StvnVocabulary.FACET_KW_MAX_SIZE + " "
+                                            + maxDigits + " significant digits '" + truncatedStr + "'",
+                                        "STVN Exact Float Precision Truncation",
+                                        truncatedStr,
+                                        null,
+                                        offeredRound ? PriorityAction.Priority.HIGH : PriorityAction.Priority.TOP
+                                    )
+                                );
+                                emittedPrecisionFixes = true;
+                            }
                         }
                     }
                 }
@@ -777,7 +818,10 @@ public final class StvnPayloadValueQuickFixProvider {
                     oppositeClampPriority
                 );
                 String exemplar = computeSchemaValidFloatExemplar(floatProfile);
-                if (exemplar != null && !exemplar.equals(rawValueText) && !offeredFloatClamps.contains(exemplar)) {
+                if (exemplar != null
+                        && !exemplar.equals(rawValueText)
+                        && !offeredFloatClamps.contains(exemplar)
+                        && isValidFloatCandidateLiteral(exemplar, floatProfile)) {
                     fixes.add(
                         new PayloadValueQuickFix(
                             value,
@@ -1058,7 +1102,12 @@ public final class StvnPayloadValueQuickFixProvider {
                 }
 
                 String exemplar = StvnExemplarValueGenerator.generateExemplar(rawSchema, irSchema, clock);
+                String decodedExemplar = exemplar != null
+                    ? StvnPsiLiteralEvaluator.decodeStringLiteral(exemplar, preserveIndent).orElse(null)
+                    : null;
                 if (exemplar != null
+                        && decodedExemplar != null
+                        && StvnStringConstraintUtil.isValidCandidate(decodedExemplar, profile)
                         && !exemplar.equals(rawValueText)
                         && !offeredQuotedLiterals.contains(exemplar)) {
                     fixes.add(
@@ -1580,9 +1629,15 @@ public final class StvnPayloadValueQuickFixProvider {
         String minBoundedLit = minInstant != null
             ? formatDateTimeBoundForMode(cleanMin, minInstant, mode, clock, true)
             : null;
+        if (minBoundedLit != null && !isDateTimeLiteralWithinBounds(minBoundedLit, mode, minIncl, maxExcl, clock)) {
+            minBoundedLit = null;
+        }
         String maxBoundedLit = maxInclInstant != null
             ? formatDateTimeBoundForMode(cleanMax, maxInclInstant, mode, clock, false)
             : null;
+        if (maxBoundedLit != null && !isDateTimeLiteralWithinBounds(maxBoundedLit, mode, minIncl, maxExcl, clock)) {
+            maxBoundedLit = null;
+        }
 
         if (minInstant != null && maxInclInstant != null && minBoundedLit != null && maxBoundedLit != null) {
             long distToMin = Math.abs(Duration.between(authoredInstant, minInstant).toMillis());
@@ -1813,7 +1868,8 @@ public final class StvnPayloadValueQuickFixProvider {
         BigInteger effMin = bounds[0];
         BigInteger effMaxIncl = bounds[1];
 
-        if (actual.compareTo(effMin) >= 0 && actual.compareTo(effMaxIncl) <= 0) {
+        if (effMin.compareTo(effMaxIncl) > 0
+                || (actual.compareTo(effMin) >= 0 && actual.compareTo(effMaxIncl) <= 0)) {
             return Set.of();
         }
 
@@ -1987,9 +2043,122 @@ public final class StvnPayloadValueQuickFixProvider {
         return StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(context, raw.trim()).orElse(null);
     }
 
+    /**
+     * Evaluates whether a formatted floating-point literal satisfies all active representation,
+     * significant-digit precision, IEEE-754 finiteness, binary boundary rounding, and interval
+     * bound constraints on {@code targetSchema}.
+     *
+     * @param context          PSI context element
+     * @param targetSchema     governing {@link SchemaType}
+     * @param candidateLiteral formatted floating-point literal text
+     * @return {@code true} when {@code candidateLiteral} satisfies the full `:Float` schema contract
+     */
+    public static boolean isValidFloatLiteralForSchema(
+        PsiElement context,
+        SchemaType targetSchema,
+        String candidateLiteral
+    ) {
+        Map<String, String> meta = StvnExemplarValueGenerator.extractLineageMetadata(targetSchema);
+        StvnSchema irSchema = StvnTypeResolver.resolveIrSchema(targetSchema);
+        FloatConstraintProfile profile = resolveFloatConstraintProfile(context, meta, irSchema, "");
+        return isValidFloatCandidateLiteral(candidateLiteral, profile);
+    }
+
+    /**
+     * Synthesizes a valid floating-point exemplar literal satisfying representation, precision,
+     * and interval bounds.
+     *
+     * @param representation   active floating-point representation mode
+     * @param exactMaxDigits   maximum significant decimal digits when exact, or {@code <= 0}
+     * @param lowerBound       optional lower bound
+     * @param lowerExclusive   {@code true} when {@code lowerBound} is exclusive
+     * @param upperBound       optional upper bound
+     * @param upperExclusive   {@code true} when {@code upperBound} is exclusive
+     * @return valid floating-point literal string, or {@code null} when domain is empty
+     */
+    public static @Nullable String synthesizeValidFloatExemplar(
+        StvnSchema.FloatRepresentation representation,
+        int exactMaxDigits,
+        @Nullable BigDecimal lowerBound,
+        boolean lowerExclusive,
+        @Nullable BigDecimal upperBound,
+        boolean upperExclusive
+    ) {
+        FloatConstraintProfile profile = new FloatConstraintProfile(
+            representation,
+            exactMaxDigits,
+            lowerBound,
+            lowerExclusive,
+            upperBound,
+            upperExclusive
+        );
+        return computeSchemaValidFloatExemplar(profile);
+    }
+
+    private static boolean isDateTimeLiteralWithinBounds(
+        @Nullable String quotedLiteral,
+        DateTimeMode mode,
+        @Nullable String minIncl,
+        @Nullable String maxExcl,
+        Clock clock
+    ) {
+        if (quotedLiteral == null || !isValidCanonicalDateTimeLiteral(quotedLiteral, mode)) {
+            return false;
+        }
+        String unquoted = stripQuotesOrFences(quotedLiteral);
+        if (unquoted == null) {
+            return false;
+        }
+        ZoneId fallbackZone = StvnExemplarValueGenerator.resolveExemplarZoneId(clock.getZone());
+        Instant candidateInstant = parseAnyIsoTimestampToInstant(unquoted.trim(), fallbackZone);
+        if (candidateInstant == null) {
+            return false;
+        }
+        if (minIncl != null) {
+            String cleanMin = stripQuotesOrFences(minIncl) != null ? stripQuotesOrFences(minIncl) : minIncl;
+            Instant minInst = cleanMin != null ? parseAnyIsoTimestampToInstant(cleanMin.trim(), fallbackZone) : null;
+            if (minInst != null && candidateInstant.isBefore(minInst)) {
+                return false;
+            }
+        }
+        if (maxExcl != null) {
+            String cleanMax = stripQuotesOrFences(maxExcl) != null ? stripQuotesOrFences(maxExcl) : maxExcl;
+            Instant maxInst = cleanMax != null ? parseAnyIsoTimestampToInstant(cleanMax.trim(), fallbackZone) : null;
+            if (maxInst != null && !candidateInstant.isBefore(maxInst)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Evaluates whether a formatted floating-point literal string satisfies every active
+     * representation, precision, IEEE-754 finiteness, binary rounding, and interval bound
+     * constraint in {@code profile}.
+     *
+     * @param candidateLiteral formatted floating-point literal text
+     * @param profile          governing floating-point constraint profile
+     * @return {@code true} when {@code candidateLiteral} passes all schema constraints
+     */
+    static boolean isValidFloatCandidateLiteral(String candidateLiteral, FloatConstraintProfile profile) {
+        BigDecimal parsed;
+        try {
+            parsed = new BigDecimal(candidateLiteral.trim());
+        } catch (NumberFormatException ex) {
+            return false;
+        }
+        if (profile.representation() == StvnSchema.FloatRepresentation.EXACT_DECIMAL
+                && profile.exactMaxDigits() > 0
+                && parsed.precision() > profile.exactMaxDigits()) {
+            return false;
+        }
+        return isValidFloatCandidate(parsed, profile);
+    }
+
     private static boolean isValidFloatCandidate(BigDecimal candidate, FloatConstraintProfile profile) {
         if (profile.representation() == StvnSchema.FloatRepresentation.EXACT_DECIMAL) {
-            if (profile.exactMaxDigits() > 0 && candidate.precision() > profile.exactMaxDigits()) {
+            int maxSig = Math.max(candidate.precision(), candidate.stripTrailingZeros().precision());
+            if (profile.exactMaxDigits() > 0 && maxSig > profile.exactMaxDigits()) {
                 return false;
             }
         } else if (profile.representation() == StvnSchema.FloatRepresentation.IEEE_32) {
@@ -1997,20 +2166,52 @@ public final class StvnPayloadValueQuickFixProvider {
                     || candidate.compareTo(StvnVocabulary.FLOAT32_MAX) > 0) {
                 return false;
             }
+            float f = candidate.floatValue();
+            if (!Float.isFinite(f)) {
+                return false;
+            }
+            BigDecimal repr = new BigDecimal(Float.toString(f));
+            if (!satisfiesBigDecimalInterval(repr, profile)) {
+                return false;
+            }
+            if (profile.lowerBound() != null && profile.lowerExclusive() && f <= profile.lowerBound().floatValue()) {
+                return false;
+            }
+            if (profile.upperBound() != null && profile.upperExclusive() && f >= profile.upperBound().floatValue()) {
+                return false;
+            }
         } else {
             if (candidate.compareTo(StvnVocabulary.FLOAT64_MIN) < 0
                     || candidate.compareTo(StvnVocabulary.FLOAT64_MAX) > 0) {
                 return false;
             }
+            double d = candidate.doubleValue();
+            if (!Double.isFinite(d)) {
+                return false;
+            }
+            BigDecimal repr = new BigDecimal(Double.toString(d));
+            if (!satisfiesBigDecimalInterval(repr, profile)) {
+                return false;
+            }
+            if (profile.lowerBound() != null && profile.lowerExclusive() && d <= profile.lowerBound().doubleValue()) {
+                return false;
+            }
+            if (profile.upperBound() != null && profile.upperExclusive() && d >= profile.upperBound().doubleValue()) {
+                return false;
+            }
         }
+        return satisfiesBigDecimalInterval(candidate, profile);
+    }
+
+    private static boolean satisfiesBigDecimalInterval(BigDecimal val, FloatConstraintProfile profile) {
         if (profile.lowerBound() != null) {
-            int cmp = candidate.compareTo(profile.lowerBound());
+            int cmp = val.compareTo(profile.lowerBound());
             if (profile.lowerExclusive() ? cmp <= 0 : cmp < 0) {
                 return false;
             }
         }
         if (profile.upperBound() != null) {
-            int cmp = candidate.compareTo(profile.upperBound());
+            int cmp = val.compareTo(profile.upperBound());
             if (profile.upperExclusive() ? cmp >= 0 : cmp > 0) {
                 return false;
             }
@@ -2071,8 +2272,7 @@ public final class StvnPayloadValueQuickFixProvider {
                 normalized = normalized.round(new MathContext(maxDigits, directedMode));
             }
             String formatted = formatFloatCandidateLiteral(normalized, profile);
-            BigDecimal reparsed = new BigDecimal(formatted);
-            return isValidFloatCandidate(reparsed, profile) ? formatted : null;
+            return isValidFloatCandidateLiteral(formatted, profile) ? formatted : null;
         }
 
         int baseScale = bound.scale() < 0 ? bound.scale() + 1 : Math.max(bound.scale(), 1);
@@ -2086,9 +2286,31 @@ public final class StvnPayloadValueQuickFixProvider {
                 stepped = stepped.round(new MathContext(maxDigits, directedMode));
             }
             String formatted = formatFloatCandidateLiteral(stepped, profile);
-            BigDecimal reparsed = new BigDecimal(formatted);
-            if (isValidFloatCandidate(reparsed, profile)) {
+            if (isValidFloatCandidateLiteral(formatted, profile)) {
                 return formatted;
+            }
+        }
+        if (profile.representation() == StvnSchema.FloatRepresentation.IEEE_32) {
+            float b = bound.floatValue();
+            if (Float.isFinite(b)) {
+                float adj = isLowerEndpoint ? Math.nextUp(b) : Math.nextDown(b);
+                if (Float.isFinite(adj)) {
+                    String adjLit = Float.toString(adj);
+                    if (isValidFloatCandidateLiteral(adjLit, profile)) {
+                        return adjLit;
+                    }
+                }
+            }
+        } else if (profile.representation() == StvnSchema.FloatRepresentation.IEEE_64) {
+            double b = bound.doubleValue();
+            if (Double.isFinite(b)) {
+                double adj = isLowerEndpoint ? Math.nextUp(b) : Math.nextDown(b);
+                if (Double.isFinite(adj)) {
+                    String adjLit = Double.toString(adj);
+                    if (isValidFloatCandidateLiteral(adjLit, profile)) {
+                        return adjLit;
+                    }
+                }
             }
         }
         return null;
@@ -2225,15 +2447,17 @@ public final class StvnPayloadValueQuickFixProvider {
     }
 
     private static @Nullable String computeSchemaValidFloatExemplar(FloatConstraintProfile profile) {
-        BigDecimal zero = new BigDecimal("0.0");
-        if (isValidFloatCandidate(zero, profile)) {
+        if (isValidFloatCandidateLiteral("0.0", profile)) {
             return "0.0";
         }
-        EffectiveFloatClampEndpoints endpoints = computeFloatClampEndpoints(profile, false);
-        if (endpoints.minLiteral() != null) {
+        EffectiveFloatClampEndpoints endpoints = computeFloatClampEndpoints(profile, true);
+        if (endpoints.minLiteral() != null && isValidFloatCandidateLiteral(endpoints.minLiteral(), profile)) {
             return endpoints.minLiteral();
         }
-        return endpoints.maxLiteral();
+        if (endpoints.maxLiteral() != null && isValidFloatCandidateLiteral(endpoints.maxLiteral(), profile)) {
+            return endpoints.maxLiteral();
+        }
+        return null;
     }
 
     private static boolean isPayloadValueDiagnostic(String rawCode, String message) {

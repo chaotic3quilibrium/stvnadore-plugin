@@ -35,6 +35,13 @@ public final class StvnStringEscapeHoverSupport {
     public static final String NON_PRINTABLE_INDICATOR = "[Non-Printable / Invisible Character]";
 
     /**
+     * Cross-platform color emoji CSS font stack enabling OpenType ZWJ and supplementary cluster
+     * ligation inside Swing {@code HTMLEditorKit} / {@code JBHtmlPane}.
+     */
+    public static final String EMOJI_FONT_FAMILY_STYLE =
+        "font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;";
+
+    /**
      * Immutable hover model for a resolved valid escape sequence inside {@code "..."}.
      *
      * @param sourceEscape           exact authored escape slice (for example, {@code "\\n"} or {@code "\\uD83D\\uDE80"})
@@ -264,7 +271,10 @@ public final class StvnStringEscapeHoverSupport {
         sb.append("<br/>");
 
         if (model.composedClusterPreview() != null && model.composedScalarChain() != null) {
-            sb.append("<b>Composed Sequence Preview:</b> <span style=\"font-size: 1.25em;\">")
+            String composedSpanStyle = containsEmojiOrSupplementaryCluster(model.composedClusterPreview())
+                ? "font-size: 1.25em; " + EMOJI_FONT_FAMILY_STYLE
+                : "font-size: 1.25em;";
+            sb.append("<b>Composed Sequence Preview:</b> <span style=\"").append(composedSpanStyle).append("\">")
               .append(escapeHtml(model.composedClusterPreview()))
               .append("</span> (<code>")
               .append(escapeHtml(model.composedScalarChain()))
@@ -575,6 +585,130 @@ public final class StvnStringEscapeHoverSupport {
 
     private static int advanceMalformedUnicode(String text, int backslashPos, int limit) {
         return advanceMalformedUnicodeEscape(text, backslashPos, limit);
+    }
+
+    /**
+     * Determines whether {@code text} contains any supplementary Unicode scalar ({@code > U+FFFF}),
+     * Zero-Width Joiner ({@code U+200D}), emoji variation selector-16 ({@code U+FE0F}), or combining
+     * enclosing keycap ({@code U+20E3}) requiring emoji-capable font fallback in hover HTML.
+     *
+     * @param text raw text to inspect
+     * @return {@code true} if emoji/supplementary ligation markup is required; {@code false} for pure ASCII/standard BMP
+     */
+    public static boolean containsEmojiOrSupplementaryCluster(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (Character.isSupplementaryCodePoint(cp)
+                    || cp == 0x200D
+                    || cp == 0xFE0F
+                    || cp == 0x20E3) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    /**
+     * Formats {@code rawText} as an inline {@code <code>...</code>} HTML fragment while closing
+     * {@code </code>} around UAX #29 emoji/supplementary grapheme cluster runs so Swing's
+     * {@code HTML.Tag.CODE} {@code Monospaced} attribute never splits ZWJ sequences.
+     * <p>
+     * Pure-ASCII and standard-BMP inputs return {@code "<code>" + escapeHtmlBody(rawText) + "</code>"}
+     * unchanged with zero {@link BreakIterator} allocation.
+     *
+     * @param rawText unescaped display text
+     * @return HTML fragment with ligated emoji spans outside {@code <code>}
+     */
+    public static String formatCodeSpanHtml(String rawText) {
+        if (!containsEmojiOrSupplementaryCluster(rawText)) {
+            return "<code>" + escapeHtmlBody(rawText) + "</code>";
+        }
+        return formatSegmentedEmojiRuns(rawText, true);
+    }
+
+    /**
+     * Formats {@code rawText} inside non-{@code <code>} hover containers (such as
+     * {@code <div class='definition'>}) by wrapping UAX #29 emoji/supplementary cluster runs in
+     * {@link #EMOJI_FONT_FAMILY_STYLE} while returning {@code escapeHtmlBody(rawText)} unchanged on
+     * pure-ASCII and standard-BMP strings.
+     *
+     * @param rawText unescaped display text
+     * @return HTML-escaped string with ligated emoji spans when supplementary/ZWJ clusters are present
+     */
+    public static String formatPlainOrDefinitionHtml(String rawText) {
+        if (!containsEmojiOrSupplementaryCluster(rawText)) {
+            return escapeHtmlBody(rawText);
+        }
+        return formatSegmentedEmojiRuns(rawText, false);
+    }
+
+    private static String formatSegmentedEmojiRuns(String rawText, boolean wrapPlainSegmentsInCode) {
+        BreakIterator boundary = BreakIterator.getCharacterInstance(Locale.ROOT);
+        boundary.setText(rawText);
+        StringBuilder out = new StringBuilder(rawText.length() + 96);
+        int runStart = 0;
+        boolean currentIsEmoji = false;
+        boolean initialized = false;
+
+        for (int start = boundary.first(), end = boundary.next();
+             end != BreakIterator.DONE;
+             start = end, end = boundary.next()) {
+            boolean clusterEmoji = isEmojiOrSupplementaryGrapheme(rawText, start, end);
+            if (!initialized) {
+                runStart = start;
+                currentIsEmoji = clusterEmoji;
+                initialized = true;
+            } else if (clusterEmoji != currentIsEmoji) {
+                appendSegmentHtml(out, rawText.substring(runStart, start), currentIsEmoji, wrapPlainSegmentsInCode);
+                runStart = start;
+                currentIsEmoji = clusterEmoji;
+            }
+        }
+        if (initialized) {
+            appendSegmentHtml(out, rawText.substring(runStart), currentIsEmoji, wrapPlainSegmentsInCode);
+        } else if (wrapPlainSegmentsInCode) {
+            out.append("<code></code>");
+        }
+        return out.toString();
+    }
+
+    private static boolean isEmojiOrSupplementaryGrapheme(String text, int start, int end) {
+        for (int i = start; i < end; ) {
+            int cp = text.codePointAt(i);
+            if (Character.isSupplementaryCodePoint(cp)
+                    || cp == 0x200D
+                    || cp == 0xFE0F
+                    || cp == 0x20E3) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    private static void appendSegmentHtml(
+            StringBuilder out,
+            String segment,
+            boolean emojiRun,
+            boolean wrapPlainInCode
+    ) {
+        if (emojiRun) {
+            out.append("<span style=\"").append(EMOJI_FONT_FAMILY_STYLE).append("\">")
+               .append(escapeHtmlBody(segment))
+               .append("</span>");
+        } else if (wrapPlainInCode) {
+            out.append("<code>").append(escapeHtmlBody(segment)).append("</code>");
+        } else {
+            out.append(escapeHtmlBody(segment));
+        }
+    }
+
+    private static String escapeHtmlBody(String input) {
+        return input
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;");
     }
 
     private static String escapeHtml(String input) {

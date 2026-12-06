@@ -155,4 +155,51 @@ public final class StvnStringEscapeHoverSupportUnitTest {
                 "Invalid or unpaired escape at offset " + off + " must return empty");
         }
     }
+
+    @Test
+    public void testAsciiAndStandardBmpCodeSpanAndDefinitionNoOp() {
+        assertFalse(StvnStringEscapeHoverSupport.containsEmojiOrSupplementaryCluster("42"));
+        assertFalse(StvnStringEscapeHoverSupport.containsEmojiOrSupplementaryCluster("\"2026-11-12T17:30:00Z\""));
+        assertFalse(StvnStringEscapeHoverSupport.containsEmojiOrSupplementaryCluster("(\"example\" [])"));
+
+        assertEquals(
+            "<code>\"2026-11-12T17:30:00Z\"</code>",
+            StvnStringEscapeHoverSupport.formatCodeSpanHtml("\"2026-11-12T17:30:00Z\"")
+        );
+        assertEquals(
+            "<code>a &lt; b &amp;&amp; c &gt; d</code>",
+            StvnStringEscapeHoverSupport.formatCodeSpanHtml("a < b && c > d")
+        );
+        assertEquals(
+            "\"plain_ascii\"",
+            StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml("\"plain_ascii\"")
+        );
+    }
+
+    @Test
+    public void testZwjAndSupplementaryEmojiCodeSpanAndDefinitionLigation() {
+        String volcanoSlot = "\"Caldera fumarole array \uD83C\uDF0B\uD83D\uDD2C logged by field volcanologist \uD83D\uDC68\u200D\uD83D\uDCBB\"";
+        assertTrue(StvnStringEscapeHoverSupport.containsEmojiOrSupplementaryCluster(volcanoSlot));
+
+        String expectedSpanPrefix = "<span style=\"" + StvnStringEscapeHoverSupport.EMOJI_FONT_FAMILY_STYLE + "\">";
+        String codeHtml = StvnStringEscapeHoverSupport.formatCodeSpanHtml(volcanoSlot);
+        assertEquals(
+            "<code>\"Caldera fumarole array </code>"
+                + expectedSpanPrefix + "\uD83C\uDF0B\uD83D\uDD2C</span>"
+                + "<code> logged by field volcanologist </code>"
+                + expectedSpanPrefix + "\uD83D\uDC68\u200D\uD83D\uDCBB</span>"
+                + "<code>\"</code>",
+            codeHtml
+        );
+
+        String defHtml = StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(volcanoSlot);
+        assertEquals(
+            "\"Caldera fumarole array "
+                + expectedSpanPrefix + "\uD83C\uDF0B\uD83D\uDD2C</span>"
+                + " logged by field volcanologist "
+                + expectedSpanPrefix + "\uD83D\uDC68\u200D\uD83D\uDCBB</span>"
+                + "\"",
+            defHtml
+        );
+    }
 }

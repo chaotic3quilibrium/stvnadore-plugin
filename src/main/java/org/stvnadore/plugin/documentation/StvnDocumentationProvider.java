@@ -672,7 +672,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                     String formattedVal = StvnPsiLiteralEvaluator.decodeStringLiteral(value.getStringLiteral().getText(), preserveIndent)
                         .map(StvnPsiLiteralEvaluator::formatCanonicalQuotedString)
                         .orElseGet(() -> value.getText().trim());
-                    sb.append("<b>Value:</b> <code>").append(escapeHtmlBody(formattedVal)).append("</code>");
+                    sb.append("<b>Value:</b> ").append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(formattedVal));
                 } else if (isIntConstSchema && resolvedIntVal != null) {
                     String rawValText = value.getText().trim();
                     if (!chainResolution.cyclic() && chainResolution.hops().size() > 1) {
@@ -685,7 +685,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                         sb.append("<b>Value:</b> ").append(escapeHtmlBody(value.getText()));
                     }
                 } else {
-                    sb.append("<b>Value:</b> ").append(escapeHtmlBody(value.getText()));
+                    sb.append("<b>Value:</b> ").append(StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(value.getText()));
                 }
                 if (chainResolution.cyclic()) {
                     sb.append("<br/><b>Constant Cycle:</b> <code>")
@@ -693,9 +693,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                       .append("</code>");
                 } else if (chainResolution.hops().size() > 1 && chainResolution.terminalValue() != null) {
                     String termText = chainResolution.terminalValue().getText().trim();
-                    sb.append("<br/><b>Resolved Value:</b> <code>")
-                      .append(escapeHtmlBody(termText))
-                      .append("</code>");
+                    sb.append("<br/><b>Resolved Value:</b> ")
+                      .append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(termText));
                     if (isIntConstSchema && resolvedIntVal != null && isNonDecimalRadixIntLiteral(termText)) {
                         sb.append(" (= <code>").append(resolvedIntVal).append("</code>)");
                     }
@@ -1273,7 +1272,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (!satisfied && !wrapperCheck.invalid()) {
             String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(leafSchema, rawLeafIr);
             if (exemplar != null && !exemplar.isBlank()) {
-                sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+                sb.append("<br/><b>Exemplar Value:</b> ").append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(exemplar));
             }
         }
     }
@@ -1625,7 +1624,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                     if (!hasPass1LexicalStringFailure(constChain.terminalValue())) {
                         String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(leafSchema, rawLeafIr);
                         if (exemplar != null && !exemplar.isBlank()) {
-                            sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+                            sb.append("<br/><b>Exemplar Value:</b> ").append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(exemplar));
                         }
                     }
                     return;
@@ -1683,7 +1682,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         if (!satisfied && !wrapperCheck.invalid() && !lexicalConstFailure) {
             String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(leafSchema, rawLeafIr);
             if (exemplar != null && !exemplar.isBlank()) {
-                sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+                sb.append("<br/><b>Exemplar Value:</b> ").append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(exemplar));
             }
         }
     }
@@ -1730,7 +1729,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             StvnSchema rawIr = resolveRawLeafIrSchemaForCompliance(usageVal, slotSchema);
             String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(slotSchema, rawIr);
             if (exemplar != null && !exemplar.isBlank()) {
-                sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(exemplar)).append("</code>");
+                sb.append("<br/><b>Exemplar Value:</b> ").append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(exemplar));
             }
         }
     }
@@ -2728,20 +2727,26 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                     rows.add(new FacetRow(StvnVocabulary.FACET_KW_MAX_SIZE, effMax, maxOrigin.origin(), invalidFacetTags.contains(StvnVocabulary.FACET_KW_MAX_SIZE) ? "Invalid" : maxOrigin.status()));
 
                     if (s.rawRegexPattern().isPresent()) {
-                        String effRegex = escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(s.rawRegexPattern().get()));
+                        String effRegex = StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(
+                            StvnPsiLiteralEvaluator.formatCanonicalQuotedString(s.rawRegexPattern().get())
+                        );
                         var regexOrigin = resolveFacetOrigin(typeDef, trace, currentAlias, baseType, StvnVocabulary.FACET_NAME_REGEX);
                         rows.add(new FacetRow(StvnVocabulary.FACET_KW_REGEX, effRegex, regexOrigin.origin(), invalidFacetTags.contains(StvnVocabulary.FACET_KW_REGEX) ? "Invalid" : regexOrigin.status()));
                     }
                     if (s.lowerBound().isPresent()) {
                         var lb = s.lowerBound().get();
                         String tag = lb.kind() == StvnSchema.BoundKind.INCLUSIVE ? StvnVocabulary.FACET_KW_MIN_INCL : StvnVocabulary.FACET_KW_MIN_EXCL;
-                        String lbCell = escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(lb.value()));
+                        String lbCell = StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(
+                            StvnPsiLiteralEvaluator.formatCanonicalQuotedString(lb.value())
+                        );
                         rows.add(new FacetRow(tag, lbCell, "Declared", invalidFacetTags.contains(tag) ? "Invalid" : "Active"));
                     }
                     if (s.upperBound().isPresent()) {
                         var ub = s.upperBound().get();
                         String tag = ub.kind() == StvnSchema.BoundKind.INCLUSIVE ? StvnVocabulary.FACET_KW_MAX_INCL : StvnVocabulary.FACET_KW_MAX_EXCL;
-                        String ubCell = escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(ub.value()));
+                        String ubCell = StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(
+                            StvnPsiLiteralEvaluator.formatCanonicalQuotedString(ub.value())
+                        );
                         rows.add(new FacetRow(tag, ubCell, "Declared", invalidFacetTags.contains(tag) ? "Invalid" : "Active"));
                     }
                 }
@@ -2841,8 +2846,10 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                                             || StvnVocabulary.FACET_KW_MAX_EXCL.equals(tag)))) {
                                 String rawVal = val;
                                 val = StvnPsiLiteralEvaluator.resolveStringOrConst(entry, rawVal, false)
-                                    .map(d -> escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(d)))
-                                    .orElseGet(() -> escapeHtmlBody(rawVal));
+                                    .map(d -> StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(
+                                        StvnPsiLiteralEvaluator.formatCanonicalQuotedString(d)
+                                    ))
+                                    .orElseGet(() -> StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(rawVal));
                             } else {
                                 val = escapeHtmlBody(val);
                             }
@@ -4776,8 +4783,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         String rawValText = metaVal.getText().trim();
 
         var sb = new StringBuilder();
-        sb.append("<b>Metadata Facet Argument:</b> <code>")
-            .append(escapeHtmlBody(rawValText)).append("</code><br/>");
+        sb.append("<b>Metadata Facet Argument:</b> ")
+            .append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(rawValText)).append("<br/>");
         if (!facetKw.isEmpty()) {
             sb.append("<nobr><b>Governing Facet:</b> <code>")
                 .append(escapeHtmlBody(facetKw)).append("</code></nobr><br/>");
@@ -4851,8 +4858,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         String rawText = strLit.getText().trim();
 
         var sb = new StringBuilder();
-        sb.append("<b>").append(headerTitle).append(":</b> <code>")
-            .append(escapeHtmlBody(rawText)).append("</code><br/>");
+        sb.append("<b>").append(headerTitle).append(":</b> ")
+            .append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(rawText)).append("<br/>");
         sb.append("<nobr><b>Governing Facet:</b> <code>").append(facetKw)
             .append("</code> &rarr; <code>:org/stvnadore/prelude/meta/StvnPosixId64</code> ")
             .append("(<code>^[a-zA-Z0-9_-]{1,64}$</code>)</nobr><br/><hr/>");
@@ -5631,7 +5638,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             ? null
             : StvnExemplarValueGenerator.generateHoverExemplar(schemaType, lhsIrSchema);
         if (lhsExemplar != null && !lhsExemplar.isBlank()) {
-            sb.append("<br/><b>Exemplar Value:</b> <code>").append(escapeHtmlBody(lhsExemplar)).append("</code>");
+            sb.append("<br/><b>Exemplar Value:</b> ").append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(lhsExemplar));
         }
         sb.append("</div><hr/>");
 
@@ -6536,10 +6543,11 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         // Zone 1: Identity & Structural Trace
         var enclosingConstDef = PsiTreeUtil.getParentOfType(value, ConstantDefinition.class);
         sb.append("<div class='definition'>");
-        sb.append(enclosingConstDef != null ? "<b>Constant Value:</b> <code>" : "<b>Payload Value:</b> <code>")
-          .append(value.getText()).append("</code><br/>");
+        sb.append(enclosingConstDef != null ? "<b>Constant Value:</b> " : "<b>Payload Value:</b> ")
+          .append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(value.getText())).append("<br/>");
         sb.append("<nobr><b>Value Type:</b> ").append(displayType).append("</nobr><br/>");
-        sb.append("<b>Expression:</b> ").append(value.getText()).append("<br/>");
+        sb.append("<b>Expression:</b> ")
+          .append(StvnStringEscapeHoverSupport.formatPlainOrDefinitionHtml(value.getText())).append("<br/>");
         if (enclosingConstDef != null) {
             sb.append("<b>Locus:</b> Constant Definition (<code>").append(StvnVocabulary.KEYWORD_DEFS).append("</code> clause)<br/>");
         } else {
@@ -6590,9 +6598,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 : null;
             String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(targetSchemaForCompliance, rawLeafIrSchema);
             if (exemplar != null && !exemplar.isBlank()) {
-                sb.append("<b>Exemplar Value:</b> <code>")
-                  .append(escapeHtmlBody(exemplar))
-                  .append("</code><br/>");
+                sb.append("<b>Exemplar Value:</b> ")
+                  .append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(exemplar))
+                  .append("<br/>");
             }
         }
         sb.append("</div><hr/>");
@@ -7700,9 +7708,10 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 satisfied = false;
                 String boundFacet = lowerExcl ? StvnVocabulary.FACET_KW_MIN_EXCL : StvnVocabulary.FACET_KW_MIN_INCL;
                 explanation = appendCoreCodeSuffixHtml(
-                    "String violates UTF-8 lexicographical lower bound " + boundFacet + " <code>"
-                        + escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(lowerBound != null ? lowerBound : ""))
-                        + "</code>",
+                    "String violates UTF-8 lexicographical lower bound " + boundFacet + " "
+                        + StvnStringEscapeHoverSupport.formatCodeSpanHtml(
+                            StvnPsiLiteralEvaluator.formatCanonicalQuotedString(lowerBound != null ? lowerBound : "")
+                        ),
                     "E012",
                     DiagnosticBag.ERR_CONSTRAINT_VIOLATION
                 );
@@ -7710,9 +7719,10 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 satisfied = false;
                 String boundFacet = upperExcl ? StvnVocabulary.FACET_KW_MAX_EXCL : StvnVocabulary.FACET_KW_MAX_INCL;
                 explanation = appendCoreCodeSuffixHtml(
-                    "String violates UTF-8 lexicographical upper bound " + boundFacet + " <code>"
-                        + escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(upperBound != null ? upperBound : ""))
-                        + "</code>",
+                    "String violates UTF-8 lexicographical upper bound " + boundFacet + " "
+                        + StvnStringEscapeHoverSupport.formatCodeSpanHtml(
+                            StvnPsiLiteralEvaluator.formatCanonicalQuotedString(upperBound != null ? upperBound : "")
+                        ),
                     "E012",
                     DiagnosticBag.ERR_CONSTRAINT_VIOLATION
                 );
@@ -7726,8 +7736,10 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 if (!regexMatches) {
                     satisfied = false;
                     explanation = appendCoreCodeSuffixHtml(
-                        "String does not match required regex pattern: <code>"
-                            + escapeHtmlBody(StvnPsiLiteralEvaluator.formatCanonicalQuotedString(regex)) + "</code>",
+                        "String does not match required regex pattern: "
+                            + StvnStringEscapeHoverSupport.formatCodeSpanHtml(
+                                StvnPsiLiteralEvaluator.formatCanonicalQuotedString(regex)
+                            ),
                         "E013",
                         DiagnosticBag.ERR_REGEX_MISMATCH
                     );
@@ -8436,7 +8448,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 String exemplar = StvnExemplarValueGenerator.generateHoverExemplar(bPsi, bIr);
                 String item = "Branch " + tag + ": <code>" + tag + " " + escapeHtmlBody(branchLabel) + "</code>";
                 if (exemplar != null && !exemplar.isBlank()) {
-                    item += " (e.g. <code>" + tag + " " + escapeHtmlBody(exemplar) + "</code>)";
+                    item += " (e.g. " + StvnStringEscapeHoverSupport.formatCodeSpanHtml(tag + " " + exemplar) + ")";
                 }
                 forms.add(item);
             }

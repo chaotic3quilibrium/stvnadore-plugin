@@ -449,6 +449,7 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
                 :include [ "clean_primitives.stvn_di" ]
                 :package :com/nyse/events {
                   :use [ :com/nyse/primitives { #strip } { #DEFAULT_MIC #PRIMARY_EXCHANGE } ]
+                  #VENUE_MIC :MicCode #PRIMARY_EXCHANGE
                 }
               }
             }
@@ -548,6 +549,7 @@ public final class StvnExternalAnnotatorTest extends BasePlatformTestCase {
                 :include [ "fixable_primitives.stvn_di" ]
                 :package :com/nyse/events {
                   :use [ :com/nyse/primitives { #strip } ]
+                  :EventSequence :SequenceNumber
                 }
               }
             }

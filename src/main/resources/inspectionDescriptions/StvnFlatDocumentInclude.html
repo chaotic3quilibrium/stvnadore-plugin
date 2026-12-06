@@ -4,8 +4,9 @@
 <!-- tooltip end -->
 <p>Enforces STVN 2.0.0 Specification &sect; 1.2, &sect; 3.9, and &sect; 4.2 module isolation and namespace rules:</p>
 <ul>
-  <li>Prohibits <code>:include</code> statements inside hermetic documents (<code>E005</code>) and external-package <code>:use</code> targets outside Prelude and locally declared non-reserved packages (<code>E035</code>).</li>
-  <li>Flags illegal modifier blocks inside <code>:include [...]</code> (<code>E002</code>), offering <b>Remove illegal modifier from ':include'</b>.</li>
+  <li>Prohibits <code>:include</code> statements inside hermetic documents (<code>E005</code>) and external-package <code>:use</code> targets outside Prelude and locally declared non-empty non-reserved packages (<code>E035</code>).</li>
+  <li>Flags illegal modifier blocks inside <code>:include [...]</code> (<code>E002</code>), offering <b>Remove illegal modifier from ':include'</b> across the entire <code>:include</code> directive.</li>
+  <li>Flags duplicate and unresolved module path literals inside <code>:include [...]</code> (<code>E005</code>), offering <b>Remove duplicate module '&lt;path&gt;' from ':include'</b> and <b>Remove unresolved module '&lt;path&gt;' from ':include'</b> while removing the enclosing directive when the removed path is the sole entry.</li>
   <li>Flags duplicate same-scope <code>:use</code> package targets and duplicate <code>(LHS, RHS)</code> alias mappings (<code>E005</code>), offering <b>Consolidate into earlier ':use' entry</b> on complementary duplicates alongside <b>Remove duplicate ':use' entry</b> and <b>Remove duplicate ':use' alias mapping</b>.</li>
   <li>Flags coordinate-pinned <code>:use</code> and unpackaged <code>:include</code> namespace collisions (<code>E006</code>), offering <b>Replace '#strip' with explicit symbol aliases</b> on colliding <code>{ #strip }</code> directives.</li>
 </ul>

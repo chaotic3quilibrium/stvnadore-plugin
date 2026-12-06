@@ -169,7 +169,10 @@ public final class StvnFloatPrecisionLossInspection extends LocalInspectionTool 
                     );
 
                     var fixes = new ArrayList<LocalQuickFix>();
-                    fixes.add(new RoundFloatLiteralQuickFix(roundedStr));
+                    if (org.stvnadore.plugin.validation.quickfix.StvnPayloadValueQuickFixProvider
+                            .isValidFloatLiteralForSchema(value, targetSchema, roundedStr)) {
+                        fixes.add(new RoundFloatLiteralQuickFix(roundedStr));
+                    }
 
                     // Context-aware Quick-Fix 2: Switch variant to exact float branch
                     var union = PsiTreeUtil.getParentOfType(literal, ExplicitUnionValue.class);

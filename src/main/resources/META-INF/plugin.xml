@@ -241,6 +241,9 @@
         <psi.referenceContributor language="STVN"
                                   implementation="org.stvnadore.plugin.reference.StvnReferenceContributor"/>
 
+        <!-- 6c2. Suppress built-in platform FileReference path-conversion intentions in STVN buffers -->
+        <daemon.intentionActionFilter implementation="org.stvnadore.plugin.intentions.StvnIncludePathIntentionFilter"/>
+
         <!-- 6d. Goto Declaration Handler -->
         <gotoDeclarationHandler implementation="org.stvnadore.plugin.navigation.StvnGotoDeclarationHandler"/>
 

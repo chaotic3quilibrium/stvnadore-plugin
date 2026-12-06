@@ -173,9 +173,15 @@ public final class StvnPsiFormatContext {
             }
         }
         IElementType type = node.getElementType();
-        if (type == StvnTypes.META_BLOCK || type == StvnTypes.DEFS_ENTRY || type == StvnTypes.PACKAGE_ENCLOSURE
-                || type == StvnTypes.NESTED_PACKAGE_ILLEGAL) {
+        if (type == StvnTypes.META_BLOCK || type == StvnTypes.DEFS_ENTRY) {
             out.add(node);
+            return;
+        }
+        if (type == StvnTypes.PACKAGE_ENCLOSURE || type == StvnTypes.NESTED_PACKAGE_ILLEGAL) {
+            if (!collectDirectChildrenOfType(node, StvnTypes.PACKAGE_ELEMENT).isEmpty()
+                    || hasCommentBetweenBraces(node)) {
+                out.add(node);
+            }
             return;
         }
         if (type == StvnTypes.METADATA_MAP) {
@@ -391,6 +397,15 @@ public final class StvnPsiFormatContext {
             }
         }
         return false;
+    }
+
+    private static boolean hasCommentBetweenBraces(ASTNode node) {
+        ASTNode open = node.findChildByType(StvnTypes.LBRACE);
+        ASTNode close = findLastDirectChildOfType(node, StvnTypes.RBRACE);
+        if (open == null || close == null) {
+            return containsComment(node);
+        }
+        return hasCommentStrictlyBetweenOffsets(node, open.getTextRange().getEndOffset(), close.getStartOffset());
     }
 
     private static boolean hasCommentStrictlyBetweenOffsets(@Nullable ASTNode root, int startOffset, int endOffset) {
@@ -751,6 +766,13 @@ public final class StvnPsiFormatContext {
             lastEmittedInputLine = lineIndex.lineOf(open.getStartOffset());
 
             List<ASTNode> elements = collectDirectChildrenOfType(pkg, StvnTypes.PACKAGE_ELEMENT);
+            if (elements.isEmpty() && !hasUnconsumedCommentBefore(close.getStartOffset())) {
+                emitHorizontalSpaces(0, close);
+                advanceOverAtomic(close);
+                lastEmittedInputLine = lineIndex.lineOf(close.getStartOffset());
+                appendTrailingCommentIfOnLine(lastEmittedInputLine, nextLimitOffset, null);
+                return true;
+            }
             int openLimit = elements.isEmpty() ? close.getStartOffset() : elements.get(0).getStartOffset();
             appendTrailingCommentIfOnLine(lastEmittedInputLine, openLimit, null);
 

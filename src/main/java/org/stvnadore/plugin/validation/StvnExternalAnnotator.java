@@ -59,6 +59,9 @@ import org.stvnadore.plugin.validation.quickfix.StvnInteractiveRenameQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnMatchMetaFileRenameQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnOmitDomainQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnPayloadValueQuickFixProvider;
+import org.stvnadore.plugin.validation.quickfix.StvnRemoveEmptyPackageQuickFix;
+import org.stvnadore.plugin.validation.quickfix.StvnRemoveIllegalIncludeModifierQuickFix;
+import org.stvnadore.plugin.validation.quickfix.StvnRemoveIncludeModuleQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRenameDomainQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRenameReservedPackageQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnTraitViolationQuickFixProvider;
@@ -77,6 +80,8 @@ import org.stvnadore.psi.MetaKindFacet;
 import org.stvnadore.psi.MetaNameFacet;
 import org.stvnadore.psi.MetadataEntry;
 import org.stvnadore.psi.MetadataMap;
+import org.stvnadore.psi.PackageEnclosure;
+import org.stvnadore.psi.PackagePath;
 import org.stvnadore.psi.SchemaType;
 import org.stvnadore.psi.StringLiteral;
 import org.stvnadore.psi.StvnTypes;
@@ -451,6 +456,7 @@ public final class StvnExternalAnnotator
 
         var registeredExactAnnotations = new HashSet<String>();
         var registeredSyntaxStartOffsets = new HashSet<Integer>();
+        var anchoredIllegalModIncludeStmts = new HashSet<IncludeStmt>();
 
         for (var diag : activeDiagnostics) {
             var rawMessage = diag.message()
@@ -1159,15 +1165,80 @@ public final class StvnExternalAnnotator
                 }
 
                 // Target 4: Illegal modifier inside ':include' quick-fix (E002-STVN_SYNTAX_ERROR)
+                record DeferredIncludeModAnchor(TextRange gapRange, IntentionAction fix) {}
+                List<DeferredIncludeModAnchor> deferredIncludeModAnchors = new ArrayList<>(3);
                 if (rawMessage.contains("'" + StvnVocabulary.KEYWORD_INCLUDE + "' accepts only module path string literals")) {
                     var incLeaf = file.findElementAt(range.getStartOffset());
-                    var incStmt = incLeaf instanceof org.stvnadore.psi.IncludeStmt directInc
+                    var incStmt = incLeaf instanceof IncludeStmt directInc
                         ? directInc
-                        : PsiTreeUtil.getParentOfType(incLeaf, org.stvnadore.psi.IncludeStmt.class, false);
+                        : PsiTreeUtil.getParentOfType(incLeaf, IncludeStmt.class, false);
                     if (incStmt != null) {
                         annotationBuilder = annotationBuilder.withFix(
-                            new org.stvnadore.plugin.validation.quickfix.StvnRemoveIllegalIncludeModifierQuickFix(incStmt, range)
+                            new StvnRemoveIllegalIncludeModifierQuickFix(incStmt, range)
                         );
+                        if (!StvnDiagnosticAnnotatorMapping.isInspectionActive(file, "StvnFlatDocumentInclude")
+                                && anchoredIllegalModIncludeStmts.add(incStmt)) {
+                            int stmtBase = incStmt.getTextRange().getStartOffset();
+                            int stmtEnd = incStmt.getTextRange().getEndOffset();
+                            List<TextRange> modSpans = StvnFlatDocumentIncludeInspection.findIllegalIncludeModifierSpans(incStmt);
+                            for (int i = 0; i < modSpans.size(); i++) {
+                                TextRange modSpan = modSpans.get(i);
+                                int segStart = (i == 0) ? stmtBase : (modSpans.get(i - 1).getEndOffset() + 1);
+                                int segEnd = modSpan.getStartOffset() - 1;
+                                if (segEnd > segStart) {
+                                    deferredIncludeModAnchors.add(new DeferredIncludeModAnchor(
+                                        new TextRange(segStart, segEnd),
+                                        new StvnRemoveIllegalIncludeModifierQuickFix(incStmt, modSpan)
+                                    ));
+                                }
+                            }
+                            if (!modSpans.isEmpty()) {
+                                TextRange lastSpan = modSpans.get(modSpans.size() - 1);
+                                int tailStart = lastSpan.getEndOffset() + 1;
+                                if (stmtEnd > tailStart) {
+                                    deferredIncludeModAnchors.add(new DeferredIncludeModAnchor(
+                                        new TextRange(tailStart, stmtEnd),
+                                        new StvnRemoveIllegalIncludeModifierQuickFix(incStmt, lastSpan)
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Empty or declaration-free ':package' quick-fixes (E002-ERR_EMPTY_PACKAGE_BLOCK)
+                TextRange deferredEmptyPkgHeaderRange = null;
+                IntentionAction deferredEmptyPkgHeaderFix = null;
+                if (DiagnosticBag.ERR_EMPTY_PACKAGE_BLOCK.equals(diagnosticId)
+                        || StvnVocabulary.ERR_EMPTY_PACKAGE_BLOCK.equals(diagnosticId)
+                        || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_EMPTY_PACKAGE_BLOCK)) {
+                    var pkgLeaf = file.findElementAt(range.getStartOffset());
+                    var pkgEnc = pkgLeaf instanceof PackageEnclosure directPkg
+                        ? directPkg
+                        : PsiTreeUtil.getParentOfType(pkgLeaf, PackageEnclosure.class, false);
+                    if (pkgEnc != null) {
+                        if (pkgEnc.getPackageElementList().isEmpty()) {
+                            var removeEmptyFix = StvnRemoveEmptyPackageQuickFix.forEmptyBlock(pkgEnc);
+                            annotationBuilder = annotationBuilder.withFix(removeEmptyFix);
+                            if (!StvnDiagnosticAnnotatorMapping.isInspectionActive(file, "StvnNestedPackage")) {
+                                var kwPkg = pkgEnc.getNode().findChildByType(StvnTypes.KW_PACKAGE);
+                                PackagePath pkgPath = pkgEnc.getPackagePath();
+                                if (kwPkg != null && pkgPath != null) {
+                                    int hdrStart = kwPkg.getStartOffset();
+                                    int hdrEnd = Math.min(pkgPath.getTextRange().getEndOffset(), range.getStartOffset() - 1);
+                                    if (hdrEnd > hdrStart) {
+                                        deferredEmptyPkgHeaderRange = new TextRange(hdrStart, hdrEnd);
+                                        deferredEmptyPkgHeaderFix = removeEmptyFix;
+                                    }
+                                }
+                            }
+                        } else {
+                            for (var pkgFix : StvnNestedPackageInspection.createDeclarationFreePackageQuickFixes(pkgEnc)) {
+                                if (pkgFix instanceof IntentionAction ia) {
+                                    annotationBuilder = annotationBuilder.withFix(ia);
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1197,10 +1268,11 @@ public final class StvnExternalAnnotator
                     }
                 }
 
-                // Target 2: Duplicate ':use' package target or duplicate (LHS, RHS) alias pair quick-fixes (E005-DUPLICATE_MODULE_IMPORT)
+                // Target 2: Duplicate ':use' package target, duplicate (LHS, RHS) alias pair, or duplicate ':include' module quick-fixes (E005-DUPLICATE_MODULE_IMPORT)
                 if (DiagnosticBag.ERR_DUPLICATE_MODULE_IMPORT.equals(diagnosticId)
                         || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_DUPLICATE_MODULE_IMPORT)
-                        || rawMessage.startsWith("Duplicate '" + StvnVocabulary.KEYWORD_USE + "' ")) {
+                        || rawMessage.startsWith("Duplicate '" + StvnVocabulary.KEYWORD_USE + "' ")
+                        || rawMessage.startsWith("Duplicate module import detected for path: ")) {
                     var dupLeaf = file.findElementAt(range.getStartOffset());
                     if (rawMessage.startsWith("Duplicate '" + StvnVocabulary.KEYWORD_USE + "' alias mapping")) {
                         var dupAlias = dupLeaf instanceof org.stvnadore.psi.UseMapAlias directAlias
@@ -1219,6 +1291,43 @@ public final class StvnExternalAnnotator
                             for (var dupEntryFix : org.stvnadore.plugin.validation.quickfix.StvnConsolidateDuplicateUseEntryQuickFix.createDuplicateEntryFixes(dupElem)) {
                                 annotationBuilder = annotationBuilder.withFix(dupEntryFix);
                             }
+                        }
+                    } else if (rawMessage.startsWith("Duplicate module import detected for path: ")) {
+                        var dupIncElem = dupLeaf instanceof IncludeElement directIe
+                            ? directIe
+                            : PsiTreeUtil.getParentOfType(dupLeaf, IncludeElement.class, false);
+                        var dupIncLit = dupIncElem != null && dupIncElem.getStringLiteral() != null
+                            ? dupIncElem.getStringLiteral()
+                            : null;
+                        if (dupIncLit != null) {
+                            String dupPath = StvnPsiLiteralEvaluator.decodeStringLiteral(dupIncLit.getText(), true)
+                                .orElseGet(() -> rawMessage.substring("Duplicate module import detected for path: ".length()).trim());
+                            annotationBuilder = annotationBuilder.withFix(
+                                StvnRemoveIncludeModuleQuickFix.forDuplicateModule(dupIncLit, dupPath)
+                            );
+                        }
+                    }
+                }
+
+                // Unresolved or invalid ':include' module target quick-fix (E005-MODULE_IMPORT_FAILED)
+                if (DiagnosticBag.ERR_MODULE_IMPORT.equals(diagnosticId)
+                        || StvnDiagnosticCodes.matchesSymbolicOrPrefixed(diagnosticId, StvnDiagnosticCodes.ERR_MODULE_IMPORT)
+                        || rawMessage.startsWith("Failed to read include file: ")
+                        || rawMessage.startsWith("Included module path not found in workspace: ")
+                        || rawMessage.startsWith("Invalid " + StvnVocabulary.KEYWORD_INCLUDE + " target '")) {
+                    var failedLeaf = file.findElementAt(range.getStartOffset());
+                    var failedIncElem = failedLeaf instanceof IncludeElement directIe
+                        ? directIe
+                        : PsiTreeUtil.getParentOfType(failedLeaf, IncludeElement.class, false);
+                    var failedIncLit = failedIncElem != null && failedIncElem.getStringLiteral() != null
+                        ? failedIncElem.getStringLiteral()
+                        : null;
+                    if (failedIncLit != null) {
+                        Optional<String> decFailedPath = StvnPsiLiteralEvaluator.decodeStringLiteral(failedIncLit.getText(), true);
+                        if (decFailedPath.isPresent() && !decFailedPath.get().isEmpty()) {
+                            annotationBuilder = annotationBuilder.withFix(
+                                StvnRemoveIncludeModuleQuickFix.forUnresolvedModule(failedIncLit, decFailedPath.get())
+                            );
                         }
                     }
                 }
@@ -1660,6 +1769,18 @@ public final class StvnExternalAnnotator
                         infoBuilder = infoBuilder.withFix(fix);
                     }
                     infoBuilder.create();
+                }
+                for (var incModAnchor : deferredIncludeModAnchors) {
+                    holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+                        .range(incModAnchor.gapRange())
+                        .withFix(incModAnchor.fix())
+                        .create();
+                }
+                if (deferredEmptyPkgHeaderRange != null && deferredEmptyPkgHeaderFix != null) {
+                    holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+                        .range(deferredEmptyPkgHeaderRange)
+                        .withFix(deferredEmptyPkgHeaderFix)
+                        .create();
                 }
             }
         }

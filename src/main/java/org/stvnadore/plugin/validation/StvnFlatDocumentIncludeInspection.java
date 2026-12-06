@@ -12,6 +12,7 @@ import com.intellij.lang.ASTNode;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.TextRange;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
@@ -25,8 +26,11 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.core.StvnDiagnostic;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.stdlib.StvnPrelude;
+import org.stvnadore.core.validation.DiagnosticBag;
+import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
 import org.stvnadore.plugin.psi.StvnNamespaceRules;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
@@ -37,6 +41,7 @@ import org.stvnadore.plugin.validation.quickfix.StvnConsolidateDuplicateUseEntry
 import org.stvnadore.plugin.validation.quickfix.StvnConvertToModularQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRemoveDuplicateUseAliasQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRemoveIllegalIncludeModifierQuickFix;
+import org.stvnadore.plugin.validation.quickfix.StvnRemoveIncludeModuleQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnRemoveUnresolvedUsePackageQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnReplaceStripWithExplicitAliasesQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnUnresolvedUsePackageQuickFixProvider;
@@ -66,6 +71,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -102,6 +108,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                 }
 
                 int stmtBase = stmt.getTextRange().getStartOffset();
+                int stmtEnd = stmt.getTextRange().getEndOffset();
                 String illegalIncludeModProse = "STVN Syntax Error: '"
                     + StvnVocabulary.KEYWORD_INCLUDE
                     + "' accepts only module path string literals; use '"
@@ -111,11 +118,15 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                     + "' for '"
                     + StvnVocabulary.FACET_KW_STRIP
                     + "' or symbol aliasing";
-                for (TextRange modSpan : findIllegalIncludeModifierSpans(stmt)) {
+                List<TextRange> modSpans = findIllegalIncludeModifierSpans(stmt);
+                for (int i = 0; i < modSpans.size(); i++) {
+                    TextRange modSpan = modSpans.get(i);
                     TextRange relSpan = new TextRange(
                         modSpan.getStartOffset() - stmtBase,
                         modSpan.getEndOffset() - stmtBase
                     );
+                    StvnRemoveIllegalIncludeModifierQuickFix removeModFix =
+                        new StvnRemoveIllegalIncludeModifierQuickFix(stmt, modSpan);
                     holder.registerProblem(
                         stmt,
                         StvnDiagnosticFormatter.formatCore(
@@ -125,8 +136,36 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                         ),
                         ProblemHighlightType.GENERIC_ERROR,
                         relSpan,
-                        new StvnRemoveIllegalIncludeModifierQuickFix(stmt, modSpan)
+                        removeModFix
                     );
+                    if (isOnTheFly) {
+                        int segStart = (i == 0) ? stmtBase : (modSpans.get(i - 1).getEndOffset() + 1);
+                        int segEnd = modSpan.getStartOffset() - 1;
+                        if (segEnd > segStart) {
+                            holder.registerProblem(holder.getManager().createProblemDescriptor(
+                                stmt,
+                                new TextRange(segStart - stmtBase, segEnd - stmtBase),
+                                "",
+                                ProblemHighlightType.INFORMATION,
+                                true,
+                                removeModFix
+                            ));
+                        }
+                    }
+                }
+                if (isOnTheFly && !modSpans.isEmpty()) {
+                    TextRange lastModSpan = modSpans.get(modSpans.size() - 1);
+                    int tailStart = lastModSpan.getEndOffset() + 1;
+                    if (stmtEnd > tailStart) {
+                        holder.registerProblem(holder.getManager().createProblemDescriptor(
+                            stmt,
+                            new TextRange(tailStart - stmtBase, stmtEnd - stmtBase),
+                            "",
+                            ProblemHighlightType.INFORMATION,
+                            true,
+                            new StvnRemoveIllegalIncludeModifierQuickFix(stmt, lastModSpan)
+                        ));
+                    }
                 }
 
                 if (prohibitsIncludeStatements(file)) {
@@ -324,7 +363,8 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
 
     /**
      * Determines whether {@code offset} in {@code file} points to a duplicate {@code :use}
-     * target or duplicate {@code UseMapAlias} entry governed by {@link StvnFlatDocumentIncludeInspection}.
+     * target, duplicate {@code UseMapAlias} entry, or duplicate {@code :include} path literal
+     * governed by {@link StvnFlatDocumentIncludeInspection}.
      *
      * @param file   target PSI file
      * @param offset document start offset of the diagnostic
@@ -338,8 +378,56 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
         if (leaf == null || StvnMetaTemplateUtil.isInSecondaryRootSection(leaf)) {
             return false;
         }
-        return PsiTreeUtil.getParentOfType(leaf, UseElement.class, false) != null
-            || leaf instanceof UseElement;
+        if (PsiTreeUtil.getParentOfType(leaf, UseElement.class, false) != null
+                || leaf instanceof UseElement) {
+            return true;
+        }
+        IncludeElement incElem = leaf instanceof IncludeElement ie
+            ? ie
+            : PsiTreeUtil.getParentOfType(leaf, IncludeElement.class, false);
+        if (incElem != null && incElem.getStringLiteral() != null
+                && incElem.getStringLiteral().getTextRange().getStartOffset() == offset) {
+            return isGovernedDuplicateIncludeElement(file, incElem);
+        }
+        return false;
+    }
+
+    /**
+     * Determines whether {@code diag} is an active-file {@code MODULE_IMPORT_FAILED} diagnostic
+     * whose exact message and {@code StringLiteral} span are governed 1:1 by
+     * {@link StvnFlatDocumentIncludeInspection}.
+     *
+     * @param file target PSI file
+     * @param diag compiler diagnostic
+     * @return {@code true} if governed with exact 1:1 prose and span parity; {@code false} otherwise
+     */
+    public static boolean isGovernedModuleImportFailedDiagnostic(PsiFile file, StvnDiagnostic diag) {
+        if (StvnPreludeBridge.isPreludeFile(file)
+                || StvnCompiledDocumentCache.isDiagnosticFromIncludedFile(file, diag, null)) {
+            return false;
+        }
+        int offset = diag.startOffset();
+        if (offset < 0 || offset >= file.getTextLength()) {
+            return false;
+        }
+        PsiElement leaf = file.findElementAt(offset);
+        if (leaf == null || StvnMetaTemplateUtil.isInSecondaryRootSection(leaf)) {
+            return false;
+        }
+        IncludeElement incElem = leaf instanceof IncludeElement ie
+            ? ie
+            : PsiTreeUtil.getParentOfType(leaf, IncludeElement.class, false);
+        if (incElem == null || incElem.getStringLiteral() == null) {
+            return false;
+        }
+        TextRange litRange = incElem.getStringLiteral().getTextRange();
+        if (litRange.getStartOffset() != diag.startOffset()
+                || litRange.getEndOffset() != diag.endOffset()
+                || isGovernedDuplicateIncludeElement(file, incElem)) {
+            return false;
+        }
+        GovernedIncludeFailure governed = computeGovernedIncludeModuleFailure(file, incElem);
+        return governed != null && governed.exactCoreMessage().equals(diag.message());
     }
 
     /**
@@ -384,6 +472,150 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
 
     private record PsiScopeClaim(boolean rawStripImport, PsiElement anchor, String originKey) {}
 
+    private record GovernedIncludeFailure(String decodedPath, String exactCoreMessage) {}
+
+    private static boolean isSixTaxonomyExtension(String fileName) {
+        return fileName.endsWith(".stvn")
+            || fileName.endsWith(".stvn_i")
+            || fileName.endsWith(".stvn_b")
+            || fileName.endsWith(".stvn_bd")
+            || fileName.endsWith(".stvn_d")
+            || fileName.endsWith(".stvn_di");
+    }
+
+    private static boolean isGovernedDuplicateIncludeElement(PsiFile file, IncludeElement targetElem) {
+        if (prohibitsIncludeStatements(file)) {
+            return false;
+        }
+        DefsEntry primaryDefs = null;
+        for (DefsEntry de : PsiTreeUtil.findChildrenOfType(file, DefsEntry.class)) {
+            if (!StvnMetaTemplateUtil.isInSecondaryRootSection(de)) {
+                primaryDefs = de;
+                break;
+            }
+        }
+        if (primaryDefs == null || !PsiTreeUtil.isAncestor(primaryDefs, targetElem, true)) {
+            return false;
+        }
+        Set<String> seenRawPaths = new HashSet<>();
+        for (DefsElement de : primaryDefs.getDefsElementList()) {
+            IncludeStmt incStmt = de.getIncludeStmt();
+            if (incStmt == null) {
+                continue;
+            }
+            for (IncludeElement ie : incStmt.getIncludeElementList()) {
+                StringLiteral lit = ie.getStringLiteral();
+                if (lit == null || lit.getNode().findChildByType(StvnTypes.MALFORMED_FENCE) != null) {
+                    continue;
+                }
+                Optional<String> decOpt = StvnPsiLiteralEvaluator.decodeStringLiteral(lit.getText(), true);
+                if (decOpt.isEmpty()) {
+                    continue;
+                }
+                String pathVal = decOpt.get();
+                String normInc = pathVal.replace('\\', '/');
+                int slash = normInc.lastIndexOf('/');
+                String incName = slash >= 0 ? normInc.substring(slash + 1) : normInc;
+                if (!isSixTaxonomyExtension(incName)) {
+                    continue;
+                }
+                boolean added = seenRawPaths.add(pathVal);
+                if (ie == targetElem) {
+                    return !added;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static @Nullable VirtualFile getEffectiveHostVirtualFile(PsiFile file) {
+        VirtualFile vf = file.getOriginalFile().getVirtualFile();
+        return vf != null ? vf : file.getVirtualFile();
+    }
+
+    private static @Nullable VirtualFile resolveStrictRelativeVirtualFile(PsiFile file, String normalizedInc) {
+        VirtualFile hostVf = getEffectiveHostVirtualFile(file);
+        if (hostVf == null || hostVf.getParent() == null) {
+            return null;
+        }
+        String relLookup = normalizedInc.startsWith("./") ? normalizedInc.substring(2) : normalizedInc;
+        return hostVf.getParent().findFileByRelativePath(relLookup);
+    }
+
+    private static @Nullable GovernedIncludeFailure computeGovernedIncludeModuleFailure(
+            PsiFile file,
+            IncludeElement incElem
+    ) {
+        if (prohibitsIncludeStatements(file) || StvnMetaTemplateUtil.isInSecondaryRootSection(incElem)) {
+            return null;
+        }
+        StringLiteral lit = incElem.getStringLiteral();
+        if (lit == null || lit.getNode().findChildByType(StvnTypes.MALFORMED_FENCE) != null) {
+            return null;
+        }
+        Optional<String> decodedOpt = StvnPsiLiteralEvaluator.decodeStringLiteral(lit.getText(), true);
+        if (decodedOpt.isEmpty()) {
+            return null;
+        }
+        String pathVal = decodedOpt.get();
+        if (pathVal.isEmpty()) {
+            return null;
+        }
+        String normalizedInc = pathVal.replace('\\', '/');
+        if (normalizedInc.contains("..") || normalizedInc.startsWith("/") || normalizedInc.indexOf(':') >= 0) {
+            return null;
+        }
+        int lastSlash = normalizedInc.lastIndexOf('/');
+        String incFileName = lastSlash >= 0 ? normalizedInc.substring(lastSlash + 1) : normalizedInc;
+        if (!isSixTaxonomyExtension(incFileName)) {
+            return null;
+        }
+
+        VirtualFile hostVf = getEffectiveHostVirtualFile(file);
+        VirtualFile strictVf = resolveStrictRelativeVirtualFile(file, normalizedInc);
+        if (hostVf != null && hostVf.equals(strictVf)) {
+            return null; // Direct self-include emits E007-CYCLIC_MODULE_INCLUDE
+        }
+
+        if (incFileName.endsWith(".stvn") || incFileName.endsWith(".stvn_i") || incFileName.endsWith(".stvn_b")) {
+            String msg = "Invalid " + StvnVocabulary.KEYWORD_INCLUDE + " target '" + pathVal
+                + "': payload documents cannot be imported; target must be a definitions module (.stvn_d or .stvn_di)";
+            return new GovernedIncludeFailure(pathVal, msg);
+        }
+        if (incFileName.endsWith(".stvn_bd")) {
+            String msg = "Invalid " + StvnVocabulary.KEYWORD_INCLUDE + " target '" + pathVal
+                + "': binary definitions containers (.stvn_bd) are hermetic wire artifacts and cannot be imported via textual "
+                + StvnVocabulary.KEYWORD_INCLUDE + "; target must be a textual definitions module (.stvn_d or .stvn_di)";
+            return new GovernedIncludeFailure(pathVal, msg);
+        }
+        if (hostVf == null || hostVf.getParent() == null) {
+            return null;
+        }
+        if (strictVf == null || strictVf.isDirectory()) {
+            return new GovernedIncludeFailure(pathVal, "Failed to read include file: " + pathVal);
+        }
+        PsiFile targetPsi = file.getManager().findFile(strictVf);
+        if (targetPsi != null && !PsiTreeUtil.hasErrorElements(targetPsi)) {
+            for (MetaEntry metaEntry : PsiTreeUtil.findChildrenOfType(targetPsi, MetaEntry.class)) {
+                if (StvnMetaTemplateUtil.isInSecondaryRootSection(metaEntry)) {
+                    continue;
+                }
+                MetaKindFacet kindFacet = PsiTreeUtil.findChildOfType(metaEntry, MetaKindFacet.class);
+                if (kindFacet != null && kindFacet.getMetaKindValue() != null) {
+                    String kindText = kindFacet.getMetaKindValue().getText().trim();
+                    if (StvnVocabulary.KIND_KW_BODY.equals(kindText)
+                            || StvnVocabulary.KIND_KW_BODY_INCLUDE.equals(kindText)) {
+                        String msg = "Invalid " + StvnVocabulary.KEYWORD_INCLUDE + " target '" + pathVal
+                            + "': document declares payload kind '" + kindText + "'";
+                        return new GovernedIncludeFailure(pathVal, msg);
+                    }
+                }
+                break;
+            }
+        }
+        return null;
+    }
+
     private static void validateRootDefsScope(PsiFile file, DefsEntry defsEntry, ProblemsHolder holder) {
         Set<String> localRootNames = new LinkedHashSet<>();
         StvnReplaceStripWithExplicitAliasesQuickFix.collectUnpackagedRootDeclarations(file, localRootNames);
@@ -393,6 +625,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
         loadedCanonicalModuleKeys.add(StvnReplaceStripWithExplicitAliasesQuickFix.canonicalFileKey(file));
 
         if (!prohibitsIncludeStatements(file)) {
+            Set<String> seenIncludeRawPaths = new HashSet<>();
             for (DefsElement elem : defsEntry.getDefsElementList()) {
                 IncludeStmt incStmt = elem.getIncludeStmt();
                 if (incStmt == null) {
@@ -400,7 +633,46 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                 }
                 for (IncludeElement incElem : incStmt.getIncludeElementList()) {
                     StringLiteral lit = incElem.getStringLiteral();
-                    if (lit == null || StvnPsiLiteralEvaluator.decodeStringLiteral(lit.getText(), true).isEmpty()) {
+                    if (lit == null || lit.getNode().findChildByType(StvnTypes.MALFORMED_FENCE) != null) {
+                        continue;
+                    }
+                    Optional<String> decodedOpt = StvnPsiLiteralEvaluator.decodeStringLiteral(lit.getText(), true);
+                    if (decodedOpt.isEmpty()) {
+                        continue;
+                    }
+                    String rawDecodedPath = decodedOpt.get();
+                    String normInc = rawDecodedPath.replace('\\', '/');
+                    int lastSlash = normInc.lastIndexOf('/');
+                    String incFileName = lastSlash >= 0 ? normInc.substring(lastSlash + 1) : normInc;
+                    if (!isSixTaxonomyExtension(incFileName)) {
+                        continue;
+                    }
+                    if (!seenIncludeRawPaths.add(rawDecodedPath)) {
+                        String dupIncMsg = "Duplicate module import detected for path: " + rawDecodedPath;
+                        holder.registerProblem(
+                            lit,
+                            StvnDiagnosticFormatter.formatCore(
+                                dupIncMsg,
+                                "E005",
+                                DiagnosticBag.ERR_DUPLICATE_MODULE_IMPORT
+                            ),
+                            ProblemHighlightType.GENERIC_ERROR,
+                            StvnRemoveIncludeModuleQuickFix.forDuplicateModule(lit, rawDecodedPath)
+                        );
+                        continue;
+                    }
+                    GovernedIncludeFailure failure = computeGovernedIncludeModuleFailure(file, incElem);
+                    if (failure != null) {
+                        holder.registerProblem(
+                            lit,
+                            StvnDiagnosticFormatter.formatCore(
+                                failure.exactCoreMessage(),
+                                "E005",
+                                DiagnosticBag.ERR_MODULE_IMPORT
+                            ),
+                            ProblemHighlightType.GENERIC_ERROR,
+                            StvnRemoveIncludeModuleQuickFix.forUnresolvedModule(lit, failure.decodedPath())
+                        );
                         continue;
                     }
                     PsiFile resolvedDirect = StvnTypeReference.resolveIncludeFile(lit);
@@ -808,7 +1080,9 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                 continue;
             }
             for (DefsElement elem : defsEntry.getDefsElementList()) {
-                if (elem.getPackageEnclosure() != null && elem.getPackageEnclosure().getPackagePath() != null) {
+                if (elem.getPackageEnclosure() != null
+                        && elem.getPackageEnclosure().getPackagePath() != null
+                        && StvnPsiUtils.hasDirectSymbolDeclarations(elem.getPackageEnclosure())) {
                     String pkgPath = StvnTrailingSlashInspection.stripTrailingSlashes(
                         StvnTrailingSlashInspection.extractNonCommentText(elem.getPackageEnclosure().getPackagePath())
                     );

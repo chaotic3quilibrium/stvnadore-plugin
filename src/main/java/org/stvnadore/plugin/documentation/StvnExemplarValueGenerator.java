@@ -294,35 +294,47 @@ public final class StvnExemplarValueGenerator {
             return generateIntExemplar(unsigned, sizeBits, minIncl, maxExcl);
         }
         if (effectiveIr instanceof StvnSchema.FloatSchema floatSchema) {
-            Double minIncl = null;
-            Double minExcl = null;
-            Double maxIncl = null;
-            Double maxExcl = null;
-            if (floatSchema.lowerBound().isPresent()) {
-                var lb = floatSchema.lowerBound().get();
-                if (lb.kind() == StvnSchema.BoundKind.INCLUSIVE) {
-                    minIncl = lb.value().doubleValue();
-                } else {
-                    minExcl = lb.value().doubleValue();
+            BigDecimal lowerBd = floatSchema.lowerBound().map(StvnSchema.ContinuousBound::value).orElse(null);
+            boolean lowerExcl = floatSchema.lowerBound()
+                .map(b -> b.kind() == StvnSchema.BoundKind.EXCLUSIVE)
+                .orElse(false);
+            BigDecimal upperBd = floatSchema.upperBound().map(StvnSchema.ContinuousBound::value).orElse(null);
+            boolean upperExcl = floatSchema.upperBound()
+                .map(b -> b.kind() == StvnSchema.BoundKind.EXCLUSIVE)
+                .orElse(false);
+            if (lowerBd == null) {
+                BigDecimal psiMinExcl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL));
+                BigDecimal psiMinIncl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
+                if (psiMinExcl != null) {
+                    lowerBd = psiMinExcl;
+                    lowerExcl = true;
+                } else if (psiMinIncl != null) {
+                    lowerBd = psiMinIncl;
+                    lowerExcl = false;
                 }
             }
-            if (floatSchema.upperBound().isPresent()) {
-                var ub = floatSchema.upperBound().get();
-                if (ub.kind() == StvnSchema.BoundKind.INCLUSIVE) {
-                    maxIncl = ub.value().doubleValue();
-                } else {
-                    maxExcl = ub.value().doubleValue();
+            if (upperBd == null) {
+                BigDecimal psiMaxExcl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
+                BigDecimal psiMaxIncl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_INCL));
+                if (psiMaxExcl != null) {
+                    upperBd = psiMaxExcl;
+                    upperExcl = true;
+                } else if (psiMaxIncl != null) {
+                    upperBd = psiMaxIncl;
+                    upperExcl = false;
                 }
             }
-            if (minIncl == null && minExcl == null) {
-                minIncl = parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
-                minExcl = parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL));
-            }
-            if (maxIncl == null && maxExcl == null) {
-                maxIncl = parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_INCL));
-                maxExcl = parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
-            }
-            return generateFloatExemplar(minIncl, minExcl, maxIncl, maxExcl);
+            int exactMaxDigits = floatSchema.representation() == StvnSchema.FloatRepresentation.EXACT_DECIMAL
+                ? floatSchema.exactMaxDigits().intValue()
+                : -1;
+            return org.stvnadore.plugin.validation.quickfix.StvnPayloadValueQuickFixProvider.synthesizeValidFloatExemplar(
+                floatSchema.representation(),
+                exactMaxDigits,
+                lowerBd,
+                lowerExcl,
+                upperBd,
+                upperExcl
+            );
         }
         if (effectiveIr instanceof StvnSchema.StringSchema strSchema) {
             long minSize = psiMeta.containsKey(StvnVocabulary.FACET_KW_MIN_SIZE)
@@ -419,12 +431,36 @@ public final class StvnExemplarValueGenerator {
                             BigInteger maxExcl = parseBigIntOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
                             yield generateIntExemplar(unsigned, sizeBits, minIncl, maxExcl);
                         }
-                        case StvnVocabulary.TYPE_FLOAT -> generateFloatExemplar(
-                            parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_INCL)),
-                            parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL)),
-                            parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_INCL)),
-                            parseDoubleOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL))
-                        );
+                        case StvnVocabulary.TYPE_FLOAT -> {
+                            boolean isExact = psiMeta.containsKey(StvnVocabulary.FACET_KW_EXACT);
+                            int sizeOpt = parseIntOrDefault(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_SIZE), 64);
+                            StvnSchema.FloatRepresentation rep = isExact
+                                ? StvnSchema.FloatRepresentation.EXACT_DECIMAL
+                                : (sizeOpt == 32 ? StvnSchema.FloatRepresentation.IEEE_32 : StvnSchema.FloatRepresentation.IEEE_64);
+                            int exactMax = isExact
+                                ? parseIntOrDefault(
+                                    schemaType,
+                                    psiMeta.get(StvnVocabulary.FACET_KW_MAX_SIZE),
+                                    StvnVocabulary.DEFAULT_MAX_SIZE.intValue()
+                                )
+                                : -1;
+                            BigDecimal psiMinExcl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL));
+                            BigDecimal psiMinIncl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
+                            BigDecimal lowerBd = psiMinExcl != null ? psiMinExcl : psiMinIncl;
+                            boolean lowerExcl = psiMinExcl != null;
+                            BigDecimal psiMaxExcl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
+                            BigDecimal psiMaxIncl = parseBigDecimalOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_MAX_INCL));
+                            BigDecimal upperBd = psiMaxExcl != null ? psiMaxExcl : psiMaxIncl;
+                            boolean upperExcl = psiMaxExcl != null;
+                            yield org.stvnadore.plugin.validation.quickfix.StvnPayloadValueQuickFixProvider.synthesizeValidFloatExemplar(
+                                rep,
+                                exactMax,
+                                lowerBd,
+                                lowerExcl,
+                                upperBd,
+                                upperExcl
+                            );
+                        }
                         case StvnVocabulary.TYPE_STRING -> {
                             Long fixedSize = parseLongOrNull(schemaType, psiMeta.get(StvnVocabulary.FACET_KW_SIZE));
                             Long minSize = fixedSize != null
@@ -2156,6 +2192,13 @@ public final class StvnExemplarValueGenerator {
         return StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(context, raw)
             .map(BigDecimal::doubleValue)
             .orElse(null);
+    }
+
+    private static @Nullable BigDecimal parseBigDecimalOrNull(@Nullable PsiElement context, @Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(context, raw).orElse(null);
     }
 
     private static boolean resolvePsiPreserveIndentFlag(@Nullable PsiElement context, Map<String, String> psiMeta) {

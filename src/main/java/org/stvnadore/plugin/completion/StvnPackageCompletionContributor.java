@@ -447,6 +447,10 @@ public final class StvnPackageCompletionContributor extends CompletionContributo
             var psiFile = psiManager.findFile(vf);
             if (psiFile == null) continue;
             for (var pkg : PsiTreeUtil.findChildrenOfType(psiFile, PackageEnclosure.class)) {
+                if (org.stvnadore.plugin.psi.StvnPsiUtils.hasIllegalTrailingSlash(pkg)
+                        || !org.stvnadore.plugin.psi.StvnPsiUtils.hasDirectSymbolDeclarations(pkg)) {
+                    continue;
+                }
                 var path = pkg.getPackagePath();
                 if (path != null && path.getTypeKeyword() != null) {
                     packages.add(path.getTypeKeyword().getText());

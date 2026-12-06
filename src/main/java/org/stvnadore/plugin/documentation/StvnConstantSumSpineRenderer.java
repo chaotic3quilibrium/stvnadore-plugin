@@ -298,9 +298,8 @@ public final class StvnConstantSumSpineRenderer {
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("<br/><b>Expanded Value:</b> <code>")
-          .append(escapeHtml(String.join(" ", expandedTokens)))
-          .append("</code>");
+        sb.append("<br/><b>Expanded Value:</b> ")
+          .append(StvnStringEscapeHoverSupport.formatCodeSpanHtml(String.join(" ", expandedTokens)));
         sb.append("<br/><b>Inferred Defaults:</b> ");
         if (inferredTagSegments.isEmpty()) {
             sb.append("<i>None (all sum tags explicitly authored)</i>");

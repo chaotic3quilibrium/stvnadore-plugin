@@ -308,6 +308,25 @@ public final class StvnPsiUtils {
         return pkgPath == null || pkgPath.getPackagePathIllegal() != null;
     }
 
+    /**
+     * Determines whether a {@link PackageEnclosure} declares at least one direct {@code :Type}
+     * or {@code #CONST} definition ({@code > 0} exported symbols).
+     *
+     * @param pkg candidate package enclosure
+     * @return {@code true} when {@code pkg} contains at least one {@link TypeDefinition} or {@link ConstantDefinition}
+     */
+    public static boolean hasDirectSymbolDeclarations(@Nullable PackageEnclosure pkg) {
+        if (pkg == null) {
+            return false;
+        }
+        for (var elem : pkg.getPackageElementList()) {
+            if (elem.getTypeDefinition() != null || elem.getConstantDefinition() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean isTypeDefinitionTarget(@Nullable PsiElement element) {
         if (element == null) return false;
         var parent = element.getParent();
@@ -362,7 +381,7 @@ public final class StvnPsiUtils {
         var packages = PsiTreeUtil.findChildrenOfType(file, PackageEnclosure.class);
         for (var pkg : packages) {
             var path = pkg.getPackagePath();
-            if (!hasIllegalTrailingSlash(pkg) && path != null && path.getText().equals(packagePath)) {
+            if (!hasIllegalTrailingSlash(pkg) && hasDirectSymbolDeclarations(pkg) && path != null && path.getText().equals(packagePath)) {
                 return true;
             }
         }

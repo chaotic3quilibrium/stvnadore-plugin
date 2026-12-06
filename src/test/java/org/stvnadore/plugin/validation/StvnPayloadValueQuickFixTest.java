@@ -823,11 +823,11 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
         List<String> labels = myFixture.getAllQuickFixes().stream()
             .map(IntentionAction::getText)
             .toList();
+        // 1. Out-of-range 1234.567891 violates both #maxSize 9 and #maxExcl 1000.00000:
+        //    '1234.56789' is suppressed so every offered fix resolves all constraints in a single action!
         assertEquals(
-            "Slot 12 must offer [Round, Truncate, Clamp max, Clamp min, Exemplar] in exact priority order",
+            "Out-of-range Slot 12 must suppress out-of-bounds Round/Truncate and promote Clamp max to #1",
             List.of(
-                "Round value to #maxSize 9 significant digits '1234.56789'",
-                "Truncate value to #maxSize 9 significant digits '1234.56789'",
                 "Clamp value to maximum bound '999.99999'",
                 "Clamp value to minimum bound '-1000.00000'",
                 "Replace with exemplar value '0.0'"
@@ -835,10 +835,42 @@ public final class StvnPayloadValueQuickFixTest extends BasePlatformTestCase {
             labels
         );
 
-        // Fixes [2], [3], and [4] resolve both #maxSize 9 and #maxExcl 1000.00000 in a single action!
         assertQuickFixCompilesWithZeroErrors("stage3_slot12_max.stvn", template, "Clamp value to maximum bound '999.99999'");
         assertQuickFixCompilesWithZeroErrors("stage3_slot12_min.stvn", template, "Clamp value to minimum bound '-1000.00000'");
         assertQuickFixCompilesWithZeroErrors("stage3_slot12_ex.stvn", template, "Replace with exemplar value '0.0'");
+
+        // 2. In-range 234.5678919 violates #maxSize 9 while satisfying [-1000.00000, 1000.00000):
+        //    offers [Round, Truncate, Exemplar] and all 3 compile with 0 errors!
+        var inRangeTemplate = """
+            {
+              :defs {
+                :PrecisionRate9 {
+                  #exact
+                  #maxSize 9
+                  #minIncl -1000.00000
+                  #maxExcl 1000.00000
+                } :Float
+              }
+              :type :PrecisionRate9
+              :body 234.56<caret>78919
+            }
+            """;
+        myFixture.configureByText("stage3_slot12_in_range.stvn", inRangeTemplate);
+        myFixture.doHighlighting();
+        List<String> inRangeLabels = myFixture.getAllQuickFixes().stream()
+            .map(IntentionAction::getText)
+            .toList();
+        assertEquals(
+            "In-range Slot 12 must offer [Round, Truncate, Exemplar] in exact priority order",
+            List.of(
+                "Round value to #maxSize 9 significant digits '234.567892'",
+                "Truncate value to #maxSize 9 significant digits '234.567891'",
+                "Replace with exemplar value '0.0'"
+            ),
+            inRangeLabels
+        );
+        assertQuickFixCompilesWithZeroErrors("stage3_slot12_in_round.stvn", inRangeTemplate, "Round value to #maxSize 9 significant digits '234.567892'");
+        assertQuickFixCompilesWithZeroErrors("stage3_slot12_in_trunc.stvn", inRangeTemplate, "Truncate value to #maxSize 9 significant digits '234.567891'");
     }
 
     public void testGauntletV6Stage3Slot13ExactDecimalMaxExclAndUnderflowProximityClampsCompileCleanly() {

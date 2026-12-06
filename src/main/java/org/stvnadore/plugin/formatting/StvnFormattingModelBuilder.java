@@ -191,6 +191,8 @@ public final class StvnFormattingModelBuilder implements FormattingModelBuilder 
                 .beforeInside(StvnTypes.RBRACE, StvnTypes.META_BLOCK).lineBreakInCode()
                 .afterInside(StvnTypes.LBRACE, StvnTypes.DEFS_ENTRY).lineBreakInCode()
                 .beforeInside(StvnTypes.RBRACE, StvnTypes.DEFS_ENTRY).lineBreakInCode()
+                .betweenInside(StvnTypes.LBRACE, StvnTypes.RBRACE, StvnTypes.PACKAGE_ENCLOSURE).spacing(0, 0, 0, false, 0)
+                .betweenInside(StvnTypes.LBRACE, StvnTypes.RBRACE, StvnTypes.NESTED_PACKAGE_ILLEGAL).spacing(0, 0, 0, false, 0)
                 .afterInside(StvnTypes.LBRACE, StvnTypes.PACKAGE_ENCLOSURE).lineBreakInCode()
                 .beforeInside(StvnTypes.RBRACE, StvnTypes.PACKAGE_ENCLOSURE).lineBreakInCode()
 
