@@ -14,80 +14,35 @@
     ]]></description>
 
     <change-notes><![CDATA[
-      <h3>2.0.0 - 2026.12.04</h3>
+      <h3>2.0.0 - 2026.12.06</h3>
+      <p>Major General Availability release delivering ground-up support for the <b>STVN 2.0.0</b> specification, Value-Oriented Programming (VOP) nominal type discipline, and hermetic schema tooling.</p>
       <ul>
-        <li><b>Gauntlet v12 Consolidated Plugin Remediation (<code>Targets 1</code> through <code>7</code>):</b>
+        <li><b>STVN 2.0.0 Language, Module &amp; Type System:</b>
           <ul>
-            <li>Projected active-file 0-based Unicode Scalar Value (<code>USV</code>) compiler diagnostic spans into 0-based UTF-16 editor coordinates via <code>StvnSourceOffsets</code> while preserving cross-file <code>:include</code> string-literal pinning, and aligned <code>StvnSimpleStringHighlightingLexer</code>, escape hover cards, and escape scrutiny on <code>4</code>-code-point <code>\u</code> and surrogate-pair invalid escapes.</li>
-            <li>Eliminated duplicate same-keyword <code>E009-ERR_MUTUALLY_EXCLUSIVE_FACETS</code> stacking across all <code>6</code> mutex groups in <code>Pass A</code> and <code>Pass B</code>, attached <b>Remove duplicate facet</b> in <code>Pass A</code>, and rendered keyword-only facet hover card headers.</li>
-            <li>Added magnitude-aware <code>#s</code> / <code>#ms</code> / <code>#us</code> / <code>#ns</code> <code>:TimeEpoch</code> scale inference across scalar, radix, chained <code>#CONST</code>, and composite Law 2 nominal type reuse and extraction quick-fixes.</li>
-            <li>Extended yellow <code>Degraded Schema Warning</code> hover cards across degraded <code>MapEntry</code> <code>[</code> / <code>]</code> brackets and interior container whitespace with balanced <code>PW006</code> notices, aligned <code>State B</code> pure-PSI nested nominal sum <code>#CONST</code> brand checks with <code>State A</code>, and refined clickable <code>[#Tag]</code> inlay materialization to insert the minimal sound tag subset without redundant outer tags.</li>
-            <li>Upgraded <code>STVN Available Packages</code> with a flush-left 3-row header, <code>Alt+W</code> external workspace module toggling, <code>0</code>-symbol <code>:package</code> exclusion, unbracketed <code>Origin</code> labels, untruncated <code>Exported Symbols</code> filtering, a default-locked <code>Symbols</code> count column, and shared <code>Alt+R</code> / <code>Ctrl+Alt+R</code> + <code>Alt+Shift+R</code> water-filling window fitting across both STVN popups.</li>
+            <li>Full support for the 6-file STVN 2.0.0 document taxonomy (<code>.stvn</code>, <code>.stvn_i</code>, <code>.stvn_d</code>, <code>.stvn_di</code>, <code>.stvn_b</code>, <code>.stvn_bd</code>), <code>:meta</code> document identity rules, <code>:package</code> namespaces, <code>:include</code> module imports, and <code>:use</code> lexical projections and symbol aliases.</li>
+            <li>Complete coverage of the orthogonal scalar and temporal kernel (<code>:Boolean</code>, arbitrary-width <code>:Int</code>, IEEE-754 and <code>#exact</code> <code>:Float</code>, Unicode scalar <code>:String</code>, <code>:TimeEpoch</code>, and <code>:DateTime</code>), 5-tier metadata facet ordering, <code>:Enum</code> subset chains, and algebraic sum and product types.</li>
+            <li>First-class VOP nominal <code>#CONST</code> enforcement with quick-fixes to reuse or extract nominal types, retype constants safely across modules, or inline constant values.</li>
           </ul>
         </li>
-      </ul>
-      <h3>2.0.0 - 2026.12.02</h3>
-      <ul>
-        <li><b>VOP Nominal <code>#CONST</code> Discipline (Law 1 Symmetric Brand Partition &amp; Law 2 Nominal <code>#CONST</code> Schema Discipline):</b>
+        <li><b>Real-Time Validation, Inspections &amp; Quick-Fixes:</b>
           <ul>
-            <li>Synchronized <code>E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED</code> across <code>Pass A</code> and <code>Pass B</code> (<code>StvnMetadataFacetInspection</code>) with exact <code>1:1</code> span/prose parity and zero secondary diagnostic stacking across all <code>30</code> local inspections.</li>
-            <li>Added <code>IntentionPreviewInfo.DIFF</code> quick-fixes for Law 2 (<b>Use existing nominal type ':Type'</b> at <code>Priority.TOP</code> and <b>Extract nominal type ':Type' in ':defs'</b> with temporal scale/mode synthesis and <code>Ctrl+Alt+L</code> fixed-point formatting) and Law 1 <code>E027-ERR_INCOMPATIBLE_NOMINAL_TYPE</code> (<code>:include</code>-aware <b>Change '#CONST' type to ':TargetType'</b> with collateral-regression protection and <b>Inline value of '#CONST'</b>).</li>
-            <li>Surfaced <code>PW006</code> degraded notices, <code>:Type &#9888;</code> inlay badges, and <code>Poisoned Constant Definition</code> hover cards on poisoned <code>#CONST</code> references across <code>State A</code> and <code>State B</code>, while enforcing symmetric nominal brand and derived metadata bound lineage filtering in <code>#CONST</code> and facet auto-completion.</li>
+            <li>30 configurable STVN inspections synchronized with the STVN 2.0.0 compiler for accurate UTF-16 highlighting across Unicode and emoji text, cross-file <code>:include</code> provenance, and per-slot fault isolation.</li>
+            <li>15 context-aware intention actions and diff-preview <code>Alt+Enter</code> quick-fixes for 5-tier metadata facet sorting, interval and capacity clamping, <code>:Float</code> mode configuration, <code>:Enum</code> subset repair, <code>:meta</code> filename synchronization, empty enclosure cleanup, and duplicate <code>:use</code> consolidation.</li>
+            <li>Built-in string escape scrutiny for bidirectional/control code points and shorthand <code>\r</code> escapes (with explicit <code>\u000D</code> quick-fixes).</li>
           </ul>
         </li>
-      </ul>
-      <h3>2.0.0 - 2026.11.29</h3>
-      <ul>
-        <li><b>Gauntlet v11 Batch 4 — Core 2.0.0-SNAPSHOT Sync &amp; IDE Remediation:</b>
+        <li><b>Quick Documentation, Inlay Hints &amp; Navigation:</b>
           <ul>
-            <li>Synchronized empty <code>:use []</code> and <code>:include []</code> grammar rules, <code>[]</code>-pinned <code>E004</code> diagnostics across <code>Pass A</code> and <code>Pass B</code>, PSI formatter <code>0</code>-space empty-bracket parity, and <code>Priority.TOP</code> <b>Remove empty ':use' statement</b> / <b>Remove empty ':include' statement</b> quick-fixes.</li>
-            <li>Pinned multi-element <code>:include</code> <code>E005-MODULE_IMPORT_FAILED</code> diagnostics strictly to the offending module path string literal for clean per-element hover documentation.</li>
-            <li>Extended <code>STVN Namespace Dependencies</code> (<code>Ctrl+Alt+N</code>) with <code>#DEFS_INCLUDE</code> package-scoped <code>:defs</code> symbol collection and cross-module 1-to-many VOP nominal rebranding closures across <code>:type</code> and <code>:body</code>.</li>
-            <li>Isolated container layout upward PSI climbs at declaration and structural section boundaries within inclusive <code>[startOffset, endOffset]</code> bounds, aligned forward string fencing intentions on universal collision-safe <code>[RAW]</code> tags, and synchronized the 4-Rule Simple-String Escape Bijection and all <code>25</code> golden formatting quartets.</li>
+            <li>Rich hover cards featuring derived trait tables, 4-radix integer decoding, UTC previews for <code>:TimeEpoch</code> and <code>:DateTime</code>, expanded <code>#CONST</code> sum-spine traces, escape sequence and ZWJ emoji glyph previews, and degraded-schema warnings.</li>
+            <li>Interactive inlay hints with per-hop <code>Ctrl+Click</code> navigation across <code>:use</code> alias chains, multi-hop <code>:Enum</code> subsets, <code>:meta</code> prelude definitions, and clickable <code>[#Some]</code> / <code>[#Right]</code> / <code>[#k]</code> sum-tag inlays.</li>
+            <li>Tagged fenced string (<code>[TAG]</code>) authoring with full-span <code>Shift+F6</code> synchronized tag renaming, 3-way delimiter jumping (<code>Ctrl+[</code> / <code>Ctrl+]</code>, <code>Ctrl+Shift+M</code>, <code>Ctrl+Click</code>), and lossless simple/fenced <code>[RAW]</code> conversions.</li>
           </ul>
         </li>
-        <li><b>Confirmation-Guarded Single-Line Container &amp; Map-Entry Collapse:</b>
+        <li><b>Namespace Browser, Formatting &amp; Hermetic Projections:</b>
           <ul>
-            <li>Enabled single-line collapse across all four container and map-entry collapse intentions when multi-line targets contain interior <code>//</code> comments or valid <code>[TAG]</code> fenced strings, preserving exterior standalone and trailing <code>//</code> comments, converting enclosed fenced strings via schema-aware <code>#preserveIndent</code> decoding and the 4-Rule Simple-String Escape Bijection, and providing zero-dialog <code>IntentionPreviewInfo.DIFF</code> previews and single-step <code>Ctrl+Z</code> undo.</li>
-            <li>Added two independent confirmation toggles under <b>Settings | Languages &amp; Frameworks | STVN</b> with per-toggle <i>Do not ask again</i> persistence.</li>
-          </ul>
-        </li>
-      </ul>
-      <h3>2.0.0 - 2026.11.28</h3>
-      <ul>
-        <li><b>Complementary Duplicate <code>:use</code> Consolidation Quick-Fix:</b>
-          <ul>
-            <li>Added <b>Consolidate into earlier ':use' entry</b> (<code>Priority.TOP</code>, <code>IntentionPreviewInfo.DIFF</code>) ahead of <b>Remove duplicate ':use' entry</b> (<code>Priority.NORMAL</code>) across <code>Pass A</code> and <code>Pass B</code> when a duplicate same-scope <code>:use</code> entry (<code>E005</code>) contributes <code>{ #strip }</code> or non-redundant symbol aliases, preserving attached <code>//</code> comments and <code>100%</code> <code>Ctrl+Alt+L</code> fixed-point parity.</li>
-          </ul>
-        </li>
-        <li><b>Fenced String Rename UX &amp; 3-Way Delimiter Navigation:</b>
-          <ul>
-            <li>Expanded <code>Shift+F6</code> fence-tag renaming across the full <code>[startOffset, endOffset]</code> span with nearest-delimiter snapping and configurable interior caret/scroll restoration.</li>
-            <li>Added configurable post-conversion in-place fence-tag live-template handoff across both forward string fencing intentions under <b>Settings | Languages &amp; Frameworks | STVN</b>.</li>
-            <li>Added three complementary <code>[TAG]</code> delimiter-jump mechanisms unified on canonical <code>[</code> bracket anchors: <code>Ctrl+[</code> / <code>Ctrl+]</code> (climbing cleanly to enclosing containers on a second press), <code>Ctrl+Shift+M</code>, and <code>Ctrl+Click</code> / <code>Ctrl+B</code> with <code>Ctrl+Hover</code> target-line tooltips and <code>Ctrl+Alt+Left</code> / <code>Ctrl+Alt+Right</code> navigation history.</li>
-          </ul>
-        </li>
-      </ul>
-      <h3>2.0.0 - 2026.11.24</h3>
-      <ul>
-        <li><b>Unified <code>:use</code> Alias Inlay Hints &amp; 3-Scope Namespace Browser:</b>
-          <ul>
-            <li>Unified renamed <code>UseMapAlias</code> head-hop inlay hints and per-hop <code>Ctrl+Click</code> navigation across scalar, <code>:Enum</code>, temporal, algebraic sum, and composite <code>:body</code> slots in both Clean Pass 3 and Pass-3-Suspended states.</li>
-            <li>Upgraded <code>STVN Namespace Dependencies</code> (<code>Ctrl+Alt+N</code>) with a live <code>:defs</code> / <code>:type</code> / <code>:body</code> scope switcher, live symbol search filter, disabled-section tooltips, and a 5-column STVN 2.0.0 schema view.</li>
-            <li>Added <code>StvnStringEscapeScrutiny</code> inspection (#27) with default-on shorthand <code>\r</code> scrutiny and <code>\u000D</code> quick-fixes, escape-sequence glyph and ZWJ emoji hover previews, 3-case fenced line-ending parity, and Pass 1 <code>E001</code> character hygiene parity.</li>
-            <li>Aligned all 9 intention actions (including symmetric Rule <code>STR-04</code> fenced-to-escaped round-trip conversion and caret-proximity priority ordering), 27 inspection descriptions, code style and color scheme samples, settings labels, and authoring documentation with STVN 2.0.0.</li>
-          </ul>
-        </li>
-      </ul>
-      <h3>2.0.0 - 2026.10.31</h3>
-      <ul>
-        <li><b>STVN 2.0.0 Pure-IR Architecture Cutover:</b>
-          <ul>
-            <li>Coupled type resolution, hover documentation, inlay hints, code completion, local inspections, and canonical projections directly to the immutable <code>org.stvnadore.core.ir</code> <code>StvnDocument</code>, <code>StvnDefsCatalog</code>, <code>StvnSchema</code>, and <code>StvnValue</code> record graph.</li>
-            <li>Synchronized Grammar-Kit BNF and JFlex lexical tokens with the 6-file STVN 2.0.0 taxonomy (<code>.stvn</code>, <code>.stvn_i</code>, <code>.stvn_d</code>, <code>.stvn_di</code>, <code>.stvn_b</code>, <code>.stvn_bd</code>) and zero-argument standalone metadata flags.</li>
-            <li>Enforced canonical Rule <code>STR-04</code> fenced string opening delimiters (<code>[TAG]</code>) and facet-based string capacity governance (<code>{ #minSize 1 #maxSize N } :String</code>).</li>
-            <li>Routed cross-file <code>:include</code> diagnostics directly via authoritative <code>StvnDiagnostic.sourcePath()</code> provenance and resolved inspection deconfliction via <code>StvnDiagnostic.symbolicId()</code>.</li>
-            <li>Added <b>Hermetic CAS Schema &amp; Payload Projection</b> (<code>STVN -&gt; Extract Hermetic Schema (.stvn_d — #DEFS Only)</code>, <code>Extract Hermetic Payload (.stvn — Includes :body)</code>, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization).</li>
+            <li><b>STVN Namespace Dependencies</b> (<code>Ctrl+Alt+N</code>) dialog with live <code>:defs</code> / <code>:type</code> / <code>:body</code> scope switching, dependency depth metrics, and symbol search, paired with the <b>STVN Available Packages</b> locator popup for unresolved <code>:use</code> imports.</li>
+            <li>Non-destructive <code>Ctrl+Alt+L</code> source formatting with automatic <code>:meta</code> and 5-tier facet sorting, tabular column and trailing <code>//</code> comment alignment, and confirmation-guarded single-line container and map-entry collapse.</li>
+            <li>One-click <b>Extract Hermetic Schema (<code>.stvn_d</code>)</b>, <b>Extract Hermetic Payload (<code>.stvn</code>)</b>, and confirmation-guarded in-place <b>Pretty / Compact IR</b> buffer canonicalization.</li>
           </ul>
         </li>
       </ul>

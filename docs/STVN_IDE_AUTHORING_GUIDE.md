@@ -39,6 +39,7 @@
     * [5.6 Package Enclaves (`:package`) & Lexical Imports (`:use`)](#56-package-enclaves-package--lexical-imports-use)
     * [5.7 Canonical 6-File Taxonomy (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`, `.stvn_b`, `.stvn_bd`)](#57-canonical-6-file-taxonomy-stvn-stvn_i-stvn_d-stvn_di-stvn_b-stvn_bd)
     * [5.8 Sum Disambiguation, Hash Sigil Completion & Fault Isolation](#58-sum-disambiguation-hash-sigil-completion--fault-isolation)
+    * [5.9 VOP Nominal `#CONST` Discipline (Law 1 & Law 2)](#59-vop-nominal-const-discipline-law-1--law-2)
   * [6. STVN 2.0.0 Data Type Cheat Sheet for Data Engineers](#6-stvn-200-data-type-cheat-sheet-for-data-engineers)
     * [6.1 Atomic Primitives & Metadata Facet Qualifications](#61-atomic-primitives--metadata-facet-qualifications)
     * [6.2 Composite & Collection Constructors: Tuples, Maps, Sequences & Sets](#62-composite--collection-constructors-tuples-maps-sequences--sets)

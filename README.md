@@ -10,7 +10,7 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
 
 ---
 
-- Version: `2.0.0-SNAPSHOT`
+- Version: 2.0.0 - 2026.12.06
 
 ---
 
@@ -48,7 +48,7 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
     * [FYI, I'd prefer to move stvnadore-plugin to an Apache 2.0 license](#fyi-id-prefer-to-move-stvnadore-plugin-to-an-apache-20-license)
     * [I'm not looking to win the lottery, I just don't want to work for free](#im-not-looking-to-win-the-lottery-i-just-dont-want-to-work-for-free)
   * [Release Notes](#release-notes)
-    * [2.0.0-SNAPSHOT (Clean-Sheet Pure-IR Baseline)](#200-snapshot-clean-sheet-pure-ir-baseline)
+    * [2.0.0](#200)
 <!-- TOC -->
 
 ---
@@ -311,7 +311,7 @@ Settings
 ### Prerequisites
 
 * JDK 21 LTS
-* Local installation of `stvnadore-core:2.0.0-SNAPSHOT` (`mvn clean install` in `ij_stvnadore_core`)
+* Local installation of `stvnadore-core:2.0.0` (`mvn clean install` in `ij_stvnadore_core`)
 
 ### Build Commands
 
@@ -372,7 +372,10 @@ Please email: <jim.oflaherty.jr+sprml@gmail.com>, letting us know what license y
 
 ## Release Notes
 
-### 2.0.0-SNAPSHOT (Clean-Sheet Pure-IR Baseline)
+### 2.0.0
+
+- 2026.12.06
+- Clean-Sheet Pure-IR Baseline
 - **Gauntlet v12 Consolidated Plugin Remediation (`Targets 1` through `7`):** Integrates `StvnSourceOffsets` active-file USV-to-UTF-16 diagnostic coordinate projection (preserving cross-file `:include` string-literal pinning) and astral `4`-code-point `\u` / surrogate-pair invalid-escape scanning across `StvnSimpleStringHighlightingLexer`, `StvnStringEscapeHoverSupport`, and `StvnStringEscapeScrutinyInspection`; eliminates duplicate same-keyword `E009-ERR_MUTUALLY_EXCLUSIVE_FACETS` stacking across all `6` mutex groups (`Pass A` & `Pass B`) with `Pass A` **Remove duplicate facet** quick-fixes and keyword-only facet hover headers; adds magnitude-aware `#s`/`#ms`/`#us`/`#ns` `:TimeEpoch` scale synthesis across Law 2 **Use existing nominal type** and **Extract nominal type** quick-fixes; extends yellow `Degraded Schema Warning` hover cards across `[` / `]` map-entry brackets and interior container whitespace with balanced `PW006` parentheses; aligns `State B` pure-PSI nested nominal sum `#CONST` brand checks with `State A`; refines clickable `[#Tag]` inlay materialization to insert the minimal sound tag subset without redundant outer tags; and upgrades **STVN Available Packages** to full spreadsheet parity (`Alt+W` workspace module toggle, `0`-symbol `:package` exclusion, unbracketed `Origin`, untruncated `Exported Symbols` filtering, default-locked `Symbols` count column, and shared `Alt+R` / `Ctrl+Alt+R` + `Alt+Shift+R` water-filling window fitting across both STVN popups).
 - **VOP Nominal `#CONST` Discipline (Law 1 Symmetric Brand Partition & Law 2 Nominal `#CONST` Schema Discipline):** Synchronizes `Pass A` (`StvnExternalAnnotator`) and `Pass B` (`StvnMetadataFacetInspection` + `StvnConstantSchemaDisciplineUtil`) `1:1` on `E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED` with zero secondary diagnostic stacking across all `30` local inspections, adds `IntentionPreviewInfo.DIFF` quick-fixes for Law 2 (**`Use existing nominal type ':Type'`** at `Priority.TOP` `#1` and **`Extract nominal type ':Type' in ':defs'`** with temporal mode synthesis and `Ctrl+Alt+L` fixed-point alignment) and Law 1 `E027-ERR_INCOMPATIBLE_NOMINAL_TYPE` (multi-file `:include`-aware **`Change '#CONST' type to ':TargetType'`** with shared-constant collateral-regression protection and **`Inline value of '#CONST'`**), surfaces `PW006` + `:Type ⚠` degraded inlay badges and `Poisoned Constant Definition` hover cards on poisoned `#CONST` references across `State A` and `State B` while keeping brand-mismatched valid constants at `0` inlays, and enforces symmetric nominal brand and derived metadata bound lineage filtering in `#CONST` and facet auto-completion.
 - **Confirmation-Guarded Single-Line Container & Map-Entry Collapse:** Enables **`Collapse container to single line`**, **`Collapse child elements to single lines`**, **`Collapse map entry to single line`**, and **`Collapse all map entries to single lines`** on multi-line containers and `[key value]` entries containing interior `//` comments or valid `"""[TAG]...[TAG]"""` fenced strings, stripping interior `//` comments while preserving standalone sibling and trailing `//` comments, converting enclosed fenced strings into canonically escaped `"..."` literals via schema-aware `#preserveIndent` decoding (`false` on `MetadataMap` string facets per Spec § 5.3 Rule 6) and the 4-Rule Simple-String Escape Bijection, rendering zero-dialog `IntentionPreviewInfo.DIFF` previews with single-step `Ctrl+Z` undo, and adding two independent confirmation toggles (`Confirm before removing '//' comments when collapsing to a single line` and `Confirm before converting fenced strings to escaped strings when collapsing to a single line`, both `true` by default) with per-toggle *Do not ask again* routing under **Settings | Languages & Frameworks | STVN**.
@@ -381,7 +384,7 @@ Please email: <jim.oflaherty.jr+sprml@gmail.com>, letting us know what license y
 - **Coordinate-Pinned `:use` / `:include` Quick-Fixes, 1-to-Many VOP Rebranding, Symmetric 4-Slot `MapEntry` Formatting & `\uXXXX` String Intentions:** Synchronizes `E006-NAMESPACE_COLLISION`, `E005-DUPLICATE_MODULE_IMPORT`, and illegal `:include` modifier `E002-STVN_SYNTAX_ERROR` across `Pass A` and `Pass B` (`count == 1`) with surgical `IntentionPreviewInfo.DIFF` quick-fixes (`Replace '#strip' with explicit symbol aliases`, `Remove duplicate ':use' entry`, `Remove duplicate ':use' alias mapping`, `Remove illegal modifier from ':include'`), supports 1-to-many VOP nominal rebranding across PSI and `Ctrl+Alt+N`, aligns all `24` golden formatting quartets and container layout intentions on 4-slot `MapEntry` symmetry, and adds symmetric `\uXXXX` simple-string escape/unescape intentions plus a configurable `Settings | Languages & Frameworks | STVN` toggle.
 - **Repo-Wide `:package` Lexical Scope Isolation & Nominal `Resolved Type` Lineage:** Centralizes context-sensitive `:Type`, `#CONST`, `:Enum`, and Pure-IR schema resolution across all 27 inspections, quick-fixes, literal evaluators, hover cards, and completion contributors (`0` sibling `:package` or root `#strip` leakage), and renders merged 5-tier narrowed facets plus `(-> ... -> :Base)` parent lineage on derived nominal types in `STVN Namespace Dependencies` (`Ctrl+Alt+N`).
 - **Unified `:use` Alias Inlay Hints & 3-Scope Namespace Browser:** Prepends renamed `UseMapAlias` head hops with independent per-hop `Ctrl+Click` navigation across all `:body` inlay slots (`State A` and `State B`) and upgrades `STVN Namespace Dependencies` (`Ctrl+Alt+N`) with a live `:defs` / `:type` / `:body` scope switcher, live symbol filter, disabled-section tooltips, and a 5-column zero-bracket-padded STVN 2.0.0 schema view.
-- **Pure-IR Architecture:** Coupled exclusively to `stvnadore-core:2.0.0-SNAPSHOT` immutable `org.stvnadore.core.ir.*` records (`StvnDocument`, `StvnDefsCatalog`, `StvnSchema`, `StvnValue`) via `StvnCompiledDocumentCache` with zero ANTLR CST coupling.
+- **Pure-IR Architecture:** Coupled exclusively to `stvnadore-core:2.0.0` immutable `org.stvnadore.core.ir.*` records (`StvnDocument`, `StvnDefsCatalog`, `StvnSchema`, `StvnValue`) via `StvnCompiledDocumentCache` with zero ANTLR CST coupling.
 - **Canonical 6-File Taxonomy:** Supports `.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`, `.stvn_b`, and `.stvn_bd` documents plus reserved multi-part system substrates (`*.stvn_ir.*`, `*.stvn_cas.*`).
 - **95-Row Facet Matrix & Zero-Argument Bare Flags:** Enforces 5-tier canonical facet ordering, standalone bare flags (`#unsigned`, `#exact`, `#invertible`, `#ns`, `#us`, `#ms`, `#s`, `#offset`, `#zoned`, `#audited`, `#strip`), and inductive `#equatable` / `#comparable` trait healing.
 - **CPU-Bias-Free Expression Space:** Evaluates integer widths, capacities, ordinals, union branch tags, and decimal bounds directly in `BigInteger` and `BigDecimal`.
