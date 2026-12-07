@@ -3,19 +3,37 @@ package org.stvnadore.plugin.validation;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.codeInsight.daemon.impl.IntentionActionFilter;
 import com.intellij.codeInsight.intention.IntentionAction;
+import com.intellij.codeInsight.intention.IntentionActionDelegate;
 import com.intellij.codeInspection.LocalInspectionEP;
 import com.intellij.codeInspection.LocalInspectionTool;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.notification.Notification;
+import com.intellij.notification.NotificationType;
+import com.intellij.notification.Notifications;
+import com.intellij.openapi.actionSystem.AnAction;
+import com.intellij.openapi.actionSystem.CommonDataKeys;
+import com.intellij.openapi.actionSystem.DataContext;
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext;
 import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.codeStyle.CodeStyleManager;
+import com.intellij.testFramework.TestActionEvent;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnCompiler;
 import org.stvnadore.core.StvnParserConfig;
 import org.stvnadore.core.printer.StvnSourceFormatter;
+import org.stvnadore.core.validation.CyclicDependencyException;
+import org.stvnadore.plugin.actions.StvnWorkspaceNotificationHelper;
 import org.stvnadore.plugin.documentation.StvnDocumentationProvider;
 import org.stvnadore.plugin.documentation.StvnStringEscapeHoverSupport;
 import org.stvnadore.plugin.intentions.StvnIncludePathIntentionFilter;
@@ -27,8 +45,11 @@ import org.stvnadore.plugin.validation.quickfix.StvnUsePackageLocatorPopup.Packa
 import org.stvnadore.psi.IncludeElement;
 import org.stvnadore.psi.StringLiteral;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -672,6 +693,138 @@ public final class StvnGauntletV14PluginRemediationTest extends BasePlatformTest
             );
             assertFalse("Healed sole-path document must compile with 0 errors (no E004), got: "
                 + soleCompile.diagnostics(), soleCompile.hasErrors());
+        }
+    }
+
+    /**
+     * Verifies OpenAPI-clean {@link StvnIncludePathIntentionFilter} delegate unwrapping without
+     * internal intention class imports and verifies {@link StvnWorkspaceNotificationHelper#showCycleError}
+     * attaches deduplicated {@code NotificationAction} actions rather than a {@code NotificationListener}.
+     */
+    public void testVerifyPluginOpenApiHygieneFilterAndCycleNotificationActions() throws Exception {
+        PsiFile stvnFile = myFixture.configureByText(
+            "openapi_hygiene.bolometry.stvn",
+            "{ :meta { #name \"openapi_hygiene\" #domain \"bolometry\" #kind #BODY } :type :Int :body 1 }"
+        );
+        PsiFile txtFile = myFixture.configureByText("notes.txt", "plain text");
+
+        StvnIncludePathIntentionFilter filter = new StvnIncludePathIntentionFilter();
+        IntentionAction relStub = new ConvertRelativePathToAbsoluteIntentionAction();
+        IntentionAction wrappedRelStub = new DelegatingIntentionStub(relStub);
+        IntentionAction familyStub = new StubIntentionAction("Convert path to relative", "Convert path to relative");
+        IntentionAction stvnStub = new StubIntentionAction("Expand container", "Expand container");
+
+        assertFalse(filter.accept(relStub, stvnFile));
+        assertFalse(filter.accept(wrappedRelStub, stvnFile));
+        assertFalse(filter.accept(familyStub, stvnFile));
+        assertTrue(filter.accept(stvnStub, stvnFile));
+        assertTrue(filter.accept(wrappedRelStub, txtFile));
+
+        Path tempCycleDir = Files.createTempDirectory("stvn_cycle_notif_test");
+        try {
+            Path modA = tempCycleDir.resolve("a.bolometry.stvn_di");
+            Path modB = tempCycleDir.resolve("b.bolometry.stvn_di");
+            Files.writeString(
+                modA,
+                "{ :meta { #name \"a\" #domain \"bolometry\" #kind #DEFS_INCLUDE } :defs { :package :bolometry/a { :X :Int } } }\n",
+                StandardCharsets.UTF_8
+            );
+            Files.writeString(
+                modB,
+                "{ :meta { #name \"b\" #domain \"bolometry\" #kind #DEFS_INCLUDE } :defs { :package :bolometry/b { :Y :Int } } }\n",
+                StandardCharsets.UTF_8
+            );
+            String pathA = modA.toAbsolutePath().toString().replace('\\', '/');
+            String pathB = modB.toAbsolutePath().toString().replace('\\', '/');
+            VirtualFile vfA = LocalFileSystem.getInstance().refreshAndFindFileByPath(pathA);
+            VirtualFile vfB = LocalFileSystem.getInstance().refreshAndFindFileByPath(pathB);
+            assertNotNull(vfA);
+            assertNotNull(vfB);
+
+            List<Notification> captured = new ArrayList<>();
+            getProject().getMessageBus().connect(getTestRootDisposable()).subscribe(Notifications.TOPIC, new Notifications() {
+                @Override
+                public void notify(@NotNull Notification notification) {
+                    captured.add(notification);
+                }
+            });
+
+            CyclicDependencyException cycleEx = new CyclicDependencyException(
+                "Cycle detected: a.bolometry.stvn_di -> b.bolometry.stvn_di -> a.bolometry.stvn_di",
+                List.of("a.bolometry.stvn_di", "b.bolometry.stvn_di", "a.bolometry.stvn_di"),
+                List.of(pathA, pathB, pathA)
+            );
+            StvnWorkspaceNotificationHelper.showCycleError(getProject(), cycleEx);
+
+            assertEquals(1, captured.size());
+            Notification cycleNotif = captured.get(0);
+            assertEquals(NotificationType.ERROR, cycleNotif.getType());
+            assertEquals("STVN Workspace Resolution Failed", cycleNotif.getTitle());
+            assertFalse("Cycle notification HTML must not embed open: hyperlinks",
+                cycleNotif.getContent().contains("href=\"open:"));
+            List<String> actionLabels = cycleNotif.getActions().stream()
+                .map(a -> a.getTemplatePresentation().getText())
+                .toList();
+            assertEquals(List.of("Open a.bolometry.stvn_di", "Open b.bolometry.stvn_di"), actionLabels);
+
+            DataContext notifCtx = SimpleDataContext.builder()
+                .add(CommonDataKeys.PROJECT, getProject())
+                .add(Notification.KEY, cycleNotif)
+                .build();
+            for (AnAction action : cycleNotif.getActions()) {
+                action.actionPerformed(TestActionEvent.createTestEvent(action, notifCtx));
+            }
+            assertTrue(FileEditorManager.getInstance(getProject()).isFileOpen(vfA));
+            assertTrue(FileEditorManager.getInstance(getProject()).isFileOpen(vfB));
+        } finally {
+            Files.deleteIfExists(tempCycleDir.resolve("a.bolometry.stvn_di"));
+            Files.deleteIfExists(tempCycleDir.resolve("b.bolometry.stvn_di"));
+            Files.deleteIfExists(tempCycleDir);
+        }
+    }
+
+    private static class StubIntentionAction implements IntentionAction {
+        private final String text;
+        private final String familyName;
+
+        StubIntentionAction(String text, String familyName) {
+            this.text = text;
+            this.familyName = familyName;
+        }
+
+        @Override
+        public String getText() { return text; }
+
+        @Override
+        public String getFamilyName() { return familyName; }
+
+        @Override
+        public boolean isAvailable(Project project, @Nullable Editor editor, @Nullable PsiFile file) { return true; }
+
+        @Override
+        public void invoke(Project project, @Nullable Editor editor, @Nullable PsiFile file) {}
+
+        @Override
+        public boolean startInWriteAction() { return false; }
+    }
+
+    private static final class ConvertRelativePathToAbsoluteIntentionAction extends StubIntentionAction {
+        ConvertRelativePathToAbsoluteIntentionAction() {
+            super("Custom text", "Custom family");
+        }
+    }
+
+    private static final class DelegatingIntentionStub extends StubIntentionAction implements IntentionActionDelegate {
+        private final IntentionAction delegate;
+
+        DelegatingIntentionStub(IntentionAction delegate) {
+            super("Wrapper text", "Wrapper family");
+            this.delegate = delegate;
+        }
+
+        @Override
+        public IntentionAction getDelegate() {
+            return delegate;
         }
     }
 

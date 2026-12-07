@@ -1,10 +1,11 @@
 package org.stvnadore.plugin.actions;
 
 import com.intellij.notification.Notification;
+import com.intellij.notification.NotificationAction;
 import com.intellij.notification.NotificationGroup;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
-import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -17,7 +18,10 @@ import org.stvnadore.core.validation.DuplicateModuleImportException;
 import org.stvnadore.core.validation.NamespaceCollisionException;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Balloon notification helper for STVN VOP schema extraction, payload extraction,
@@ -40,20 +44,46 @@ public final class StvnWorkspaceNotificationHelper {
      * @param ex      cyclic dependency exception
      */
     public static void showCycleError(Project project, CyclicDependencyException ex) {
+        NotificationGroup group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP_ID);
+        if (group == null) {
+            return;
+        }
         StringBuilder htmlMsg = new StringBuilder("<b>Cyclic dependency detected:</b><br>");
         List<String> rawPaths = ex.getOffendingIncludePathsRaw();
         List<String> canonicalPaths = ex.getOffendingIncludePathsCanonical();
+        Set<String> seenActionPaths = new LinkedHashSet<>();
+        List<NotificationAction> openActions = new ArrayList<>();
 
         for (int i = 0; i < canonicalPaths.size(); i++) {
             String cp = canonicalPaths.get(i);
             String rp = rawPaths.size() > i ? rawPaths.get(i) : new File(cp).getName();
-            htmlMsg.append(String.format(" -> <a href=\"open:%s\">%s</a>", cp, StringUtil.escapeXmlEntities(rp)));
+            htmlMsg.append(" -&gt; <code>").append(StringUtil.escapeXmlEntities(rp)).append("</code>");
             if (i < canonicalPaths.size() - 1) {
                 htmlMsg.append("<br>");
             }
+            if (seenActionPaths.add(cp)) {
+                String targetPath = cp;
+                String actionLabel = "Open " + new File(rp).getName();
+                NotificationAction openAction = NotificationAction.createSimple(actionLabel, () -> {
+                    VirtualFile targetFile = LocalFileSystem.getInstance().findFileByPath(targetPath);
+                    if (targetFile != null && !project.isDisposed()) {
+                        new OpenFileDescriptor(project, targetFile).navigate(true);
+                    }
+                });
+                openAction.getTemplatePresentation().setText(actionLabel, false);
+                openActions.add(openAction);
+            }
         }
 
-        showNotification(project, "STVN Workspace Resolution Failed", htmlMsg.toString(), NotificationType.ERROR);
+        Notification notification = group.createNotification(
+            "STVN Workspace Resolution Failed",
+            htmlMsg.toString(),
+            NotificationType.ERROR
+        );
+        for (NotificationAction action : openActions) {
+            notification.addAction(action);
+        }
+        notification.notify(project);
     }
 
     /**
@@ -285,22 +315,12 @@ public final class StvnWorkspaceNotificationHelper {
         );
     }
 
-    @SuppressWarnings("deprecation")
     private static void showNotification(Project project, String title, String htmlContent, NotificationType type) {
         NotificationGroup group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP_ID);
         if (group == null) {
             return;
         }
         Notification notification = group.createNotification(title, htmlContent, type);
-        notification.setListener((notif, event) -> {
-            if (event.getURL() != null && "open".equals(event.getURL().getProtocol())) {
-                String targetPath = event.getURL().getPath();
-                VirtualFile targetFile = LocalFileSystem.getInstance().findFileByPath(targetPath);
-                if (targetFile != null) {
-                    FileEditorManager.getInstance(project).openFile(targetFile, true);
-                }
-            }
-        });
         notification.notify(project);
     }
 }

@@ -2747,7 +2747,6 @@ public final class StvnTraitViolationQuickFixProvider {
         }
     }
 
-    @SuppressWarnings("deprecation")
     public static void postProcessFileMutation(Project project, PsiFile consumerFile, @Nullable PsiFile targetFile) {
         if (IntentionPreviewUtils.isIntentionPreviewActive() || !consumerFile.isPhysical()) {
             return;
@@ -2759,7 +2758,7 @@ public final class StvnTraitViolationQuickFixProvider {
                 psiDocManager.doPostponedOperationsAndUnblockDocument(targetDoc);
                 FileDocumentManager.getInstance().saveDocument(targetDoc);
             }
-            DaemonCodeAnalyzer.getInstance(project).restart(consumerFile);
+            DaemonCodeAnalyzer.getInstance(project).restart(consumerFile, "STVN cross-file trait mutation");
         }
     }
 }

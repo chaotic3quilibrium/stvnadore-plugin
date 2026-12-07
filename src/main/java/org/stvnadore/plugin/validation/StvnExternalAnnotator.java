@@ -1,11 +1,8 @@
 package org.stvnadore.plugin.validation;
 
-import com.intellij.codeInsight.daemon.impl.HighlightInfo;
-import com.intellij.codeInsight.daemon.impl.HighlightInfoType;
 import com.intellij.codeInsight.intention.FileModifier.SafeFieldForPreview;
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.codeInsight.intention.PriorityAction;
-import com.intellij.codeInsight.problems.ProblemImpl;
 import com.intellij.ide.projectView.ProjectView;
 import com.intellij.lang.annotation.AnnotationBuilder;
 import com.intellij.lang.annotation.AnnotationHolder;
@@ -13,6 +10,7 @@ import com.intellij.lang.annotation.ExternalAnnotator;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
@@ -386,6 +384,7 @@ public final class StvnExternalAnnotator
         renderPinnedIncludeDiagnostics(file, rawDiagnostics, activeNormalizedPath, holder, problems, wolf, virtualFile);
 
         if (wolf != null && virtualFile != null) {
+            @Nullable Document document = file.getViewProvider().getDocument();
             var wolfErrors = new ArrayList<>(activeErrorDiagnostics);
             for (var diag : rawDiagnostics) {
                 if (diag.severity() == DiagnosticSeverity.ERROR
@@ -395,24 +394,26 @@ public final class StvnExternalAnnotator
                 }
             }
             for (var diag : wolfErrors) {
-                var line = Math.max(0, diag.line() - 1);
-                var col = Math.max(0, diag.column());
+                int line = 0;
+                int col = 0;
+                if (document != null && document.getTextLength() > 0) {
+                    if (diag.startOffset() >= 0) {
+                        int clampedOffset = Math.min(diag.startOffset(), document.getTextLength());
+                        line = document.getLineNumber(clampedOffset);
+                        col = clampedOffset - document.getLineStartOffset(line);
+                    } else if (diag.line() > 0 && document.getLineCount() > 0) {
+                        line = Math.min(diag.line() - 1, document.getLineCount() - 1);
+                        int maxCol = document.getLineEndOffset(line) - document.getLineStartOffset(line);
+                        col = Math.max(0, Math.min(diag.column(), maxCol));
+                    }
+                }
                 var diagnosticId = resolvePrimaryDiagnosticId(diag);
                 var diagMsg = StvnDiagnosticFormatter.formatCore(
                     diag.message(),
                     diag.canonicalCode().orElse(null),
                     diagnosticId
                 );
-                var problem = wolf.convertToProblem(virtualFile, line, col, new String[]{diagMsg});
-                if (problem == null) {
-                    var highlightInfo = HighlightInfo.newHighlightInfo(HighlightInfoType.ERROR)
-                        .range(new TextRange(0, 0))
-                        .descriptionAndTooltip(diagMsg)
-                        .create();
-                    if (highlightInfo != null) {
-                        problem = new ProblemImpl(virtualFile, highlightInfo, false);
-                    }
-                }
+                @Nullable Problem problem = wolf.convertToProblem(virtualFile, line, col, new String[]{diagMsg});
                 if (problem != null) {
                     problems.add(problem);
                 }
@@ -420,22 +421,7 @@ public final class StvnExternalAnnotator
 
             if (!problems.isEmpty()) {
                 wolf.reportProblems(virtualFile, problems);
-            } else if (!activeErrorDiagnostics.isEmpty()) {
-                var firstDiag = activeErrorDiagnostics.get(0);
-                var diagnosticId = resolvePrimaryDiagnosticId(firstDiag);
-                var diagMsg = StvnDiagnosticFormatter.formatCore(
-                    firstDiag.message(),
-                    firstDiag.canonicalCode().orElse(null),
-                    diagnosticId
-                );
-                var highlightInfo = HighlightInfo.newHighlightInfo(HighlightInfoType.ERROR)
-                    .range(new TextRange(0, 0))
-                    .descriptionAndTooltip(diagMsg)
-                    .create();
-                if (highlightInfo != null) {
-                    wolf.reportProblems(virtualFile, List.of(new ProblemImpl(virtualFile, highlightInfo, false)));
-                }
-            } else {
+            } else if (wolfErrors.isEmpty()) {
                 wolf.clearProblems(virtualFile);
             }
 
