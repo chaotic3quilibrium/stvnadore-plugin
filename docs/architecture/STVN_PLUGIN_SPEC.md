@@ -4,7 +4,7 @@
 **Status:** Canonical Architecture Specification  
 **Version:** `2.0.0`  
 **Target Repository:** `stvnadore-plugin` (`ij_stvnadore_plugin`)  
-**Target Version Baseline:** `2.0.0-SNAPSHOT`  
+**Target Version Baseline:** `2.0.0`  
 **Governing Standard:** Simplified Technical English (STE-01 through STE-07)  
 **Foundational Baselines:**  
 - `STVN_LANGUAGE_SPEC.md` (STVN 2.0.0 baseline)  
