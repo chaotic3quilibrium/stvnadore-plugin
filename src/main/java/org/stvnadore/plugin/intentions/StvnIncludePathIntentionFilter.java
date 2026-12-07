@@ -3,8 +3,6 @@ package org.stvnadore.plugin.intentions;
 import com.intellij.codeInsight.daemon.impl.IntentionActionFilter;
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.codeInsight.intention.IntentionActionDelegate;
-import com.intellij.codeInsight.intention.impl.ConvertAbsolutePathToRelativeIntentionAction;
-import com.intellij.codeInsight.intention.impl.ConvertRelativePathToAbsoluteIntentionAction;
 import com.intellij.psi.PsiFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -34,10 +32,6 @@ public final class StvnIncludePathIntentionFilter implements IntentionActionFilt
             return true;
         }
         IntentionAction unwrapped = IntentionActionDelegate.unwrap(intentionAction);
-        if (unwrapped instanceof ConvertRelativePathToAbsoluteIntentionAction
-                || unwrapped instanceof ConvertAbsolutePathToRelativeIntentionAction) {
-            return false;
-        }
         String className = unwrapped.getClass().getName();
         if (className.endsWith("ConvertRelativePathToAbsoluteIntentionAction")
                 || className.endsWith("ConvertAbsolutePathToRelativeIntentionAction")) {

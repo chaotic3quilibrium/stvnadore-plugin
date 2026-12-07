@@ -117,6 +117,14 @@ public final class StvnVocabularyHygieneTest extends TestCase {
         "extraneous input"
     );
 
+    private static final List<String> FORBIDDEN_INTERNAL_PLATFORM_API_TOKENS = List.of(
+        "com.intellij.codeInsight.problems.ProblemImpl",
+        "com.intellij.codeInsight.intention.impl.Convert",
+        "com.intellij.codeInsight.daemon.impl.HighlightInfo",
+        "org.jetbrains.annotations.ApiStatus.Internal",
+        "com.intellij.openapi.util.IntellijInternalApi"
+    );
+
     /**
      * HYGIENE-PLUGIN-02: Verifies zero 1.x tokens/extensions across workspace and zero raw ANTLR jargon in src/main.
      *
@@ -199,6 +207,36 @@ public final class StvnVocabularyHygieneTest extends TestCase {
             }
         }
         assertTrue("HYGIENE-PLUGIN-03 violations:\n" + String.join("\n", violations), violations.isEmpty());
+    }
+
+    /**
+     * HYGIENE-PLUGIN-04: Verifies zero @ApiStatus.Internal platform intention, daemon HighlightInfo,
+     * or ProblemImpl references in src/main/java prior to running :verifyPlugin.
+     *
+     * @throws IOException if Java source files cannot be read
+     */
+    public void testZeroInternalPlatformApiUsagesInMain() throws IOException {
+        var mainJavaRoot = findProjectRoot().toPath().resolve("src/main/java");
+        assertTrue("Main Java source root must exist: " + mainJavaRoot, Files.exists(mainJavaRoot));
+        var violations = new ArrayList<String>();
+        try (Stream<Path> walk = Files.walk(mainJavaRoot)) {
+            for (var file : walk.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+                var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+                for (int i = 0; i < lines.size(); i++) {
+                    String line = lines.get(i);
+                    for (String token : FORBIDDEN_INTERNAL_PLATFORM_API_TOKENS) {
+                        if (line.contains(token)) {
+                            violations.add(file + ":" + (i + 1) + " references internal platform symbol '" + token + "'");
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "HYGIENE-PLUGIN-04 internal IntelliJ Platform API violations in src/main/java:\n"
+                + String.join("\n", violations),
+            violations.isEmpty()
+        );
     }
 
     /**
