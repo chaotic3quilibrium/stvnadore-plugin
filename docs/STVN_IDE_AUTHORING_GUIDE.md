@@ -89,6 +89,7 @@ STVN partitions all symbolic identifiers into two disjoint lexical tracks:
 2. **The Value & Facet Track (`#`)**: Every boolean literal, algebraic sum constructor tag, enumeration variant, named constant, and metadata constraint facet begins with `#` (`#TRUE`, `#FALSE`, `#Some`, `#None`, `#Left`, `#Right`, `#1`, `#2`, `#ADMIN`, `#MAX_RETRIES`, `#unsigned`, `#size`, `#minSize`, `#maxSize`, `#preserveIndent`).
 
 ```stvn
+// service_status.telemetry.stvn
 {
   :meta {
     #name   "service_status"
@@ -124,6 +125,7 @@ STVN partitions all symbolic identifiers into two disjoint lexical tracks:
 Create `user_profile.identity.stvn` and author the following document:
 
 ```stvn
+// user_profile.identity.stvn
 {
   :meta {
     #name   "user_profile"
@@ -179,6 +181,7 @@ When authoring a nested STVN payload, place the caret on an empty `:body` sectio
 * Scalars &rarr; `0`, `0.0`, `"placeholder"`, `#FALSE`, `"2026-08-18T18:00:00-05:00"` (`{ #offset } :DateTime`), `"2026-08-18T18:00:00[America/Chicago]"` (`{ #zoned } :DateTime`), `"2026-08-18T18:00:00-05:00[America/Chicago]"` (`{ #audited } :DateTime`).
 
 ```stvn
+// metrics.telemetry.stvn
 {
   :meta {
     #name   "metrics"
@@ -208,13 +211,31 @@ Use **`Tab`** and **`Shift+Tab`** to step across generated placeholders and **`E
 Under STVN 2.0.0 Specification § 5.5.1, a `:Map` literal is an ordered sequence of bracketed `[key value]` pairs enclosed in braces `{ ... }`. Supplying a flat list `[k1 v1 k2 v2]` in a `:Map` slot triggers `StvnMapStructuralInspection`:
 
 ```stvn
-// Invalid flat list in a :Map slot:
-:type :Map(:String :Int)
-:body ["api_port" 8080 "grpc_port" 9090]
+// INVALID: flat list in a :Map slot triggers StvnMapStructuralInspection
+{
+  :meta {
+    #name   "service_ports"
+    #domain "network"
+    #kind   #BODY
+  }
+  :type :Map(:String :Int)
+  :body ["api_port" 8080 "grpc_port" 9090]
+}
+```
 
-// After pressing Alt+Enter -> "Convert flat list to canonical map literal '{ [ ... ] }'":
-:type :Map(:String :Int)
-:body {["api_port" 8080] ["grpc_port" 9090]}
+After pressing `Alt+Enter` -> **`Convert flat list to canonical map literal '{ [ ... ] }'`**:
+
+```stvn
+// service_ports.network.stvn
+{
+  :meta {
+    #name   "service_ports"
+    #domain "network"
+    #kind   #BODY
+  }
+  :type :Map(:String :Int)
+  :body {["api_port" 8080] ["grpc_port" 9090]}
+}
 ```
 
 ---
@@ -288,6 +309,7 @@ Transitive subset derivations resolve back to the root `:Enum` declaration autom
 When a document imports a packaged type via a renamed `UseMapAlias` (`localSimpleName != targetSimpleName`), every `:body` inlay slot (scalar, `:Enum`, temporal, sum outer/branch, composite `#CONST`, composite literal, and degraded `⚠ ` badge) begins with the in-scope local alias and traces through the upstream FQNI to the terminal base type across both Clean Pass 3 (`State A`) and Pass-3-Suspended (`State B`) editing:
 
 ```stvn
+// manifold_probe.cooling.stvn
 {
   :meta {
     #name   "manifold_probe"
@@ -333,6 +355,7 @@ When a document imports a packaged type via a renamed `UseMapAlias` (`localSimpl
 STVN 2.0.0 represents epoch counters via `:TimeEpoch` qualified by a mandatory scale flag (`#s`, `#ms`, `#us`, `#ns`) and calendar timestamps via `:DateTime` qualified by a mandatory mode flag (`#offset`, `#zoned`, `#audited`):
 
 ```stvn
+// audit_window.chronology.stvn
 {
   :meta {
     #name   "audit_window"
@@ -343,9 +366,9 @@ STVN 2.0.0 represents epoch counters via `:TimeEpoch` qualified by a mandatory s
     :InstantUtc   { #offset } :DateTime
     :ScheduleWall { #zoned } :DateTime
     :AuditStamp   { #audited } :DateTime
-    :EpochMillis  { #ms } :TimeEpoch
+    :EventEpochMs { #ms } :TimeEpoch
   }
-  :type :Tuple(:InstantUtc :ScheduleWall :AuditStamp :EpochMillis)
+  :type :Tuple(:InstantUtc :ScheduleWall :AuditStamp :EventEpochMs)
   :body (
     "2026-08-18T18:00:00-05:00"
     "2026-08-18T18:00:00[America/Chicago]"
@@ -384,6 +407,7 @@ Multi-line composite literals project closing delimiter signatures (`):ManifoldR
 `StvnExternalAnnotator` maps `StvnDiagnostic` byte/character spans directly to the offending leaf literal without painting enclosing containers red:
 
 ```stvn
+// union_check.diagnostics.stvn
 {
   :meta {
     #name   "union_check"
@@ -464,6 +488,7 @@ Under STVN 2.0.0 Specification § 5.3 (**Rule `STR-04`**):
 3. **Indentation Stripping:** By default (`#preserveIndent #FALSE`), common leading ASCII space (`0x20`) indentation across non-empty lines is stripped while preserving horizontal tabs (`0x09`) verbatim; `{ #preserveIndent #TRUE } :String` retains all leading spaces verbatim.
 
 ```stvn
+// analytics_query.reporting.stvn
 {
   :meta {
     #name   "analytics_query"
@@ -516,6 +541,7 @@ Right-click any textual STVN unit (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`) an
 Package enclaves declare hierarchical namespace paths directly with `:org/stvnadore/domain` typic path tokens (never bracketed lists), and `:use` imports selected symbols via `{ #strip }` and/or `{ :Remote :Local #REMOTE #LOCAL }` alias maps:
 
 ```stvn
+// ledger_entry.finance.stvn_d
 {
   :meta {
     #name   "ledger_entry"
@@ -530,7 +556,7 @@ Package enclaves declare hierarchical namespace paths directly with `:org/stvnad
 
     :use [
       :org/stvnadore/prelude {
-        :Uuid :RequestUuid
+        :UuidLowerCase :RequestUuid
       }
       :acme/telemetry {
         :SpanId  :LocalSpanId
@@ -630,6 +656,7 @@ STVN 2.0.0 defines **6** built-in atomic types qualified by canonical metadata f
 Enumerations use bracketed uppercase variant lists (`:Enum[#VARIANT_A #VARIANT_B]`):
 
 ```stvn
+// task_workflow.ops.stvn
 {
   :meta {
     #name   "task_workflow"
