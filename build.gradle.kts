@@ -25,7 +25,7 @@ plugins {
 }
 
 group = "io.github.chaotic3quilibrium"
-version = "2.0.0"
+version = "2.0.1-SNAPSHOT"
 
 repositories {
     mavenLocal() // Prioritize local Maven repository for stvnadore-core SDK

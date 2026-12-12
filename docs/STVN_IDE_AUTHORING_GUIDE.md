@@ -63,6 +63,10 @@ The STVN IntelliJ Platform Plugin (`ij_stvnadore_plugin`) couples directly to th
 * **Inspects symbol closures interactively** across `:defs`, `:type`, and `:body` scopes in a 5-column Namespace Dependencies Browser (`Ctrl+Alt+N`).
 * **Pinpoints syntax, constraint, and trait violations** directly to the offending leaf token with 1-click remediation quick-fixes.
 
+Live Link: [Mathematical Typing Meets IDE Ergonomics](https://mermaid.live/view#pako:eNp1U2FP2zAQ_Sun2xcmkiorbdrkA1JJ6dYJSiHZJlbzwcSXNsKxI8ehFMR_nxyohtjwp7P83rv37uQnzLUgjLGQeptvuLFwdsUMUwAATXu7NrzeQJpvqOKJVtbw3MKK4UybiktIs58L6PeCXgD7V4Y3e74709PZimEsqGgg29XUAFcCPiUXizRrGN6A7x9Ddr10ILurCa60tq8N30nNF4lDlSqXrSA416KV9FZjDyYlXPlPjLmghKt73rgEc2XJ-S3vCVwtZfkdlpLbQpsK0tYUPKd3DrLrZdcrTSYzFyu9I0lWK0hzXhRaCjJwMJH28NSJf_6APV-cTa5XDJdk_G-6hrmSfAcnXKypgYN4IkvegH8MsZvXRyInVxe_0tMVwyM_zXVNsOAVNTXPCU6M3jbOSWKNPHR2Fh-pTOeTry5He-tn-o4UTEu-VrqxZf6yqMu2zO_8WfnQDfq_EhduKx0OpjrvWD-yBJaG7kvavrq4fOuAlEAP16YUGFvTkocVmYq7Kz45CEO7oYoYxsDQkGgf_FxLbRgy9Ywe1lz91rras41u1xuMCy4b8rCtBbfkghj-F0JKkEl0qyzGw04B4yd8wLg_CHtRGI5G4zAKwmAc9T3cYTw46o3DMBqGw2g8Hg0H_fDZw8euadAbjwZRFEWjaPgliIJg5CGJ0mpz_vKXui_1_Ae9lweR)
+
+TinyURL Link: [Mathematical Typing Meets IDE Ergonomics](https://tinyurl.com/ydby2puz)
+
 ```mermaid
 flowchart LR
     subgraph SchemaContract ["Formal STVN 2.0.0 Contract"]
@@ -89,6 +93,7 @@ STVN partitions all symbolic identifiers into two disjoint lexical tracks:
 2. **The Value & Facet Track (`#`)**: Every boolean literal, algebraic sum constructor tag, enumeration variant, named constant, and metadata constraint facet begins with `#` (`#TRUE`, `#FALSE`, `#Some`, `#None`, `#Left`, `#Right`, `#1`, `#2`, `#ADMIN`, `#MAX_RETRIES`, `#unsigned`, `#size`, `#minSize`, `#maxSize`, `#preserveIndent`).
 
 ```stvn
+// service_status.telemetry.stvn
 {
   :meta {
     #name   "service_status"
@@ -124,6 +129,7 @@ STVN partitions all symbolic identifiers into two disjoint lexical tracks:
 Create `user_profile.identity.stvn` and author the following document:
 
 ```stvn
+// user_profile.identity.stvn
 {
   :meta {
     #name   "user_profile"
@@ -179,6 +185,7 @@ When authoring a nested STVN payload, place the caret on an empty `:body` sectio
 * Scalars &rarr; `0`, `0.0`, `"placeholder"`, `#FALSE`, `"2026-08-18T18:00:00-05:00"` (`{ #offset } :DateTime`), `"2026-08-18T18:00:00[America/Chicago]"` (`{ #zoned } :DateTime`), `"2026-08-18T18:00:00-05:00[America/Chicago]"` (`{ #audited } :DateTime`).
 
 ```stvn
+// metrics.telemetry.stvn
 {
   :meta {
     #name   "metrics"
@@ -208,13 +215,31 @@ Use **`Tab`** and **`Shift+Tab`** to step across generated placeholders and **`E
 Under STVN 2.0.0 Specification § 5.5.1, a `:Map` literal is an ordered sequence of bracketed `[key value]` pairs enclosed in braces `{ ... }`. Supplying a flat list `[k1 v1 k2 v2]` in a `:Map` slot triggers `StvnMapStructuralInspection`:
 
 ```stvn
-// Invalid flat list in a :Map slot:
-:type :Map(:String :Int)
-:body ["api_port" 8080 "grpc_port" 9090]
+// INVALID: flat list in a :Map slot triggers StvnMapStructuralInspection
+{
+  :meta {
+    #name   "service_ports"
+    #domain "network"
+    #kind   #BODY
+  }
+  :type :Map(:String :Int)
+  :body ["api_port" 8080 "grpc_port" 9090]
+}
+```
 
-// After pressing Alt+Enter -> "Convert flat list to canonical map literal '{ [ ... ] }'":
-:type :Map(:String :Int)
-:body {["api_port" 8080] ["grpc_port" 9090]}
+After pressing `Alt+Enter` -> **`Convert flat list to canonical map literal '{ [ ... ] }'`**:
+
+```stvn
+// service_ports.network.stvn
+{
+  :meta {
+    #name   "service_ports"
+    #domain "network"
+    #kind   #BODY
+  }
+  :type :Map(:String :Int)
+  :body {["api_port" 8080] ["grpc_port" 9090]}
+}
 ```
 
 ---
@@ -288,6 +313,7 @@ Transitive subset derivations resolve back to the root `:Enum` declaration autom
 When a document imports a packaged type via a renamed `UseMapAlias` (`localSimpleName != targetSimpleName`), every `:body` inlay slot (scalar, `:Enum`, temporal, sum outer/branch, composite `#CONST`, composite literal, and degraded `⚠ ` badge) begins with the in-scope local alias and traces through the upstream FQNI to the terminal base type across both Clean Pass 3 (`State A`) and Pass-3-Suspended (`State B`) editing:
 
 ```stvn
+// manifold_probe.cooling.stvn
 {
   :meta {
     #name   "manifold_probe"
@@ -333,6 +359,7 @@ When a document imports a packaged type via a renamed `UseMapAlias` (`localSimpl
 STVN 2.0.0 represents epoch counters via `:TimeEpoch` qualified by a mandatory scale flag (`#s`, `#ms`, `#us`, `#ns`) and calendar timestamps via `:DateTime` qualified by a mandatory mode flag (`#offset`, `#zoned`, `#audited`):
 
 ```stvn
+// audit_window.chronology.stvn
 {
   :meta {
     #name   "audit_window"
@@ -343,9 +370,9 @@ STVN 2.0.0 represents epoch counters via `:TimeEpoch` qualified by a mandatory s
     :InstantUtc   { #offset } :DateTime
     :ScheduleWall { #zoned } :DateTime
     :AuditStamp   { #audited } :DateTime
-    :EpochMillis  { #ms } :TimeEpoch
+    :EventEpochMs { #ms } :TimeEpoch
   }
-  :type :Tuple(:InstantUtc :ScheduleWall :AuditStamp :EpochMillis)
+  :type :Tuple(:InstantUtc :ScheduleWall :AuditStamp :EventEpochMs)
   :body (
     "2026-08-18T18:00:00-05:00"
     "2026-08-18T18:00:00[America/Chicago]"
@@ -384,6 +411,7 @@ Multi-line composite literals project closing delimiter signatures (`):ManifoldR
 `StvnExternalAnnotator` maps `StvnDiagnostic` byte/character spans directly to the offending leaf literal without painting enclosing containers red:
 
 ```stvn
+// union_check.diagnostics.stvn
 {
   :meta {
     #name   "union_check"
@@ -464,6 +492,7 @@ Under STVN 2.0.0 Specification § 5.3 (**Rule `STR-04`**):
 3. **Indentation Stripping:** By default (`#preserveIndent #FALSE`), common leading ASCII space (`0x20`) indentation across non-empty lines is stripped while preserving horizontal tabs (`0x09`) verbatim; `{ #preserveIndent #TRUE } :String` retains all leading spaces verbatim.
 
 ```stvn
+// analytics_query.reporting.stvn
 {
   :meta {
     #name   "analytics_query"
@@ -516,6 +545,7 @@ Right-click any textual STVN unit (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`) an
 Package enclaves declare hierarchical namespace paths directly with `:org/stvnadore/domain` typic path tokens (never bracketed lists), and `:use` imports selected symbols via `{ #strip }` and/or `{ :Remote :Local #REMOTE #LOCAL }` alias maps:
 
 ```stvn
+// ledger_entry.finance.stvn_d
 {
   :meta {
     #name   "ledger_entry"
@@ -530,7 +560,7 @@ Package enclaves declare hierarchical namespace paths directly with `:org/stvnad
 
     :use [
       :org/stvnadore/prelude {
-        :Uuid :RequestUuid
+        :UuidLowerCase :RequestUuid
       }
       :acme/telemetry {
         :SpanId  :LocalSpanId
@@ -630,6 +660,7 @@ STVN 2.0.0 defines **6** built-in atomic types qualified by canonical metadata f
 Enumerations use bracketed uppercase variant lists (`:Enum[#VARIANT_A #VARIANT_B]`):
 
 ```stvn
+// task_workflow.ops.stvn
 {
   :meta {
     #name   "task_workflow"
@@ -661,6 +692,10 @@ STVN 2.0.0 represents temporal types directly via `:TimeEpoch` and `:DateTime` q
 | `{ #offset } :DateTime`     | Physical universal timeline instant  | `"2026-08-18T18:00:00-05:00"`                   | Requires `±HH:mm` or `Z`; prohibits `[Zone]`       |
 | `{ #zoned } :DateTime`      | Civil wall-clock jurisdictional time | `"2026-08-18T18:00:00[America/Chicago]"`        | Requires `[Region/City]`; rejects DST gaps         |
 | `{ #audited } :DateTime`    | Audited regulatory compliance record | `"2026-08-18T18:00:00-05:00[America/Chicago]"`  | Requires both offset and `[Region/City]` parity    |
+
+Live Link: [Tripartite `:DateTime` Modes](https://mermaid.live/view#pako:eNplksFu2zAMhl-F4C4b4HhyNke2b0HcAjk0GWp3h1Q7aBZjC7AlQ5bXpkHefUjSYIXHmwj-30cBPGJlFWGG-9a-VI10HspcOGEAAIbxd-1k30BJXW-dbIvD4KmDZ4FF-XMD85CFDEqne-m89gRZLj2VuiN4sIoGgb9uqHNt7--Lu_JZ4BE-2f1-IA-nD5EZ_GgOg65kC2szeGk8fF4X21myYBG8aN_AU7mC96B1sPsy4e-2m7v8in-zhtSEvtJ_dAtF1ZAaW5qy18vNEh6p1tZ8XWl_mMKXT_m6vOHlqLT_T7B87z5SZZ2aCjrpq0ab-vYDadRVet71o42MwgBrpxVm3o0UYEeuk-cnHs8jAn1DHQnMQKAjNb7OKttaJ1CYEwbYS7OztrulnR3rBrO9bAcKcOyV9JRrWTv5b4SMIreyo_GYxRcCZkd8xYzPw298MY8jzngaJTzAA2ZRnITxPIoTzpIFj6I0PgX4dlGyMOHf0zRNeRpHLGWMB0hKe-sernd2ObfTX1sZw6E)
+
+TinyURL Link: [Tripartite `:DateTime` Modes](https://tinyurl.com/9h63jujb)
 
 ```mermaid
 flowchart TD
