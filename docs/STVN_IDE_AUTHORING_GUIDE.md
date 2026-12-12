@@ -63,6 +63,10 @@ The STVN IntelliJ Platform Plugin (`ij_stvnadore_plugin`) couples directly to th
 * **Inspects symbol closures interactively** across `:defs`, `:type`, and `:body` scopes in a 5-column Namespace Dependencies Browser (`Ctrl+Alt+N`).
 * **Pinpoints syntax, constraint, and trait violations** directly to the offending leaf token with 1-click remediation quick-fixes.
 
+Live Link: [Mathematical Typing Meets IDE Ergonomics](https://mermaid.live/view#pako:eNp1U2FP2zAQ_Sun2xcmkiorbdrkA1JJ6dYJSiHZJlbzwcSXNsKxI8ehFMR_nxyohtjwp7P83rv37uQnzLUgjLGQeptvuLFwdsUMUwAATXu7NrzeQJpvqOKJVtbw3MKK4UybiktIs58L6PeCXgD7V4Y3e74709PZimEsqGgg29XUAFcCPiUXizRrGN6A7x9Ddr10ILurCa60tq8N30nNF4lDlSqXrSA416KV9FZjDyYlXPlPjLmghKt73rgEc2XJ-S3vCVwtZfkdlpLbQpsK0tYUPKd3DrLrZdcrTSYzFyu9I0lWK0hzXhRaCjJwMJH28NSJf_6APV-cTa5XDJdk_G-6hrmSfAcnXKypgYN4IkvegH8MsZvXRyInVxe_0tMVwyM_zXVNsOAVNTXPCU6M3jbOSWKNPHR2Fh-pTOeTry5He-tn-o4UTEu-VrqxZf6yqMu2zO_8WfnQDfq_EhduKx0OpjrvWD-yBJaG7kvavrq4fOuAlEAP16YUGFvTkocVmYq7Kz45CEO7oYoYxsDQkGgf_FxLbRgy9Ywe1lz91rras41u1xuMCy4b8rCtBbfkghj-F0JKkEl0qyzGw04B4yd8wLg_CHtRGI5G4zAKwmAc9T3cYTw46o3DMBqGw2g8Hg0H_fDZw8euadAbjwZRFEWjaPgliIJg5CGJ0mpz_vKXui_1_Ae9lweR)
+
+TinyURL Link: [Mathematical Typing Meets IDE Ergonomics](https://tinyurl.com/ydby2puz)
+
 ```mermaid
 flowchart LR
     subgraph SchemaContract ["Formal STVN 2.0.0 Contract"]
@@ -688,6 +692,10 @@ STVN 2.0.0 represents temporal types directly via `:TimeEpoch` and `:DateTime` q
 | `{ #offset } :DateTime`     | Physical universal timeline instant  | `"2026-08-18T18:00:00-05:00"`                   | Requires `±HH:mm` or `Z`; prohibits `[Zone]`       |
 | `{ #zoned } :DateTime`      | Civil wall-clock jurisdictional time | `"2026-08-18T18:00:00[America/Chicago]"`        | Requires `[Region/City]`; rejects DST gaps         |
 | `{ #audited } :DateTime`    | Audited regulatory compliance record | `"2026-08-18T18:00:00-05:00[America/Chicago]"`  | Requires both offset and `[Region/City]` parity    |
+
+Live Link: [Tripartite `:DateTime` Modes](https://mermaid.live/view#pako:eNplksFu2zAMhl-F4C4b4HhyNke2b0HcAjk0GWp3h1Q7aBZjC7AlQ5bXpkHefUjSYIXHmwj-30cBPGJlFWGG-9a-VI10HspcOGEAAIbxd-1k30BJXW-dbIvD4KmDZ4FF-XMD85CFDEqne-m89gRZLj2VuiN4sIoGgb9uqHNt7--Lu_JZ4BE-2f1-IA-nD5EZ_GgOg65kC2szeGk8fF4X21myYBG8aN_AU7mC96B1sPsy4e-2m7v8in-zhtSEvtJ_dAtF1ZAaW5qy18vNEh6p1tZ8XWl_mMKXT_m6vOHlqLT_T7B87z5SZZ2aCjrpq0ab-vYDadRVet71o42MwgBrpxVm3o0UYEeuk-cnHs8jAn1DHQnMQKAjNb7OKttaJ1CYEwbYS7OztrulnR3rBrO9bAcKcOyV9JRrWTv5b4SMIreyo_GYxRcCZkd8xYzPw298MY8jzngaJTzAA2ZRnITxPIoTzpIFj6I0PgX4dlGyMOHf0zRNeRpHLGWMB0hKe-sernd2ObfTX1sZw6E)
+
+TinyURL Link: [Tripartite `:DateTime` Modes](https://tinyurl.com/9h63jujb)
 
 ```mermaid
 flowchart TD
