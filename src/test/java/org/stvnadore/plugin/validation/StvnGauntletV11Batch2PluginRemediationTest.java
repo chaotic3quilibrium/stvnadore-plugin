@@ -680,14 +680,14 @@ public final class StvnGauntletV11Batch2PluginRemediationTest extends BasePlatfo
         assertEquals(1, findSymbol(defsEntries, ":MutualAlpha").useDepth());
         assertEquals(1, findSymbol(defsEntries, ":MutualBeta").useDepth());
 
-        // Verify :type and :body Top-Down Reachability remain 100% unchanged (0 -> 1 -> 2 -> 3 from :RepeaterLaserBank)
+        // Verify :type and :body use the unified bottom-up constructive VOP grounding depth (0 -> 1 -> 2 -> 3)
         List<StvnNamespaceSymbolEntry> typeEntries = StvnNamespaceSymbolCollector.collectSymbols(file, StvnNamespaceScope.TYPE);
-        assertEquals(0, findSymbol(typeEntries, ":RepeaterLaserBank").useDepth());
-        assertEquals(1, findSymbol(typeEntries, ":TelemetryActiveState").useDepth());
-        assertEquals(2, findSymbol(typeEntries, ":PoweredLaserState").useDepth());
-        assertEquals(3, findSymbol(typeEntries, ":LaserState").useDepth());
+        assertEquals(0, findSymbol(typeEntries, ":LaserState").useDepth());
+        assertEquals(1, findSymbol(typeEntries, ":PoweredLaserState").useDepth());
+        assertEquals(2, findSymbol(typeEntries, ":TelemetryActiveState").useDepth());
+        assertEquals(3, findSymbol(typeEntries, ":RepeaterLaserBank").useDepth());
 
-        // Verify scope-aware Use Depth header tooltip in JTableHeader across :defs, :type, and :body
+        // Verify unified constructive Use Depth header tooltip in JTableHeader across :defs, :type, and :body
         var disposable = Disposer.newDisposable("Target3HeaderTooltipTest");
         try {
             var ui = StvnNamespaceBrowserPopup.createBrowserContent(getProject(), file, StvnNamespaceScope.DEFS, disposable);
@@ -716,13 +716,13 @@ public final class StvnGauntletV11Batch2PluginRemediationTest extends BasePlatfo
 
             ui.scopeButtons().get(StvnNamespaceScope.TYPE).doClick();
             assertEquals(
-                StvnBundle.message("stvn.browser.column.useDepth.tooltip.reachability"),
+                StvnBundle.message("stvn.browser.column.useDepth.tooltip.defs"),
                 header.getToolTipText(new MouseEvent(header, MouseEvent.MOUSE_MOVED, 0L, 0, col4Center.x, col4Center.y, 0, false))
             );
 
             ui.scopeButtons().get(StvnNamespaceScope.BODY).doClick();
             assertEquals(
-                StvnBundle.message("stvn.browser.column.useDepth.tooltip.reachability"),
+                StvnBundle.message("stvn.browser.column.useDepth.tooltip.defs"),
                 header.getToolTipText(new MouseEvent(header, MouseEvent.MOUSE_MOVED, 0L, 0, col4Center.x, col4Center.y, 0, false))
             );
         } finally {

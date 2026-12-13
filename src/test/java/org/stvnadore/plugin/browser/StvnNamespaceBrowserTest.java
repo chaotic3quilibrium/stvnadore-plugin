@@ -161,7 +161,7 @@ public final class StvnNamespaceBrowserTest extends BasePlatformTestCase {
         assertNotNull(findEntryByName(typeEntries, ":ZoneFlowMap"));
         var typeLoopFlow = findEntryByName(typeEntries, ":LoopFlowLpm");
         assertNotNull(typeLoopFlow);
-        assertEquals(2, typeLoopFlow.useDepth());
+        assertEquals(0, typeLoopFlow.useDepth());
         assertEquals("{ #unsigned #size 16 #maxExcl 5000 } :Int", typeLoopFlow.resolvedType());
         assertNull("#INIT_VALVE_MODE used only in :body must be excluded from :type scope",
             findEntryByName(typeEntries, "#INIT_VALVE_MODE"));

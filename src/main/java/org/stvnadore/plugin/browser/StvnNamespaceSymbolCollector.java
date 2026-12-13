@@ -9,8 +9,12 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.core.ir.StvnDefsCatalog;
+import org.stvnadore.core.ir.StvnValue;
 import org.stvnadore.plugin.StvnDefinitionsFile;
 import org.stvnadore.plugin.StvnDefsIncludeFile;
+import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
+import org.stvnadore.plugin.psi.StvnMapEntryPsiUtil;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.psi.StvnSchemaFormatter;
@@ -18,18 +22,19 @@ import org.stvnadore.plugin.reference.StvnConstantReference;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.plugin.reference.StvnTypeReference;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
+import org.stvnadore.plugin.settings.StvnProjectSettings;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.psi.BodyEntry;
 import org.stvnadore.psi.CollectionType;
 import org.stvnadore.psi.CollectionValue;
 import org.stvnadore.psi.ConstantDefinition;
-import org.stvnadore.psi.DefsEntry;
 import org.stvnadore.psi.EnumDef;
 import org.stvnadore.psi.ExplicitEitherValue;
 import org.stvnadore.psi.ExplicitOptionValue;
 import org.stvnadore.psi.ExplicitUnionValue;
 import org.stvnadore.psi.IncludeElement;
 import org.stvnadore.psi.ListLiteral;
+import org.stvnadore.psi.MapEntry;
 import org.stvnadore.psi.MapLiteral;
 import org.stvnadore.psi.MetaEntry;
 import org.stvnadore.psi.MetaKindFacet;
@@ -63,32 +68,96 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Collects 5-column namespace dependency closures across {@code :defs}, {@code :type}, and {@code :body} scopes.
+ * Collects 5-column namespace dependency closures across {@code :defs}, {@code :type}, and {@code :body} scopes
+ * with unified bottom-up VOP constructive {@code Use Depth}, configurable {@code :type} granularity, and
+ * instantiated {@code :body} branch pruning.
  */
 @NullMarked
 public final class StvnNamespaceSymbolCollector {
 
     /**
-     * Immutable precomputed snapshot of all three namespace dependency scopes, standard library prelude
-     * entries, and root section availability flags for instant EDT switching.
+     * Immutable precomputed snapshot of all three namespace dependency scopes, direct {@code :type} references,
+     * standard library prelude entries, root section availability flags, and {@code :body} timeout metadata
+     * for instant EDT switching.
      *
-     * @param entriesByScope map from {@link StvnNamespaceScope} to ordered symbol entries
-     * @param preludeEntries canonical standard library prelude type and constant entries
-     * @param hasTypeSection {@code true} when the document declares a primary root {@code :type} section
-     * @param hasBodySection {@code true} when the document declares a primary root {@code :body} section
+     * @param entriesByScope       map from {@link StvnNamespaceScope} to canonically ordered symbol entries
+     *                             (where {@link StvnNamespaceScope#TYPE} stores Option A full schema closure)
+     * @param directTypeEntries    Option B direct nominal {@code :Type} and inline facet {@code #CONST} entries
+     *                             written directly in the root {@code :type} clause
+     * @param preludeEntries       canonical standard library prelude type and constant entries
+     * @param hasTypeSection       {@code true} when the document declares a primary root {@code :type} section
+     * @param hasBodySection       {@code true} when the document declares a primary root {@code :body} section
+     * @param bodyClosureTimedOut  {@code true} when instantiated {@code :body} analysis hit {@code bodyClosureTimeoutMs}
+     *                             and emitted the sound conservative upper-bound fallback
+     * @param bodyClosureTimeoutMs configured {@code :body} analysis wall-clock limit in milliseconds
      */
     public record StvnNamespaceSnapshot(
         Map<StvnNamespaceScope, List<StvnNamespaceSymbolEntry>> entriesByScope,
+        List<StvnNamespaceSymbolEntry> directTypeEntries,
         List<StvnNamespaceSymbolEntry> preludeEntries,
         boolean hasTypeSection,
-        boolean hasBodySection
+        boolean hasBodySection,
+        boolean bodyClosureTimedOut,
+        int bodyClosureTimeoutMs
     ) {
+        /**
+         * Backwards-compatible convenience constructor defaulting {@code directTypeEntries} to the {@code :type}
+         * map entry and {@code bodyClosureTimedOut} to {@code false}.
+         *
+         * @param entriesByScope map from {@link StvnNamespaceScope} to ordered symbol entries
+         * @param preludeEntries canonical standard library prelude entries
+         * @param hasTypeSection {@code true} when a primary root {@code :type} section exists
+         * @param hasBodySection {@code true} when a primary root {@code :body} section exists
+         */
+        public StvnNamespaceSnapshot(
+            Map<StvnNamespaceScope, List<StvnNamespaceSymbolEntry>> entriesByScope,
+            List<StvnNamespaceSymbolEntry> preludeEntries,
+            boolean hasTypeSection,
+            boolean hasBodySection
+        ) {
+            this(
+                entriesByScope,
+                entriesByScope.getOrDefault(StvnNamespaceScope.TYPE, List.of()),
+                preludeEntries,
+                hasTypeSection,
+                hasBodySection,
+                false,
+                StvnProjectSettings.DEFAULT_BODY_CLOSURE_TIMEOUT_MS
+            );
+        }
+
+        /**
+         * Returns the active {@code :type} symbol list for Option A ({@code directReferencesOnly == false})
+         * or Option B ({@code directReferencesOnly == true}).
+         *
+         * @param directReferencesOnly {@code true} for Option B direct {@code :type} references only;
+         *                             {@code false} for Option A full {@code :type} schema closure
+         * @return canonically ordered {@code :type} symbol entries
+         */
+        public List<StvnNamespaceSymbolEntry> typeEntries(boolean directReferencesOnly) {
+            if (!hasTypeSection) {
+                return List.of();
+            }
+            return directReferencesOnly
+                ? directTypeEntries
+                : entriesByScope.getOrDefault(StvnNamespaceScope.TYPE, List.of());
+        }
+
+        /**
+         * Returns Option A's full static {@code :type} schema closure regardless of UI Option B toggle state.
+         *
+         * @return Option A static {@code :type} closure entries
+         */
+        public List<StvnNamespaceSymbolEntry> typeClosureEntries() {
+            return entriesByScope.getOrDefault(StvnNamespaceScope.TYPE, List.of());
+        }
+
         /**
          * Resolves the effective initial scope, falling back cleanly when {@code :type} or {@code :body} is absent.
          *
@@ -114,53 +183,197 @@ public final class StvnNamespaceSymbolCollector {
     ) {
     }
 
+    private record KeyedSymbolEntry(
+        String identityKey,
+        StvnNamespaceSymbolEntry entry,
+        @Nullable ConstantDefinition constantDef
+    ) {
+    }
+
+    private record BodyCollectionResult(
+        List<KeyedSymbolEntry> entries,
+        boolean timedOut
+    ) {
+    }
+
+    private record UnwrappedActiveSchema(
+        PsiFile contextFile,
+        SchemaType terminalSchema,
+        @Nullable SchemaConstructor ctor
+    ) {
+    }
+
+    private static final class BodyTraversalAbortException extends RuntimeException {
+        private static final BodyTraversalAbortException TIMEOUT = new BodyTraversalAbortException(true);
+        private static final BodyTraversalAbortException SATURATED = new BodyTraversalAbortException(false);
+
+        private final boolean timedOut;
+
+        private BodyTraversalAbortException(boolean timedOut) {
+            super(null, null, true, false);
+            this.timedOut = timedOut;
+        }
+    }
+
     private StvnNamespaceSymbolCollector() {
     }
 
     /**
-     * Precomputes all three scopes ({@code :defs}, {@code :type}, {@code :body}), standard library prelude
-     * symbols, and section availability flags inside a single read action.
+     * Precomputes all three scopes ({@code :defs}, Option A &amp; Option B {@code :type}, instantiated {@code :body}),
+     * standard library prelude symbols, and section availability flags inside a single read action.
      *
      * @param project active IntelliJ project
      * @param file    source STVN file
      * @return immutable {@link StvnNamespaceSnapshot}
      */
     public static StvnNamespaceSnapshot collectSnapshot(Project project, PsiFile file) {
+        int timeoutMs = StvnProjectSettings.getInstance(project).getBodyClosureTimeoutMs();
+        return collectSnapshot(project, file, TimeUnit.MILLISECONDS.toNanos(timeoutMs), timeoutMs, null);
+    }
+
+    /**
+     * Package-private snapshot collector accepting an explicit nanosecond budget and optional step counter
+     * for deterministic timeout fallback and {@code O(prefix)} saturation short-circuit verification.
+     *
+     * @param project            active IntelliJ project
+     * @param file               source STVN file
+     * @param bodyTimeoutNanos   nanosecond budget for instantiated {@code :body} traversal ({@code <= 0} forces immediate fallback)
+     * @param displayTimeoutMs   timeout value in milliseconds displayed in UI diagnostics
+     * @param bodyStepCounterOut optional counter incremented on each {@code :body} walker step, or {@code null}
+     * @return immutable {@link StvnNamespaceSnapshot}
+     */
+    static StvnNamespaceSnapshot collectSnapshot(
+        Project project,
+        PsiFile file,
+        long bodyTimeoutNanos,
+        int displayTimeoutMs,
+        @Nullable AtomicLong bodyStepCounterOut
+    ) {
         ProgressManager.checkCanceled();
         return ReadAction.compute(() -> {
             boolean defsOnlyModule = isDefsModule(file);
             boolean hasType = !defsOnlyModule && findPrimaryTypeEntry(file) != null;
             boolean hasBody = !defsOnlyModule && findPrimaryBodyEntry(file) != null;
+
+            Map<PsiElement, Integer> sharedGroundingMemo = new IdentityHashMap<>();
+            List<KeyedSymbolEntry> defsKeyed = collectDefsSymbolsInternal(file, sharedGroundingMemo);
+            ProgressManager.checkCanceled();
+
+            List<KeyedSymbolEntry> typeClosureKeyed = hasType
+                ? collectTypeClosureSymbolsInternal(file, sharedGroundingMemo)
+                : List.of();
+            List<KeyedSymbolEntry> directTypeKeyed = hasType
+                ? collectDirectTypeSymbolsInternal(file, sharedGroundingMemo)
+                : List.of();
+            ProgressManager.checkCanceled();
+
+            BodyCollectionResult bodyResult = hasBody
+                ? collectInstantiatedBodySymbolsInternal(
+                    file,
+                    defsKeyed,
+                    typeClosureKeyed,
+                    sharedGroundingMemo,
+                    bodyTimeoutNanos,
+                    bodyStepCounterOut
+                )
+                : new BodyCollectionResult(List.of(), false);
+            ProgressManager.checkCanceled();
+
+            Map<String, Integer> canonicalOrderByKey = buildCanonicalOrderMap(
+                defsKeyed,
+                typeClosureKeyed,
+                directTypeKeyed,
+                bodyResult.entries()
+            );
+
             Map<StvnNamespaceScope, List<StvnNamespaceSymbolEntry>> byScope = new EnumMap<>(StvnNamespaceScope.class);
-            byScope.put(StvnNamespaceScope.DEFS, List.copyOf(collectDefsSymbols(file)));
-            ProgressManager.checkCanceled();
-            byScope.put(StvnNamespaceScope.TYPE, hasType ? List.copyOf(collectTypeSymbols(file)) : List.of());
-            ProgressManager.checkCanceled();
-            byScope.put(StvnNamespaceScope.BODY, hasBody ? List.copyOf(collectBodySymbols(file)) : List.of());
-            ProgressManager.checkCanceled();
+            byScope.put(StvnNamespaceScope.DEFS, sortEntriesCanonically(defsKeyed, canonicalOrderByKey));
+            byScope.put(StvnNamespaceScope.TYPE, sortEntriesCanonically(typeClosureKeyed, canonicalOrderByKey));
+            byScope.put(StvnNamespaceScope.BODY, sortEntriesCanonically(bodyResult.entries(), canonicalOrderByKey));
+
+            List<StvnNamespaceSymbolEntry> directTypeSorted = sortEntriesCanonically(directTypeKeyed, canonicalOrderByKey);
             List<StvnNamespaceSymbolEntry> prelude = collectPreludeSymbolsInternal(project);
-            return new StvnNamespaceSnapshot(Map.copyOf(byScope), prelude, hasType, hasBody);
+
+            return new StvnNamespaceSnapshot(
+                Map.copyOf(byScope),
+                directTypeSorted,
+                prelude,
+                hasType,
+                hasBody,
+                bodyResult.timedOut(),
+                StvnProjectSettings.clampBodyClosureTimeoutMs(displayTimeoutMs)
+            );
         });
     }
 
     /**
-     * Collects all symbols matching the specified section scope from the STVN file.
+     * Collects all symbols matching the specified section scope from the STVN file, sorted in unified
+     * bottom-up constructive {@code Use Depth} order.
      *
      * @param file  the source STVN file
      * @param scope the target namespace scope
-     * @return ordered list of 5-column symbol entries
+     * @return canonically ordered list of 5-column symbol entries
      */
     public static List<StvnNamespaceSymbolEntry> collectSymbols(PsiFile file, StvnNamespaceScope scope) {
         ProgressManager.checkCanceled();
-        return ReadAction.compute(() -> switch (scope) {
-            case DEFS -> List.copyOf(collectDefsSymbols(file));
-            case TYPE -> List.copyOf(collectTypeSymbols(file));
-            case BODY -> List.copyOf(collectBodySymbols(file));
+        return ReadAction.compute(() -> {
+            Map<PsiElement, Integer> sharedGroundingMemo = new IdentityHashMap<>();
+            List<KeyedSymbolEntry> defsKeyed = collectDefsSymbolsInternal(file, sharedGroundingMemo);
+            return switch (scope) {
+                case DEFS -> {
+                    Map<String, Integer> order = buildCanonicalOrderMap(defsKeyed, List.of(), List.of(), List.of());
+                    yield sortEntriesCanonically(defsKeyed, order);
+                }
+                case TYPE -> {
+                    List<KeyedSymbolEntry> typeKeyed = collectTypeClosureSymbolsInternal(file, sharedGroundingMemo);
+                    Map<String, Integer> order = buildCanonicalOrderMap(defsKeyed, typeKeyed, List.of(), List.of());
+                    yield sortEntriesCanonically(typeKeyed, order);
+                }
+                case BODY -> {
+                    List<KeyedSymbolEntry> typeKeyed = collectTypeClosureSymbolsInternal(file, sharedGroundingMemo);
+                    int timeoutMs = StvnProjectSettings.getInstance(file.getProject()).getBodyClosureTimeoutMs();
+                    BodyCollectionResult bodyResult = collectInstantiatedBodySymbolsInternal(
+                        file,
+                        defsKeyed,
+                        typeKeyed,
+                        sharedGroundingMemo,
+                        TimeUnit.MILLISECONDS.toNanos(timeoutMs),
+                        null
+                    );
+                    Map<String, Integer> order = buildCanonicalOrderMap(
+                        defsKeyed,
+                        typeKeyed,
+                        List.of(),
+                        bodyResult.entries()
+                    );
+                    yield sortEntriesCanonically(bodyResult.entries(), order);
+                }
+            };
         });
     }
 
     /**
-     * Collects all canonical standard library prelude symbols from {@code stvnadore-core}.
+     * Collects Option B direct {@code :type} references (nominal {@code :Type} symbols and inline facet
+     * {@code #CONST} symbols physically written inside the root {@code :type} expression without expanding
+     * their {@code :defs} declarations), sorted in unified constructive {@code Use Depth} order.
+     *
+     * @param file source STVN file
+     * @return canonically ordered direct {@code :type} symbol entries
+     */
+    public static List<StvnNamespaceSymbolEntry> collectDirectTypeSymbols(PsiFile file) {
+        ProgressManager.checkCanceled();
+        return ReadAction.compute(() -> {
+            Map<PsiElement, Integer> sharedGroundingMemo = new IdentityHashMap<>();
+            List<KeyedSymbolEntry> defsKeyed = collectDefsSymbolsInternal(file, sharedGroundingMemo);
+            List<KeyedSymbolEntry> directKeyed = collectDirectTypeSymbolsInternal(file, sharedGroundingMemo);
+            Map<String, Integer> order = buildCanonicalOrderMap(defsKeyed, List.of(), directKeyed, List.of());
+            return sortEntriesCanonically(directKeyed, order);
+        });
+    }
+
+    /**
+     * Collects all canonical standard library prelude symbols from {@code stvnadore-core}, sorted by
+     * ascending constructive {@code Use Depth}.
      *
      * @param project the active project
      * @return unmodifiable list of prelude symbol entries
@@ -218,7 +431,71 @@ public final class StvnNamespaceSymbolCollector {
                 ));
             }
         }
+        results.sort(Comparator.comparingInt(StvnNamespaceSymbolEntry::useDepth));
         return List.copyOf(results);
+    }
+
+    private static Map<String, Integer> buildCanonicalOrderMap(
+        List<KeyedSymbolEntry> defsKeyed,
+        List<KeyedSymbolEntry> typeClosureKeyed,
+        List<KeyedSymbolEntry> directTypeKeyed,
+        List<KeyedSymbolEntry> bodyKeyed
+    ) {
+        Map<String, Integer> orderMap = new HashMap<>();
+        int nextIdx = 0;
+        for (KeyedSymbolEntry item : defsKeyed) {
+            if (!orderMap.containsKey(item.identityKey())) {
+                orderMap.put(item.identityKey(), nextIdx++);
+            }
+        }
+        for (KeyedSymbolEntry item : typeClosureKeyed) {
+            if (!orderMap.containsKey(item.identityKey())) {
+                orderMap.put(item.identityKey(), nextIdx++);
+            }
+        }
+        for (KeyedSymbolEntry item : directTypeKeyed) {
+            if (!orderMap.containsKey(item.identityKey())) {
+                orderMap.put(item.identityKey(), nextIdx++);
+            }
+        }
+        for (KeyedSymbolEntry item : bodyKeyed) {
+            if (!orderMap.containsKey(item.identityKey())) {
+                orderMap.put(item.identityKey(), nextIdx++);
+            }
+        }
+        return orderMap;
+    }
+
+    private static List<StvnNamespaceSymbolEntry> sortEntriesCanonically(
+        List<KeyedSymbolEntry> entries,
+        Map<String, Integer> canonicalOrderByKey
+    ) {
+        if (entries.isEmpty()) {
+            return List.of();
+        }
+        List<KeyedSymbolEntry> sorted = new ArrayList<>(entries);
+        sorted.sort(
+            Comparator.<KeyedSymbolEntry>comparingInt(k -> k.entry().useDepth())
+                .thenComparing(k -> k.entry().isPrelude())
+                .thenComparingInt(k -> canonicalOrderByKey.getOrDefault(k.identityKey(), Integer.MAX_VALUE))
+        );
+        List<StvnNamespaceSymbolEntry> projected = new ArrayList<>(sorted.size());
+        for (KeyedSymbolEntry item : sorted) {
+            projected.add(item.entry());
+        }
+        return List.copyOf(projected);
+    }
+
+    private static String computeTypeDefIdentityKey(TypeDefinition targetDef, String localName) {
+        PsiFile defFile = targetDef.getContainingFile();
+        String canonicalFqni = buildCanonicalTypeDefFqni(targetDef);
+        return (defFile != null ? defFile.getName() : "") + "::" + canonicalFqni + "::local=" + localName;
+    }
+
+    private static String computeConstDefIdentityKey(ConstantDefinition targetDef, String localName) {
+        PsiFile defFile = targetDef.getContainingFile();
+        String canonicalConstFqni = buildCanonicalConstantDefFqni(targetDef);
+        return (defFile != null ? defFile.getName() : "") + "::" + canonicalConstFqni + "::local=" + localName;
     }
 
     /**
@@ -377,11 +654,13 @@ public final class StvnNamespaceSymbolCollector {
         return strippedCandidate;
     }
 
-    private static List<StvnNamespaceSymbolEntry> collectDefsSymbols(PsiFile file) {
-        var results = new ArrayList<StvnNamespaceSymbolEntry>();
+    private static List<KeyedSymbolEntry> collectDefsSymbolsInternal(
+        PsiFile file,
+        Map<PsiElement, Integer> groundingMemo
+    ) {
+        var results = new ArrayList<KeyedSymbolEntry>();
         var fileName = file.getName();
         var processedNames = new HashSet<String>();
-        Map<PsiElement, Integer> groundingMemo = new IdentityHashMap<>();
 
         boolean hasRootDeclsOrDirectives = false;
 
@@ -398,16 +677,20 @@ public final class StvnNamespaceSymbolCollector {
                 if (processedNames.add(name)) {
                     String resolvedType = resolveFormattedTypeStructure(def, new HashSet<>());
                     int depth = computeVopGroundingDepthForDeclaration(def, groundingMemo);
-                    results.add(new StvnNamespaceSymbolEntry(
-                        name,
-                        fileName,
-                        StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
-                        resolvedType,
-                        depth,
-                        kw,
-                        false,
-                        kw.getTextOffset(),
-                        StvnNamespaceScope.DEFS
+                    results.add(new KeyedSymbolEntry(
+                        computeTypeDefIdentityKey(def, name),
+                        new StvnNamespaceSymbolEntry(
+                            name,
+                            fileName,
+                            StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
+                            resolvedType,
+                            depth,
+                            kw,
+                            false,
+                            kw.getTextOffset(),
+                            StvnNamespaceScope.DEFS
+                        ),
+                        null
                     ));
                 }
             }
@@ -426,16 +709,20 @@ public final class StvnNamespaceSymbolCollector {
                 if (processedNames.add(name)) {
                     String resolvedType = formatConstantResolvedType(def, file);
                     int depth = computeVopGroundingDepthForDeclaration(def, groundingMemo);
-                    results.add(new StvnNamespaceSymbolEntry(
-                        name,
-                        fileName,
-                        StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
-                        resolvedType,
-                        depth,
-                        kw,
-                        false,
-                        kw.getTextOffset(),
-                        StvnNamespaceScope.DEFS
+                    results.add(new KeyedSymbolEntry(
+                        computeConstDefIdentityKey(def, name),
+                        new StvnNamespaceSymbolEntry(
+                            name,
+                            fileName,
+                            StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
+                            resolvedType,
+                            depth,
+                            kw,
+                            false,
+                            kw.getTextOffset(),
+                            StvnNamespaceScope.DEFS
+                        ),
+                        def
                     ));
                 }
             }
@@ -486,16 +773,23 @@ public final class StvnNamespaceSymbolCollector {
                                     int aliasDepth = upstreamTd != null
                                         ? computeVopGroundingDepthForDeclaration(upstreamTd, groundingMemo)
                                         : 0;
-                                    results.add(new StvnNamespaceSymbolEntry(
-                                        localName,
-                                        targetPkg,
-                                        upstreamFqni,
-                                        resolvedType,
-                                        aliasDepth,
-                                        localKw,
-                                        false,
-                                        localKw.getTextOffset(),
-                                        StvnNamespaceScope.DEFS
+                                    String identityKey = upstreamTd != null
+                                        ? computeTypeDefIdentityKey(upstreamTd, localName)
+                                        : "USE_UNRESOLVED:" + upstreamFqni + "::local=" + localName;
+                                    results.add(new KeyedSymbolEntry(
+                                        identityKey,
+                                        new StvnNamespaceSymbolEntry(
+                                            localName,
+                                            targetPkg,
+                                            upstreamFqni,
+                                            resolvedType,
+                                            aliasDepth,
+                                            localKw,
+                                            false,
+                                            localKw.getTextOffset(),
+                                            StvnNamespaceScope.DEFS
+                                        ),
+                                        null
                                     ));
                                 }
                             }
@@ -522,19 +816,29 @@ public final class StvnNamespaceSymbolCollector {
                                         remoteKw,
                                         upstreamConstFqni
                                     );
+                                    if (upstreamCd == null) {
+                                        upstreamCd = findPackagedConstantDefinition(file, targetPkg, rawRemote);
+                                    }
                                     int constDepth = upstreamCd != null
                                         ? computeVopGroundingDepthForDeclaration(upstreamCd, groundingMemo)
                                         : 0;
-                                    results.add(new StvnNamespaceSymbolEntry(
-                                        localName,
-                                        targetPkg,
-                                        upstreamConstFqni,
-                                        resolvedType,
-                                        constDepth,
-                                        localKw,
-                                        false,
-                                        localKw.getTextOffset(),
-                                        StvnNamespaceScope.DEFS
+                                    String identityKey = upstreamCd != null
+                                        ? computeConstDefIdentityKey(upstreamCd, localName)
+                                        : "USE_CONST_UNRESOLVED:" + upstreamConstFqni + "::local=" + localName;
+                                    results.add(new KeyedSymbolEntry(
+                                        identityKey,
+                                        new StvnNamespaceSymbolEntry(
+                                            localName,
+                                            targetPkg,
+                                            upstreamConstFqni,
+                                            resolvedType,
+                                            constDepth,
+                                            localKw,
+                                            false,
+                                            localKw.getTextOffset(),
+                                            StvnNamespaceScope.DEFS
+                                        ),
+                                        upstreamCd
                                     ));
                                 }
                             }
@@ -545,9 +849,9 @@ public final class StvnNamespaceSymbolCollector {
                     var scopedProcessed = new HashSet<>(processedNames);
                     scopedProcessed.addAll(evictedRawNames);
                     int before = results.size();
-                    collectStrippedPackageSymbols(file, targetPkg, scopedProcessed, results, useElem, groundingMemo);
+                    collectStrippedPackageSymbols(file, targetPkg, scopedProcessed, results, useElem, groundingMemo, null);
                     for (int i = before; i < results.size(); i++) {
-                        processedNames.add(results.get(i).name());
+                        processedNames.add(results.get(i).entry().name());
                     }
                 }
             }
@@ -564,18 +868,25 @@ public final class StvnNamespaceSymbolCollector {
                 }
                 hasRootDeclsOrDirectives = true;
                 var kw = rDef.getTypeKeyword();
-                if (kw != null && processedNames.add(kw.getText().trim())) {
-                    results.add(new StvnNamespaceSymbolEntry(
-                        kw.getText().trim(),
-                        includeSource,
-                        StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
-                        resolveFormattedTypeStructure(rDef, new HashSet<>()),
-                        computeVopGroundingDepthForDeclaration(rDef, groundingMemo),
-                        kw,
-                        false,
-                        kw.getTextOffset(),
-                        StvnNamespaceScope.DEFS
-                    ));
+                if (kw != null) {
+                    String rName = kw.getText().trim();
+                    if (processedNames.add(rName)) {
+                        results.add(new KeyedSymbolEntry(
+                            computeTypeDefIdentityKey(rDef, rName),
+                            new StvnNamespaceSymbolEntry(
+                                rName,
+                                includeSource,
+                                StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
+                                resolveFormattedTypeStructure(rDef, new HashSet<>()),
+                                computeVopGroundingDepthForDeclaration(rDef, groundingMemo),
+                                kw,
+                                false,
+                                kw.getTextOffset(),
+                                StvnNamespaceScope.DEFS
+                            ),
+                            null
+                        ));
+                    }
                 }
             }
             for (var rConst : PsiTreeUtil.findChildrenOfType(targetFile, ConstantDefinition.class)) {
@@ -585,18 +896,25 @@ public final class StvnNamespaceSymbolCollector {
                 }
                 hasRootDeclsOrDirectives = true;
                 var kw = rConst.getValueKeyword();
-                if (kw != null && processedNames.add(kw.getText().trim())) {
-                    results.add(new StvnNamespaceSymbolEntry(
-                        kw.getText().trim(),
-                        includeSource,
-                        StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
-                        formatConstantResolvedType(rConst, targetFile),
-                        computeVopGroundingDepthForDeclaration(rConst, groundingMemo),
-                        kw,
-                        false,
-                        kw.getTextOffset(),
-                        StvnNamespaceScope.DEFS
-                    ));
+                if (kw != null) {
+                    String rName = kw.getText().trim();
+                    if (processedNames.add(rName)) {
+                        results.add(new KeyedSymbolEntry(
+                            computeConstDefIdentityKey(rConst, rName),
+                            new StvnNamespaceSymbolEntry(
+                                rName,
+                                includeSource,
+                                StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
+                                formatConstantResolvedType(rConst, targetFile),
+                                computeVopGroundingDepthForDeclaration(rConst, groundingMemo),
+                                kw,
+                                false,
+                                kw.getTextOffset(),
+                                StvnNamespaceScope.DEFS
+                            ),
+                            rConst
+                        ));
+                    }
                 }
             }
         }
@@ -622,16 +940,20 @@ public final class StvnNamespaceSymbolCollector {
                         var kw = pkgTypeDef.getTypeKeyword();
                         String fqni = pathText + "/" + stripColon(kw.getText().trim());
                         if (seenPackageScopedIdentities.add(pathText + "::DECL::" + fqni)) {
-                            results.add(new StvnNamespaceSymbolEntry(
-                                fqni,
-                                pathText,
-                                StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
-                                resolveFormattedTypeStructure(pkgTypeDef, new HashSet<>()),
-                                computeVopGroundingDepthForDeclaration(pkgTypeDef, groundingMemo),
-                                kw,
-                                false,
-                                kw.getTextOffset(),
-                                StvnNamespaceScope.DEFS
+                            results.add(new KeyedSymbolEntry(
+                                computeTypeDefIdentityKey(pkgTypeDef, fqni),
+                                new StvnNamespaceSymbolEntry(
+                                    fqni,
+                                    pathText,
+                                    StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
+                                    resolveFormattedTypeStructure(pkgTypeDef, new HashSet<>()),
+                                    computeVopGroundingDepthForDeclaration(pkgTypeDef, groundingMemo),
+                                    kw,
+                                    false,
+                                    kw.getTextOffset(),
+                                    StvnNamespaceScope.DEFS
+                                ),
+                                null
                             ));
                         }
                     }
@@ -640,16 +962,20 @@ public final class StvnNamespaceSymbolCollector {
                         var kw = pkgConstDef.getValueKeyword();
                         String fqni = buildConstantFqni(pathText, kw.getText().trim());
                         if (seenPackageScopedIdentities.add(pathText + "::DECL::" + fqni)) {
-                            results.add(new StvnNamespaceSymbolEntry(
-                                fqni,
-                                pathText,
-                                StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
-                                formatConstantResolvedType(pkgConstDef, file),
-                                computeVopGroundingDepthForDeclaration(pkgConstDef, groundingMemo),
-                                kw,
-                                false,
-                                kw.getTextOffset(),
-                                StvnNamespaceScope.DEFS
+                            results.add(new KeyedSymbolEntry(
+                                computeConstDefIdentityKey(pkgConstDef, fqni),
+                                new StvnNamespaceSymbolEntry(
+                                    fqni,
+                                    pathText,
+                                    StvnNamespaceSymbolEntry.LOCAL_UPSTREAM_DASH,
+                                    formatConstantResolvedType(pkgConstDef, file),
+                                    computeVopGroundingDepthForDeclaration(pkgConstDef, groundingMemo),
+                                    kw,
+                                    false,
+                                    kw.getTextOffset(),
+                                    StvnNamespaceScope.DEFS
+                                ),
+                                pkgConstDef
                             ));
                         }
                     }
@@ -709,10 +1035,11 @@ public final class StvnNamespaceSymbolCollector {
         Set<String> pkgLocalBareNames,
         Set<String> seenPackageScopedIdentities,
         Map<PsiElement, Integer> groundingMemo,
-        List<StvnNamespaceSymbolEntry> results
+        List<KeyedSymbolEntry> results
     ) {
         var seenPkgUseTargets = new HashSet<String>();
         var pkgScopedNames = new HashSet<String>(pkgLocalBareNames);
+        String pkgAliasKeyPrefix = "::aliasFile=" + file.getName() + "::aliasPkg=" + enclosingPkgPath;
         for (var elem : pkg.getPackageElementList()) {
             var use = elem.getUseStmt();
             if (use == null || use.getUseElementList().isEmpty()) {
@@ -755,16 +1082,24 @@ public final class StvnNamespaceSymbolCollector {
                                     int aliasDepth = upstreamTd != null
                                         ? computeVopGroundingDepthForDeclaration(upstreamTd, groundingMemo)
                                         : 0;
-                                    results.add(new StvnNamespaceSymbolEntry(
-                                        localName,
-                                        targetPkg,
-                                        upstreamFqni,
-                                        resolvedType,
-                                        aliasDepth,
-                                        localKw,
-                                        false,
-                                        localKw.getTextOffset(),
-                                        StvnNamespaceScope.DEFS
+                                    String basePrefix = upstreamTd != null
+                                        ? (upstreamTd.getContainingFile() != null ? upstreamTd.getContainingFile().getName() : "")
+                                            + "::" + buildCanonicalTypeDefFqni(upstreamTd)
+                                        : "USE_UNRESOLVED:" + upstreamFqni;
+                                    results.add(new KeyedSymbolEntry(
+                                        basePrefix + pkgAliasKeyPrefix + "::local=" + localName,
+                                        new StvnNamespaceSymbolEntry(
+                                            localName,
+                                            targetPkg,
+                                            upstreamFqni,
+                                            resolvedType,
+                                            aliasDepth,
+                                            localKw,
+                                            false,
+                                            localKw.getTextOffset(),
+                                            StvnNamespaceScope.DEFS
+                                        ),
+                                        null
                                     ));
                                 }
                             }
@@ -792,19 +1127,30 @@ public final class StvnNamespaceSymbolCollector {
                                         remoteKw,
                                         upstreamConstFqni
                                     );
+                                    if (upstreamCd == null) {
+                                        upstreamCd = findPackagedConstantDefinition(file, targetPkg, rawRemote);
+                                    }
                                     int constDepth = upstreamCd != null
                                         ? computeVopGroundingDepthForDeclaration(upstreamCd, groundingMemo)
                                         : 0;
-                                    results.add(new StvnNamespaceSymbolEntry(
-                                        localName,
-                                        targetPkg,
-                                        upstreamConstFqni,
-                                        resolvedType,
-                                        constDepth,
-                                        localKw,
-                                        false,
-                                        localKw.getTextOffset(),
-                                        StvnNamespaceScope.DEFS
+                                    String basePrefix = upstreamCd != null
+                                        ? (upstreamCd.getContainingFile() != null ? upstreamCd.getContainingFile().getName() : "")
+                                            + "::" + buildCanonicalConstantDefFqni(upstreamCd)
+                                        : "USE_CONST_UNRESOLVED:" + upstreamConstFqni;
+                                    results.add(new KeyedSymbolEntry(
+                                        basePrefix + pkgAliasKeyPrefix + "::local=" + localName,
+                                        new StvnNamespaceSymbolEntry(
+                                            localName,
+                                            targetPkg,
+                                            upstreamConstFqni,
+                                            resolvedType,
+                                            constDepth,
+                                            localKw,
+                                            false,
+                                            localKw.getTextOffset(),
+                                            StvnNamespaceScope.DEFS
+                                        ),
+                                        upstreamCd
                                     ));
                                 }
                             }
@@ -814,11 +1160,19 @@ public final class StvnNamespaceSymbolCollector {
                 if (StvnPsiUtils.hasValidStripOption(useElem.getUseOptionsBlock())) {
                     var stripScoped = new HashSet<>(pkgScopedNames);
                     stripScoped.addAll(evictedRawNames);
-                    var pkgStrippedRows = new ArrayList<StvnNamespaceSymbolEntry>();
-                    collectStrippedPackageSymbols(file, targetPkg, stripScoped, pkgStrippedRows, useElem, groundingMemo);
+                    var pkgStrippedRows = new ArrayList<KeyedSymbolEntry>();
+                    collectStrippedPackageSymbols(
+                        file,
+                        targetPkg,
+                        stripScoped,
+                        pkgStrippedRows,
+                        useElem,
+                        groundingMemo,
+                        enclosingPkgPath
+                    );
                     for (var strippedRow : pkgStrippedRows) {
-                        if (pkgScopedNames.add(strippedRow.name())
-                                && seenPackageScopedIdentities.add(enclosingPkgPath + "::USE::" + strippedRow.name())) {
+                        if (pkgScopedNames.add(strippedRow.entry().name())
+                                && seenPackageScopedIdentities.add(enclosingPkgPath + "::USE::" + strippedRow.entry().name())) {
                             results.add(strippedRow);
                         }
                     }
@@ -826,31 +1180,6 @@ public final class StvnNamespaceSymbolCollector {
             }
         }
     }
-
-    private sealed interface ClosureTask {
-        int nextSymbolDepth();
-
-        long seq();
-
-        record SchemaTask(SchemaType schema, int nextSymbolDepth, PsiFile contextFile, long seq)
-            implements ClosureTask {
-        }
-
-        record ConstantTask(ValueKeyword constRef, int nextSymbolDepth, PsiFile contextFile, long seq)
-            implements ClosureTask {
-        }
-    }
-
-    private record UnwrappedSchemaConstructor(
-        SchemaConstructor ctor,
-        PsiFile contextFile,
-        int nextSymbolDepth
-    ) {
-    }
-
-    private static final Comparator<ClosureTask> CLOSURE_TASK_ORDER =
-        Comparator.comparingInt(ClosureTask::nextSymbolDepth)
-            .thenComparingLong(ClosureTask::seq);
 
     private static boolean isDefsModule(PsiFile file) {
         if (file instanceof StvnDefinitionsFile || file instanceof StvnDefsIncludeFile) {
@@ -875,160 +1204,135 @@ public final class StvnNamespaceSymbolCollector {
         return false;
     }
 
-    private static int resolveInitialTypeSeedDepth(SchemaType rootTypeSchema) {
-        var kw = rootTypeSchema.getTypeKeyword();
-        if (kw != null && !StvnVocabulary.isBaseScalarType(kw.getText().trim())) {
-            return 0;
-        }
-        return 1;
-    }
+    // =========================================================================
+    // Option A (:type Full Static Schema Closure) & Option B (Direct :type AST)
+    // =========================================================================
 
-    private static List<StvnNamespaceSymbolEntry> collectTypeSymbols(PsiFile rootFile) {
+    private static List<KeyedSymbolEntry> collectTypeClosureSymbolsInternal(
+        PsiFile rootFile,
+        Map<PsiElement, Integer> groundingMemo
+    ) {
         var typeEntry = findPrimaryTypeEntry(rootFile);
         if (typeEntry == null || typeEntry.getSchemaType() == null) {
             return List.of();
         }
-        SchemaType rootSchema = typeEntry.getSchemaType();
-        Map<String, StvnNamespaceSymbolEntry> byIdentityKey = new LinkedHashMap<>();
-        PriorityQueue<ClosureTask> queue = new PriorityQueue<>(CLOSURE_TASK_ORDER);
-        AtomicLong seqGen = new AtomicLong();
-        queue.add(new ClosureTask.SchemaTask(
-            rootSchema,
-            resolveInitialTypeSeedDepth(rootSchema),
+        Map<String, KeyedSymbolEntry> byIdentityKey = new LinkedHashMap<>();
+        Set<PsiElement> visitedSchemas = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<PsiElement> visitedDeclarations = Collections.newSetFromMap(new IdentityHashMap<>());
+        expandStaticSchemaClosure(
             rootFile,
-            seqGen.getAndIncrement()
-        ));
-        runReachabilityClosure(rootFile, StvnNamespaceScope.TYPE, queue, seqGen, byIdentityKey);
+            rootFile,
+            typeEntry.getSchemaType(),
+            StvnNamespaceScope.TYPE,
+            groundingMemo,
+            visitedSchemas,
+            visitedDeclarations,
+            byIdentityKey
+        );
         return new ArrayList<>(byIdentityKey.values());
     }
 
-    private static List<StvnNamespaceSymbolEntry> collectBodySymbols(PsiFile rootFile) {
-        var bodyEntry = findPrimaryBodyEntry(rootFile);
-        if (bodyEntry == null || bodyEntry.getValue() == null) {
+    private static List<KeyedSymbolEntry> collectDirectTypeSymbolsInternal(
+        PsiFile rootFile,
+        Map<PsiElement, Integer> groundingMemo
+    ) {
+        var typeEntry = findPrimaryTypeEntry(rootFile);
+        if (typeEntry == null || typeEntry.getSchemaType() == null) {
             return List.of();
         }
-        Map<String, StvnNamespaceSymbolEntry> byIdentityKey = new LinkedHashMap<>();
-        PriorityQueue<ClosureTask> queue = new PriorityQueue<>(CLOSURE_TASK_ORDER);
-        AtomicLong seqGen = new AtomicLong();
-
-        var typeEntry = findPrimaryTypeEntry(rootFile);
-        SchemaType rootTypeSchema = typeEntry != null ? typeEntry.getSchemaType() : null;
-        if (rootTypeSchema != null) {
-            queue.add(new ClosureTask.SchemaTask(
-                rootTypeSchema,
-                resolveInitialTypeSeedDepth(rootTypeSchema),
-                rootFile,
-                seqGen.getAndIncrement()
-            ));
-        }
-
-        Value rootBodyVal = bodyEntry.getValue();
-        Map<ValueKeyword, Integer> seededConstants = new LinkedHashMap<>();
-        int initialBodySlotDepth = rootTypeSchema != null ? resolveInitialTypeSeedDepth(rootTypeSchema) : 1;
-        collectBodyConstantSeeds(
-            rootFile,
-            rootFile,
-            rootBodyVal,
-            rootTypeSchema,
-            initialBodySlotDepth,
-            seededConstants
-        );
-        for (ValueKeyword valKw : PsiTreeUtil.findChildrenOfType(rootBodyVal, ValueKeyword.class)) {
-            if (!isNonConstantValueKeyword(valKw)) {
-                seededConstants.putIfAbsent(valKw, 1);
-            }
-        }
-        for (var constSeed : seededConstants.entrySet()) {
-            queue.add(new ClosureTask.ConstantTask(
-                constSeed.getKey(),
-                constSeed.getValue(),
-                rootFile,
-                seqGen.getAndIncrement()
-            ));
-        }
-
-        runReachabilityClosure(rootFile, StvnNamespaceScope.BODY, queue, seqGen, byIdentityKey);
+        Map<String, KeyedSymbolEntry> byIdentityKey = new LinkedHashMap<>();
+        walkDirectTypeClauseAst(rootFile, typeEntry.getSchemaType(), groundingMemo, byIdentityKey);
         return new ArrayList<>(byIdentityKey.values());
     }
 
-    private static void runReachabilityClosure(
+    private static void walkDirectTypeClauseAst(
         PsiFile rootFile,
-        StvnNamespaceScope targetScope,
-        PriorityQueue<ClosureTask> queue,
-        AtomicLong seqGen,
-        Map<String, StvnNamespaceSymbolEntry> byIdentityKey
+        @Nullable SchemaType schema,
+        Map<PsiElement, Integer> groundingMemo,
+        Map<String, KeyedSymbolEntry> byIdentityKey
     ) {
-        Map<PsiElement, Integer> bestSchemaDepth = new HashMap<>();
-        Map<PsiElement, Integer> bestDeclDepth = new HashMap<>();
-
-        while (!queue.isEmpty()) {
-            ProgressManager.checkCanceled();
-            ClosureTask task = queue.poll();
-            if (task instanceof ClosureTask.SchemaTask schemaTask) {
-                processSchemaClosureTask(
-                    rootFile,
-                    targetScope,
-                    schemaTask.schema(),
-                    schemaTask.nextSymbolDepth(),
-                    schemaTask.contextFile(),
-                    queue,
-                    seqGen,
-                    byIdentityKey,
-                    bestSchemaDepth,
-                    bestDeclDepth
-                );
-            } else if (task instanceof ClosureTask.ConstantTask constTask) {
-                processConstantClosureTask(
-                    rootFile,
-                    targetScope,
-                    constTask.constRef(),
-                    constTask.nextSymbolDepth(),
-                    queue,
-                    seqGen,
-                    byIdentityKey,
-                    bestDeclDepth
-                );
+        if (schema == null) {
+            return;
+        }
+        MetadataMap inlineMeta = schema.getMetadataMap();
+        if (inlineMeta != null) {
+            for (var metaEntry : inlineMeta.getMetadataEntryList()) {
+                var mv = metaEntry.getMetadataValue();
+                if (mv != null && mv.getValueKeyword() != null && !isNonConstantValueKeyword(mv.getValueKeyword())) {
+                    recordConstantSymbolOnly(
+                        rootFile,
+                        mv.getValueKeyword(),
+                        StvnNamespaceScope.TYPE,
+                        groundingMemo,
+                        byIdentityKey
+                    );
+                }
+            }
+        }
+        TypeKeyword kw = schema.getTypeKeyword();
+        if (kw != null) {
+            String rawRef = kw.getText().trim();
+            if (!StvnVocabulary.isBaseScalarType(rawRef)) {
+                ResolvedTypeSymbol resolvedSym = resolveTypeSymbolForClosure(rootFile, rootFile, kw);
+                if (resolvedSym != null) {
+                    int depth = resolvedSym.underlyingTypeDef() != null
+                        ? computeVopGroundingDepthForDeclaration(resolvedSym.underlyingTypeDef(), groundingMemo)
+                        : 0;
+                    byIdentityKey.putIfAbsent(
+                        resolvedSym.identityKey(),
+                        new KeyedSymbolEntry(
+                            resolvedSym.identityKey(),
+                            new StvnNamespaceSymbolEntry(
+                                resolvedSym.displayName(),
+                                resolvedSym.source(),
+                                resolvedSym.upstreamTarget(),
+                                resolvedSym.resolvedType(),
+                                depth,
+                                resolvedSym.navigationTarget(),
+                                resolvedSym.isPrelude(),
+                                resolvedSym.navigationTarget().getTextOffset(),
+                                StvnNamespaceScope.TYPE
+                            ),
+                            null
+                        )
+                    );
+                }
+            }
+            return;
+        }
+        SchemaConstructor ctor = schema.getSchemaConstructor();
+        if (ctor != null) {
+            for (SchemaType child : collectDirectChildSchemas(ctor)) {
+                walkDirectTypeClauseAst(rootFile, child, groundingMemo, byIdentityKey);
             }
         }
     }
 
-    private static boolean isBetterDepth(
-        Map<PsiElement, Integer> bestDepthMap,
-        PsiElement element,
-        int candidateDepth
-    ) {
-        Integer prev = bestDepthMap.get(element);
-        if (prev == null || candidateDepth < prev) {
-            bestDepthMap.put(element, candidateDepth);
-            return true;
-        }
-        return false;
-    }
-
-    private static void processSchemaClosureTask(
+    private static void expandStaticSchemaClosure(
         PsiFile rootFile,
-        StvnNamespaceScope targetScope,
-        SchemaType currentSchema,
-        int currentDepth,
         PsiFile contextFile,
-        PriorityQueue<ClosureTask> queue,
-        AtomicLong seqGen,
-        Map<String, StvnNamespaceSymbolEntry> byIdentityKey,
-        Map<PsiElement, Integer> bestSchemaDepth,
-        Map<PsiElement, Integer> bestDeclDepth
+        @Nullable SchemaType currentSchema,
+        StvnNamespaceScope targetScope,
+        Map<PsiElement, Integer> groundingMemo,
+        Set<PsiElement> visitedSchemas,
+        Set<PsiElement> visitedDeclarations,
+        Map<String, KeyedSymbolEntry> byIdentityKey
     ) {
-        if (!isBetterDepth(bestSchemaDepth, currentSchema, currentDepth)) {
+        if (currentSchema == null || !visitedSchemas.add(currentSchema)) {
             return;
         }
-        enqueueMetadataFacetConstants(
+        ProgressManager.checkCanceled();
+        expandStaticMetadataFacetConstants(
+            rootFile,
             currentSchema.getMetadataMap(),
-            Math.max(1, currentDepth),
-            contextFile,
-            queue,
-            seqGen
+            targetScope,
+            groundingMemo,
+            visitedSchemas,
+            visitedDeclarations,
+            byIdentityKey
         );
 
-        var kw = currentSchema.getTypeKeyword();
+        TypeKeyword kw = currentSchema.getTypeKeyword();
         if (kw != null) {
             String rawRef = kw.getText().trim();
             if (StvnVocabulary.isBaseScalarType(rawRef)) {
@@ -1038,130 +1342,80 @@ public final class StvnNamespaceSymbolCollector {
             if (resolvedSym == null) {
                 return;
             }
-            recordEntryWithMinDepth(
-                byIdentityKey,
+            TypeDefinition targetTypeDef = resolvedSym.underlyingTypeDef();
+            int depth = targetTypeDef != null
+                ? computeVopGroundingDepthForDeclaration(targetTypeDef, groundingMemo)
+                : 0;
+            byIdentityKey.putIfAbsent(
                 resolvedSym.identityKey(),
-                new StvnNamespaceSymbolEntry(
-                    resolvedSym.displayName(),
-                    resolvedSym.source(),
-                    resolvedSym.upstreamTarget(),
-                    resolvedSym.resolvedType(),
-                    currentDepth,
-                    resolvedSym.navigationTarget(),
-                    resolvedSym.isPrelude(),
-                    resolvedSym.navigationTarget().getTextOffset(),
-                    targetScope
+                new KeyedSymbolEntry(
+                    resolvedSym.identityKey(),
+                    new StvnNamespaceSymbolEntry(
+                        resolvedSym.displayName(),
+                        resolvedSym.source(),
+                        resolvedSym.upstreamTarget(),
+                        resolvedSym.resolvedType(),
+                        depth,
+                        resolvedSym.navigationTarget(),
+                        resolvedSym.isPrelude(),
+                        resolvedSym.navigationTarget().getTextOffset(),
+                        targetScope
+                    ),
+                    null
                 )
             );
-
-            TypeDefinition targetTypeDef = resolvedSym.underlyingTypeDef();
-            if (targetTypeDef != null && !resolvedSym.isPrelude()
-                    && isBetterDepth(bestDeclDepth, targetTypeDef, currentDepth)) {
+            if (targetTypeDef != null && !resolvedSym.isPrelude() && visitedDeclarations.add(targetTypeDef)) {
                 PsiFile defFile = targetTypeDef.getContainingFile() != null
                     ? targetTypeDef.getContainingFile()
                     : contextFile;
-                int childSymbolDepth = currentDepth + 1;
-                enqueueMetadataFacetConstants(
+                expandStaticMetadataFacetConstants(
+                    rootFile,
                     targetTypeDef.getMetadataMap(),
-                    childSymbolDepth,
-                    defFile,
-                    queue,
-                    seqGen
+                    targetScope,
+                    groundingMemo,
+                    visitedSchemas,
+                    visitedDeclarations,
+                    byIdentityKey
                 );
-                SchemaType rhsSchema = targetTypeDef.getSchemaType();
-                if (rhsSchema != null) {
-                    queue.add(new ClosureTask.SchemaTask(
-                        rhsSchema,
-                        childSymbolDepth,
-                        defFile,
-                        seqGen.getAndIncrement()
-                    ));
-                }
-            }
-            return;
-        }
-
-        var ctor = currentSchema.getSchemaConstructor();
-        if (ctor != null) {
-            // Inline anonymous constructors (:Tuple, :Seq, :Set, :Map, :Option, :Either, :Union) add +0 hop cost
-            for (SchemaType child : collectDirectChildSchemas(ctor)) {
-                queue.add(new ClosureTask.SchemaTask(
-                    child,
-                    currentDepth,
-                    contextFile,
-                    seqGen.getAndIncrement()
-                ));
-            }
-        }
-    }
-
-    private static void processConstantClosureTask(
-        PsiFile rootFile,
-        StvnNamespaceScope targetScope,
-        ValueKeyword constRef,
-        int currentDepth,
-        PriorityQueue<ClosureTask> queue,
-        AtomicLong seqGen,
-        Map<String, StvnNamespaceSymbolEntry> byIdentityKey,
-        Map<PsiElement, Integer> bestDeclDepth
-    ) {
-        var resolvedElem = StvnConstantReference.resolveConstantWithContext(constRef);
-        ConstantDefinition constDef = resolvedElem != null
-            ? StvnPsiUtils.resolveTargetConstantDefinition(resolvedElem)
-            : StvnTypeResolver.resolveContextAwareConstantDefinition(constRef);
-        if (constDef == null || constDef.getValueKeyword() == null) {
-            return;
-        }
-        ResolvedConstantSymbol resolvedConst = resolveConstantSymbolForClosure(rootFile, constDef, resolvedElem);
-        recordEntryWithMinDepth(
-            byIdentityKey,
-            resolvedConst.identityKey(),
-            new StvnNamespaceSymbolEntry(
-                resolvedConst.displayName(),
-                resolvedConst.source(),
-                resolvedConst.upstreamTarget(),
-                resolvedConst.resolvedType(),
-                currentDepth,
-                resolvedConst.navigationTarget(),
-                resolvedConst.isPrelude(),
-                resolvedConst.navigationTarget().getTextOffset(),
-                targetScope
-            )
-        );
-
-        if (!resolvedConst.isPrelude() && isBetterDepth(bestDeclDepth, constDef, currentDepth)) {
-            PsiFile defFile = constDef.getContainingFile() != null ? constDef.getContainingFile() : rootFile;
-            int childSymbolDepth = currentDepth + 1;
-            enqueueMetadataFacetConstants(constDef.getMetadataMap(), childSymbolDepth, defFile, queue, seqGen);
-            if (constDef.getSchemaType() != null) {
-                queue.add(new ClosureTask.SchemaTask(
-                    constDef.getSchemaType(),
-                    childSymbolDepth,
+                expandStaticSchemaClosure(
+                    rootFile,
                     defFile,
-                    seqGen.getAndIncrement()
-                ));
+                    targetTypeDef.getSchemaType(),
+                    targetScope,
+                    groundingMemo,
+                    visitedSchemas,
+                    visitedDeclarations,
+                    byIdentityKey
+                );
             }
-            if (constDef.getValue() != null) {
-                for (ValueKeyword nestedKw : PsiTreeUtil.findChildrenOfType(constDef.getValue(), ValueKeyword.class)) {
-                    if (!isNonConstantValueKeyword(nestedKw)) {
-                        queue.add(new ClosureTask.ConstantTask(
-                            nestedKw,
-                            childSymbolDepth,
-                            defFile,
-                            seqGen.getAndIncrement()
-                        ));
-                    }
-                }
+            return;
+        }
+
+        SchemaConstructor ctor = currentSchema.getSchemaConstructor();
+        if (ctor != null) {
+            for (SchemaType child : collectDirectChildSchemas(ctor)) {
+                expandStaticSchemaClosure(
+                    rootFile,
+                    contextFile,
+                    child,
+                    targetScope,
+                    groundingMemo,
+                    visitedSchemas,
+                    visitedDeclarations,
+                    byIdentityKey
+                );
             }
         }
     }
 
-    private static void enqueueMetadataFacetConstants(
+    private static void expandStaticMetadataFacetConstants(
+        PsiFile rootFile,
         @Nullable MetadataMap metadataMap,
-        int depth,
-        PsiFile contextFile,
-        PriorityQueue<ClosureTask> queue,
-        AtomicLong seqGen
+        StvnNamespaceScope targetScope,
+        Map<PsiElement, Integer> groundingMemo,
+        Set<PsiElement> visitedSchemas,
+        Set<PsiElement> visitedDeclarations,
+        Map<String, KeyedSymbolEntry> byIdentityKey
     ) {
         if (metadataMap == null) {
             return;
@@ -1169,14 +1423,1090 @@ public final class StvnNamespaceSymbolCollector {
         for (var entry : metadataMap.getMetadataEntryList()) {
             var mv = entry.getMetadataValue();
             if (mv != null && mv.getValueKeyword() != null && !isNonConstantValueKeyword(mv.getValueKeyword())) {
-                queue.add(new ClosureTask.ConstantTask(
+                expandStaticConstantReference(
+                    rootFile,
                     mv.getValueKeyword(),
-                    depth,
-                    contextFile,
-                    seqGen.getAndIncrement()
-                ));
+                    targetScope,
+                    groundingMemo,
+                    visitedSchemas,
+                    visitedDeclarations,
+                    byIdentityKey
+                );
             }
         }
+    }
+
+    private static void expandStaticConstantReference(
+        PsiFile rootFile,
+        ValueKeyword constRef,
+        StvnNamespaceScope targetScope,
+        Map<PsiElement, Integer> groundingMemo,
+        Set<PsiElement> visitedSchemas,
+        Set<PsiElement> visitedDeclarations,
+        Map<String, KeyedSymbolEntry> byIdentityKey
+    ) {
+        ConstantDefinition constDef = recordConstantSymbolOnly(
+            rootFile,
+            constRef,
+            targetScope,
+            groundingMemo,
+            byIdentityKey
+        );
+        if (constDef != null) {
+            expandStaticConstantDefinitionDeclaration(
+                rootFile,
+                constDef,
+                targetScope,
+                groundingMemo,
+                visitedSchemas,
+                visitedDeclarations,
+                byIdentityKey
+            );
+        }
+    }
+
+    private static void expandStaticConstantDefinitionDeclaration(
+        PsiFile rootFile,
+        ConstantDefinition constDef,
+        StvnNamespaceScope targetScope,
+        Map<PsiElement, Integer> groundingMemo,
+        Set<PsiElement> visitedSchemas,
+        Set<PsiElement> visitedDeclarations,
+        Map<String, KeyedSymbolEntry> byIdentityKey
+    ) {
+        PsiFile defFile = constDef.getContainingFile();
+        if (defFile != null && StvnPreludeBridge.isPreludeFile(defFile)) {
+            return;
+        }
+        if (!visitedDeclarations.add(constDef)) {
+            return;
+        }
+        PsiFile effectiveDefFile = defFile != null ? defFile : rootFile;
+        expandStaticMetadataFacetConstants(
+            rootFile,
+            constDef.getMetadataMap(),
+            targetScope,
+            groundingMemo,
+            visitedSchemas,
+            visitedDeclarations,
+            byIdentityKey
+        );
+        expandStaticSchemaClosure(
+            rootFile,
+            effectiveDefFile,
+            constDef.getSchemaType(),
+            targetScope,
+            groundingMemo,
+            visitedSchemas,
+            visitedDeclarations,
+            byIdentityKey
+        );
+        if (constDef.getValue() != null) {
+            for (ValueKeyword nestedKw : PsiTreeUtil.findChildrenOfType(constDef.getValue(), ValueKeyword.class)) {
+                if (!isNonConstantValueKeyword(nestedKw)) {
+                    expandStaticConstantReference(
+                        rootFile,
+                        nestedKw,
+                        targetScope,
+                        groundingMemo,
+                        visitedSchemas,
+                        visitedDeclarations,
+                        byIdentityKey
+                    );
+                }
+            }
+        }
+    }
+
+    private static @Nullable ConstantDefinition recordConstantSymbolOnly(
+        PsiFile rootFile,
+        ValueKeyword constRef,
+        StvnNamespaceScope targetScope,
+        Map<PsiElement, Integer> groundingMemo,
+        Map<String, KeyedSymbolEntry> byIdentityKey
+    ) {
+        PsiElement resolvedElem = StvnConstantReference.resolveConstantWithContext(constRef);
+        if (resolvedElem != null && PsiTreeUtil.getParentOfType(resolvedElem, EnumDef.class, false) != null) {
+            return null;
+        }
+        ConstantDefinition constDef = resolvedElem != null
+            ? StvnPsiUtils.resolveTargetConstantDefinition(resolvedElem)
+            : StvnTypeResolver.resolveContextAwareConstantDefinition(constRef);
+        if (constDef == null || constDef.getValueKeyword() == null) {
+            return null;
+        }
+        ResolvedConstantSymbol resolvedConst = resolveConstantSymbolForClosure(rootFile, constDef, resolvedElem);
+        int depth = computeVopGroundingDepthForDeclaration(constDef, groundingMemo);
+        byIdentityKey.putIfAbsent(
+            resolvedConst.identityKey(),
+            new KeyedSymbolEntry(
+                resolvedConst.identityKey(),
+                new StvnNamespaceSymbolEntry(
+                    resolvedConst.displayName(),
+                    resolvedConst.source(),
+                    resolvedConst.upstreamTarget(),
+                    resolvedConst.resolvedType(),
+                    depth,
+                    resolvedConst.navigationTarget(),
+                    resolvedConst.isPrelude(),
+                    resolvedConst.navigationTarget().getTextOffset(),
+                    targetScope
+                ),
+                constDef
+            )
+        );
+        return constDef;
+    }
+
+    // =========================================================================
+    // Target 1 — Dual-Cursor Instantiated :body Pruning, Ceiling & Fallback
+    // =========================================================================
+
+    private static BodyCollectionResult collectInstantiatedBodySymbolsInternal(
+        PsiFile rootFile,
+        List<KeyedSymbolEntry> defsKeyed,
+        List<KeyedSymbolEntry> optionATypeClosureKeyed,
+        Map<PsiElement, Integer> groundingMemo,
+        long bodyTimeoutNanos,
+        @Nullable AtomicLong bodyStepCounterOut
+    ) {
+        BodyEntry bodyEntry = findPrimaryBodyEntry(rootFile);
+        if (bodyEntry == null || bodyEntry.getValue() == null) {
+            return new BodyCollectionResult(List.of(), false);
+        }
+
+        // Zero-pre-scan saturation ceiling: Types(:type_A) U Constants(:defs_lexical) U Constants(:type_A)
+        Set<String> remainingCeiling = new HashSet<>(optionATypeClosureKeyed.size() + defsKeyed.size());
+        for (KeyedSymbolEntry typeItem : optionATypeClosureKeyed) {
+            remainingCeiling.add(typeItem.identityKey());
+        }
+        for (KeyedSymbolEntry defsItem : defsKeyed) {
+            if (StvnNamespaceBrowserPopup.isConstantSymbol(defsItem.entry())) {
+                remainingCeiling.add(defsItem.identityKey());
+            }
+        }
+
+        if (bodyTimeoutNanos <= 0L) {
+            return new BodyCollectionResult(
+                buildConservativeBodyTimeoutFallback(rootFile, defsKeyed, optionATypeClosureKeyed, groundingMemo),
+                true
+            );
+        }
+
+        StvnCompiledDocumentCache.CompiledSnapshot compiledSnapshot = StvnCompiledDocumentCache.getSnapshot(rootFile);
+        StvnValue rootIrPayload = compiledSnapshot.payload().orElse(null);
+        TypeEntry typeEntry = findPrimaryTypeEntry(rootFile);
+        SchemaType rootPsiSchema = typeEntry != null ? typeEntry.getSchemaType() : null;
+
+        InstantiatedBodyWalker walker = new InstantiatedBodyWalker(
+            rootFile,
+            compiledSnapshot.catalog(),
+            groundingMemo,
+            remainingCeiling,
+            bodyTimeoutNanos,
+            bodyStepCounterOut
+        );
+
+        try {
+            walker.walkInstantiatedValue(rootFile, rootPsiSchema, rootIrPayload, bodyEntry.getValue());
+        } catch (BodyTraversalAbortException abort) {
+            if (abort.timedOut) {
+                return new BodyCollectionResult(
+                    buildConservativeBodyTimeoutFallback(rootFile, defsKeyed, optionATypeClosureKeyed, groundingMemo),
+                    true
+                );
+            }
+        }
+
+        return new BodyCollectionResult(new ArrayList<>(walker.collectedByKey.values()), false);
+    }
+
+    private static List<KeyedSymbolEntry> buildConservativeBodyTimeoutFallback(
+        PsiFile rootFile,
+        List<KeyedSymbolEntry> defsKeyed,
+        List<KeyedSymbolEntry> optionATypeClosureKeyed,
+        Map<PsiElement, Integer> groundingMemo
+    ) {
+        Map<String, KeyedSymbolEntry> fallbackByKey = new LinkedHashMap<>();
+        Set<PsiElement> visitedSchemas = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<PsiElement> visitedDeclarations = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        for (KeyedSymbolEntry typeItem : optionATypeClosureKeyed) {
+            StvnNamespaceSymbolEntry e = typeItem.entry();
+            fallbackByKey.putIfAbsent(
+                typeItem.identityKey(),
+                new KeyedSymbolEntry(
+                    typeItem.identityKey(),
+                    new StvnNamespaceSymbolEntry(
+                        e.name(),
+                        e.source(),
+                        e.upstreamTarget(),
+                        e.resolvedType(),
+                        e.useDepth(),
+                        e.targetElement(),
+                        e.isPrelude(),
+                        e.navigationOffset(),
+                        StvnNamespaceScope.BODY
+                    ),
+                    typeItem.constantDef()
+                )
+            );
+        }
+
+        for (KeyedSymbolEntry defsItem : defsKeyed) {
+            StvnNamespaceSymbolEntry e = defsItem.entry();
+            if (!StvnNamespaceBrowserPopup.isConstantSymbol(e)) {
+                continue;
+            }
+            fallbackByKey.putIfAbsent(
+                defsItem.identityKey(),
+                new KeyedSymbolEntry(
+                    defsItem.identityKey(),
+                    new StvnNamespaceSymbolEntry(
+                        e.name(),
+                        e.source(),
+                        e.upstreamTarget(),
+                        e.resolvedType(),
+                        e.useDepth(),
+                        e.targetElement(),
+                        e.isPrelude(),
+                        e.navigationOffset(),
+                        StvnNamespaceScope.BODY
+                    ),
+                    defsItem.constantDef()
+                )
+            );
+            if (defsItem.constantDef() != null) {
+                expandStaticConstantDefinitionDeclaration(
+                    rootFile,
+                    defsItem.constantDef(),
+                    StvnNamespaceScope.BODY,
+                    groundingMemo,
+                    visitedSchemas,
+                    visitedDeclarations,
+                    fallbackByKey
+                );
+            }
+        }
+
+        return new ArrayList<>(fallbackByKey.values());
+    }
+
+    private static final class InstantiatedBodyWalker {
+        private final PsiFile rootFile;
+        private final StvnDefsCatalog irCatalog;
+        private final Map<PsiElement, Integer> groundingMemo;
+        private final Set<String> remainingCeiling;
+        private final long timeoutNanos;
+        private final long deadlineNanos;
+        private final @Nullable AtomicLong externalStepCounter;
+        private final Map<String, KeyedSymbolEntry> collectedByKey = new LinkedHashMap<>();
+        private final Set<ConstantDefinition> expandedConstants = Collections.newSetFromMap(new IdentityHashMap<>());
+        private long steps;
+
+        private InstantiatedBodyWalker(
+            PsiFile rootFile,
+            StvnDefsCatalog irCatalog,
+            Map<PsiElement, Integer> groundingMemo,
+            Set<String> remainingCeiling,
+            long timeoutNanos,
+            @Nullable AtomicLong externalStepCounter
+        ) {
+            this.rootFile = rootFile;
+            this.irCatalog = irCatalog;
+            this.groundingMemo = groundingMemo;
+            this.remainingCeiling = remainingCeiling;
+            this.timeoutNanos = timeoutNanos;
+            this.deadlineNanos = System.nanoTime() + timeoutNanos;
+            this.externalStepCounter = externalStepCounter;
+        }
+
+        private void tickAndCheckBudget() {
+            long s = ++steps;
+            if (externalStepCounter != null) {
+                externalStepCounter.incrementAndGet();
+            }
+            if (timeoutNanos <= 0L) {
+                throw BodyTraversalAbortException.TIMEOUT;
+            }
+            if ((s & 0x3FL) == 0L) {
+                ProgressManager.checkCanceled();
+                if (System.nanoTime() - deadlineNanos >= 0L) {
+                    throw BodyTraversalAbortException.TIMEOUT;
+                }
+            }
+        }
+
+        private void checkShortCircuitAtBoundary() {
+            if (remainingCeiling.isEmpty()) {
+                throw BodyTraversalAbortException.SATURATED;
+            }
+        }
+
+        private void walkInstantiatedValue(
+            PsiFile contextFile,
+            @Nullable SchemaType governingPsiSchema,
+            @Nullable StvnValue alignedIrValue,
+            @Nullable Value currentPsiValue
+        ) {
+            tickAndCheckBudget();
+            StvnValue irVal = alignedIrValue instanceof StvnValue.StvnErrorValue ? null : alignedIrValue;
+
+            UnwrappedActiveSchema unwrapped = unwrapActiveNominalSpine(contextFile, governingPsiSchema);
+
+            if (currentPsiValue != null && currentPsiValue.getValueKeyword() != null) {
+                ValueKeyword vk = currentPsiValue.getValueKeyword();
+                String rawKw = vk.getText().trim();
+                if (StvnVocabulary.VAL_NONE.equals(rawKw) || StvnVocabulary.VAL_NONE_SHORT.equals(rawKw)) {
+                    return;
+                }
+                if (!isNonConstantValueKeyword(vk)) {
+                    recordAndExpandConstantRef(vk);
+                    if (unwrapped != null && unwrapped.ctor() != null) {
+                        recordImplicitOuterSumSpinesForConstantSlot(unwrapped, irVal, vk);
+                    }
+                    checkShortCircuitAtBoundary();
+                    return;
+                }
+            }
+
+            if (unwrapped == null || unwrapped.ctor() == null) {
+                if (currentPsiValue != null) {
+                    walkUntypedPsiSubtreeForConstants(currentPsiValue);
+                }
+                return;
+            }
+
+            SchemaConstructor ctor = unwrapped.ctor();
+            PsiFile ctorFile = unwrapped.contextFile();
+
+            SumType sumType = ctor.getSumType();
+            if (sumType != null) {
+                if (sumType.getEnumDef() != null) {
+                    return;
+                }
+                List<SchemaType> branchSchemas = collectDirectChildSchemas(ctor);
+                if (sumType.getNode().findChildByType(StvnTypes.KW_OPTION) != null) {
+                    walkOptionValue(ctorFile, !branchSchemas.isEmpty() ? branchSchemas.get(0) : null, irVal, currentPsiValue);
+                    return;
+                }
+                if (sumType.getNode().findChildByType(StvnTypes.KW_EITHER) != null) {
+                    walkEitherValue(ctorFile, branchSchemas, irVal, currentPsiValue);
+                    return;
+                }
+                if (sumType.getNode().findChildByType(StvnTypes.KW_UNION) != null) {
+                    walkUnionValue(ctorFile, branchSchemas, irVal, currentPsiValue);
+                    return;
+                }
+            }
+
+            ProductType prodType = ctor.getProductType();
+            if (prodType != null) {
+                walkTupleValue(ctorFile, prodType.getSchemaTypeList(), irVal, currentPsiValue);
+                return;
+            }
+
+            CollectionType collType = ctor.getCollectionType();
+            if (collType != null) {
+                boolean isMap = collType.getNode().findChildByType(StvnTypes.COLL_MAP) != null;
+                List<SchemaType> argSchemas = collType.getSchemaTypeList();
+                if (isMap) {
+                    walkMapValue(
+                        ctorFile,
+                        argSchemas.size() >= 1 ? argSchemas.get(0) : null,
+                        argSchemas.size() >= 2 ? argSchemas.get(1) : null,
+                        irVal,
+                        currentPsiValue
+                    );
+                } else {
+                    walkListCollectionValue(
+                        ctorFile,
+                        !argSchemas.isEmpty() ? argSchemas.get(0) : null,
+                        irVal,
+                        currentPsiValue
+                    );
+                }
+                return;
+            }
+
+            if (currentPsiValue != null) {
+                walkUntypedPsiSubtreeForConstants(currentPsiValue);
+            }
+        }
+
+        private void walkOptionValue(
+            PsiFile ctorFile,
+            @Nullable SchemaType innerSchema,
+            @Nullable StvnValue irVal,
+            @Nullable Value currentPsiValue
+        ) {
+            if (irVal instanceof StvnValue.StvnOption irOpt) {
+                if (irOpt.value().isEmpty()) {
+                    return;
+                }
+                Value innerPsi = currentPsiValue != null && currentPsiValue.getExplicitOptionValue() != null
+                    ? currentPsiValue.getExplicitOptionValue().getValue()
+                    : currentPsiValue;
+                walkInstantiatedValue(ctorFile, innerSchema, irOpt.value().get(), innerPsi);
+                return;
+            }
+            if (currentPsiValue == null) {
+                return;
+            }
+            ExplicitOptionValue expOpt = currentPsiValue.getExplicitOptionValue();
+            if (expOpt != null) {
+                if (expOpt.getNoneLiteral() != null || expOpt.getNoneShortLiteral() != null) {
+                    return;
+                }
+                if (expOpt.getValue() != null) {
+                    walkInstantiatedValue(ctorFile, innerSchema, null, expOpt.getValue());
+                }
+                return;
+            }
+            walkInstantiatedValue(ctorFile, innerSchema, null, currentPsiValue);
+        }
+
+        private void walkEitherValue(
+            PsiFile ctorFile,
+            List<SchemaType> branchSchemas,
+            @Nullable StvnValue irVal,
+            @Nullable Value currentPsiValue
+        ) {
+            if (irVal instanceof StvnValue.StvnEither irEither) {
+                int idx = irEither.branch() == StvnValue.EitherBranch.LEFT ? 0 : 1;
+                SchemaType chosenSchema = idx < branchSchemas.size() ? branchSchemas.get(idx) : null;
+                Value innerPsi = currentPsiValue != null && currentPsiValue.getExplicitEitherValue() != null
+                    ? currentPsiValue.getExplicitEitherValue().getValue()
+                    : currentPsiValue;
+                walkInstantiatedValue(ctorFile, chosenSchema, irEither.value(), innerPsi);
+                return;
+            }
+            if (currentPsiValue == null) {
+                return;
+            }
+            ExplicitEitherValue expEither = currentPsiValue.getExplicitEitherValue();
+            if (expEither != null) {
+                int idx = (expEither.getLeftLiteral() != null || expEither.getLeftShortLiteral() != null) ? 0 : 1;
+                SchemaType chosenSchema = idx < branchSchemas.size() ? branchSchemas.get(idx) : null;
+                walkInstantiatedValue(ctorFile, chosenSchema, null, expEither.getValue());
+                return;
+            }
+            // Implicit Rule B defaults to Right (index 1); fall back to Left only if Right is structurally incompatible
+            SchemaType rightSchema = branchSchemas.size() >= 2 ? branchSchemas.get(1) : null;
+            SchemaType leftSchema = !branchSchemas.isEmpty() ? branchSchemas.get(0) : null;
+            if (rightSchema != null
+                    && doesPsiBranchAcceptImplicitValue(rootFile, ctorFile, rightSchema, currentPsiValue, new HashSet<>())) {
+                walkInstantiatedValue(ctorFile, rightSchema, null, currentPsiValue);
+            } else if (leftSchema != null
+                    && doesPsiBranchAcceptImplicitValue(rootFile, ctorFile, leftSchema, currentPsiValue, new HashSet<>())) {
+                walkInstantiatedValue(ctorFile, leftSchema, null, currentPsiValue);
+            } else {
+                walkInstantiatedValue(ctorFile, rightSchema, null, currentPsiValue);
+            }
+        }
+
+        private void walkUnionValue(
+            PsiFile ctorFile,
+            List<SchemaType> branchSchemas,
+            @Nullable StvnValue irVal,
+            @Nullable Value currentPsiValue
+        ) {
+            if (irVal instanceof StvnValue.StvnUnion irUnion) {
+                int idx = irUnion.oneBasedBranchIndex().intValueExact() - 1;
+                SchemaType chosenSchema = (idx >= 0 && idx < branchSchemas.size()) ? branchSchemas.get(idx) : null;
+                Value innerPsi = currentPsiValue != null && currentPsiValue.getExplicitUnionValue() != null
+                    ? currentPsiValue.getExplicitUnionValue().getValue()
+                    : currentPsiValue;
+                walkInstantiatedValue(ctorFile, chosenSchema, irUnion.value(), innerPsi);
+                return;
+            }
+            if (currentPsiValue == null) {
+                return;
+            }
+            ExplicitUnionValue expUnion = currentPsiValue.getExplicitUnionValue();
+            if (expUnion != null) {
+                int idx = parseExplicitUnionZeroBasedBranchIndex(expUnion);
+                SchemaType chosenSchema = (idx >= 0 && idx < branchSchemas.size()) ? branchSchemas.get(idx) : null;
+                if (expUnion.getValue() != null) {
+                    walkInstantiatedValue(ctorFile, chosenSchema, null, expUnion.getValue());
+                }
+                return;
+            }
+            List<SchemaType> matchingBranches = selectPsiImplicitUnionBranches(
+                rootFile,
+                ctorFile,
+                branchSchemas,
+                currentPsiValue
+            );
+            if (matchingBranches.isEmpty()) {
+                walkUntypedPsiSubtreeForConstants(currentPsiValue);
+                return;
+            }
+            for (SchemaType matchedBranch : matchingBranches) {
+                walkInstantiatedValue(ctorFile, matchedBranch, null, currentPsiValue);
+            }
+        }
+
+        private void walkTupleValue(
+            PsiFile ctorFile,
+            List<SchemaType> slotSchemas,
+            @Nullable StvnValue irVal,
+            @Nullable Value currentPsiValue
+        ) {
+            TupleLiteral tupleLit = (currentPsiValue != null && currentPsiValue.getCollectionValue() != null)
+                ? currentPsiValue.getCollectionValue().getTupleLiteral()
+                : null;
+            List<Value> psiElems = tupleLit != null ? tupleLit.getValueList() : List.of();
+            List<StvnValue> irElems = irVal instanceof StvnValue.StvnTuple irTuple ? irTuple.elements() : List.of();
+            boolean alignIr = !irElems.isEmpty() && (psiElems.isEmpty() || irElems.size() == psiElems.size());
+
+            int count = Math.max(psiElems.size(), alignIr ? irElems.size() : 0);
+            if (count == 0 && currentPsiValue != null && tupleLit == null) {
+                walkUntypedPsiSubtreeForConstants(currentPsiValue);
+                return;
+            }
+            for (int i = 0; i < count; i++) {
+                checkShortCircuitAtBoundary();
+                SchemaType slotSchema = i < slotSchemas.size() ? slotSchemas.get(i) : null;
+                StvnValue elemIr = (alignIr && i < irElems.size()) ? irElems.get(i) : null;
+                Value elemPsi = i < psiElems.size() ? psiElems.get(i) : null;
+                walkInstantiatedValue(ctorFile, slotSchema, elemIr, elemPsi);
+                checkShortCircuitAtBoundary();
+            }
+        }
+
+        private void walkListCollectionValue(
+            PsiFile ctorFile,
+            @Nullable SchemaType elemSchema,
+            @Nullable StvnValue irVal,
+            @Nullable Value currentPsiValue
+        ) {
+            ListLiteral listLit = (currentPsiValue != null && currentPsiValue.getCollectionValue() != null)
+                ? currentPsiValue.getCollectionValue().getListLiteral()
+                : null;
+            List<Value> psiElems = listLit != null ? listLit.getValueList() : List.of();
+            List<StvnValue> irElems;
+            if (irVal instanceof StvnValue.StvnSeq irSeq) {
+                irElems = irSeq.elements();
+            } else if (irVal instanceof StvnValue.StvnSet irSet) {
+                irElems = irSet.elements();
+            } else {
+                irElems = List.of();
+            }
+
+            if (listLit != null && psiElems.isEmpty()) {
+                // Empty collection literal []: 0 elements instantiated, so inner elemSchema is not expanded.
+                return;
+            }
+            if (listLit == null && irElems.isEmpty()) {
+                if (currentPsiValue != null) {
+                    walkUntypedPsiSubtreeForConstants(currentPsiValue);
+                }
+                return;
+            }
+
+            boolean alignIr = !irElems.isEmpty() && (psiElems.isEmpty() || irElems.size() == psiElems.size());
+            int count = Math.max(psiElems.size(), alignIr ? irElems.size() : 0);
+            for (int i = 0; i < count; i++) {
+                checkShortCircuitAtBoundary();
+                StvnValue elemIr = (alignIr && i < irElems.size()) ? irElems.get(i) : null;
+                Value elemPsi = i < psiElems.size() ? psiElems.get(i) : null;
+                walkInstantiatedValue(ctorFile, elemSchema, elemIr, elemPsi);
+                checkShortCircuitAtBoundary();
+            }
+        }
+
+        private void walkMapValue(
+            PsiFile ctorFile,
+            @Nullable SchemaType keySchema,
+            @Nullable SchemaType valSchema,
+            @Nullable StvnValue irVal,
+            @Nullable Value currentPsiValue
+        ) {
+            MapLiteral mapLit = (currentPsiValue != null && currentPsiValue.getCollectionValue() != null)
+                ? currentPsiValue.getCollectionValue().getMapLiteral()
+                : null;
+            List<MapEntry> psiEntries = mapLit != null ? mapLit.getMapEntryList() : List.of();
+            List<StvnValue.KeyValueEntry> irEntries = irVal instanceof StvnValue.StvnMap irMap
+                ? irMap.entries()
+                : List.of();
+
+            if (mapLit != null && psiEntries.isEmpty()) {
+                // Empty map literal {}: 0 entries instantiated, so neither keySchema nor valSchema is expanded.
+                return;
+            }
+            if (mapLit == null && irEntries.isEmpty()) {
+                if (currentPsiValue != null) {
+                    walkUntypedPsiSubtreeForConstants(currentPsiValue);
+                }
+                return;
+            }
+
+            boolean alignIr = !irEntries.isEmpty() && (psiEntries.isEmpty() || irEntries.size() == psiEntries.size());
+            int count = Math.max(psiEntries.size(), alignIr ? irEntries.size() : 0);
+            for (int i = 0; i < count; i++) {
+                checkShortCircuitAtBoundary();
+                StvnValue.KeyValueEntry irKv = (alignIr && i < irEntries.size()) ? irEntries.get(i) : null;
+                StvnValue irKey = irKv != null ? irKv.key() : null;
+                StvnValue irMapped = irKv != null ? irKv.value() : null;
+                MapEntry psiEntry = i < psiEntries.size() ? psiEntries.get(i) : null;
+
+                if (psiEntry == null) {
+                    walkInstantiatedValue(ctorFile, keySchema, irKey, null);
+                    walkInstantiatedValue(ctorFile, valSchema, irMapped, null);
+                } else {
+                    StvnMapEntryPsiUtil.MapEntrySlots slots = StvnMapEntryPsiUtil.extractSlots(psiEntry);
+                    if (slots != null) {
+                        if (slots.keyValue() != null) {
+                            walkInstantiatedValue(ctorFile, keySchema, irKey, slots.keyValue());
+                        } else {
+                            walkInstantiatedValue(ctorFile, keySchema, irKey, null);
+                            if (slots.keyElement() instanceof ValueKeyword vk && !isNonConstantValueKeyword(vk)) {
+                                recordAndExpandConstantRef(vk);
+                            }
+                        }
+                        walkInstantiatedValue(ctorFile, valSchema, irMapped, slots.mappedValue());
+                    } else {
+                        List<Value> rawVals = psiEntry.getValueList();
+                        if (!rawVals.isEmpty()) {
+                            walkInstantiatedValue(ctorFile, keySchema, irKey, rawVals.get(0));
+                        }
+                        if (rawVals.size() >= 2) {
+                            walkInstantiatedValue(ctorFile, valSchema, irMapped, rawVals.get(1));
+                        }
+                        for (int extra = 2; extra < rawVals.size(); extra++) {
+                            walkUntypedPsiSubtreeForConstants(rawVals.get(extra));
+                        }
+                    }
+                }
+                checkShortCircuitAtBoundary();
+            }
+        }
+
+        private void recordImplicitOuterSumSpinesForConstantSlot(
+            UnwrappedActiveSchema startUnwrapped,
+            @Nullable StvnValue irVal,
+            ValueKeyword constKw
+        ) {
+            SchemaConstructor ctor = startUnwrapped.ctor();
+            if (ctor == null || ctor.getSumType() == null || ctor.getSumType().getEnumDef() != null) {
+                return;
+            }
+            SumType sumType = ctor.getSumType();
+            List<SchemaType> branches = collectDirectChildSchemas(ctor);
+            if (irVal instanceof StvnValue.StvnOption irOpt
+                    && sumType.getNode().findChildByType(StvnTypes.KW_OPTION) != null) {
+                if (irOpt.value().isPresent() && !branches.isEmpty()) {
+                    UnwrappedActiveSchema next = unwrapActiveNominalSpine(startUnwrapped.contextFile(), branches.get(0));
+                    if (next != null) {
+                        recordImplicitOuterSumSpinesForConstantSlot(next, irOpt.value().get(), constKw);
+                    }
+                }
+                return;
+            }
+            if (irVal instanceof StvnValue.StvnEither irEither
+                    && sumType.getNode().findChildByType(StvnTypes.KW_EITHER) != null) {
+                int idx = irEither.branch() == StvnValue.EitherBranch.LEFT ? 0 : 1;
+                if (idx < branches.size()) {
+                    UnwrappedActiveSchema next = unwrapActiveNominalSpine(startUnwrapped.contextFile(), branches.get(idx));
+                    if (next != null) {
+                        recordImplicitOuterSumSpinesForConstantSlot(next, irEither.value(), constKw);
+                    }
+                }
+                return;
+            }
+            if (irVal instanceof StvnValue.StvnUnion irUnion
+                    && sumType.getNode().findChildByType(StvnTypes.KW_UNION) != null) {
+                int idx = irUnion.oneBasedBranchIndex().intValueExact() - 1;
+                if (idx >= 0 && idx < branches.size()) {
+                    UnwrappedActiveSchema next = unwrapActiveNominalSpine(startUnwrapped.contextFile(), branches.get(idx));
+                    if (next != null) {
+                        recordImplicitOuterSumSpinesForConstantSlot(next, irUnion.value(), constKw);
+                    }
+                }
+                return;
+            }
+            if (irVal == null && constKw.getParent() instanceof Value constPsiVal) {
+                if (sumType.getNode().findChildByType(StvnTypes.KW_OPTION) != null && !branches.isEmpty()) {
+                    if (doesPsiBranchAcceptImplicitValue(
+                            rootFile, startUnwrapped.contextFile(), branches.get(0), constPsiVal, new HashSet<>())) {
+                        unwrapActiveNominalSpine(startUnwrapped.contextFile(), branches.get(0));
+                    }
+                } else if (sumType.getNode().findChildByType(StvnTypes.KW_EITHER) != null && branches.size() >= 2) {
+                    if (doesPsiBranchAcceptImplicitValue(
+                            rootFile, startUnwrapped.contextFile(), branches.get(1), constPsiVal, new HashSet<>())) {
+                        unwrapActiveNominalSpine(startUnwrapped.contextFile(), branches.get(1));
+                    } else if (doesPsiBranchAcceptImplicitValue(
+                            rootFile, startUnwrapped.contextFile(), branches.get(0), constPsiVal, new HashSet<>())) {
+                        unwrapActiveNominalSpine(startUnwrapped.contextFile(), branches.get(0));
+                    }
+                } else if (sumType.getNode().findChildByType(StvnTypes.KW_UNION) != null) {
+                    for (SchemaType matched : selectPsiImplicitUnionBranches(
+                            rootFile, startUnwrapped.contextFile(), branches, constPsiVal)) {
+                        unwrapActiveNominalSpine(startUnwrapped.contextFile(), matched);
+                    }
+                }
+            }
+        }
+
+        private @Nullable UnwrappedActiveSchema unwrapActiveNominalSpine(
+            PsiFile startContextFile,
+            @Nullable SchemaType startSchema
+        ) {
+            if (startSchema == null) {
+                return null;
+            }
+            PsiFile currFile = startContextFile;
+            SchemaType currSchema = startSchema;
+            Set<PsiElement> spineVisited = Collections.newSetFromMap(new IdentityHashMap<>());
+
+            while (currSchema != null && spineVisited.add(currSchema)) {
+                tickAndCheckBudget();
+                recordMetadataFacetConstants(currSchema.getMetadataMap());
+
+                TypeKeyword kw = currSchema.getTypeKeyword();
+                if (kw != null) {
+                    String rawRef = kw.getText().trim();
+                    if (StvnVocabulary.isBaseScalarType(rawRef)) {
+                        return new UnwrappedActiveSchema(currFile, currSchema, null);
+                    }
+                    ResolvedTypeSymbol resolvedSym = resolveTypeSymbolForClosure(rootFile, currFile, kw);
+                    if (resolvedSym == null) {
+                        return null;
+                    }
+                    TypeDefinition targetTypeDef = resolvedSym.underlyingTypeDef();
+                    int depth = targetTypeDef != null
+                        ? computeVopGroundingDepthForDeclaration(targetTypeDef, groundingMemo)
+                        : 0;
+                    collectedByKey.putIfAbsent(
+                        resolvedSym.identityKey(),
+                        new KeyedSymbolEntry(
+                            resolvedSym.identityKey(),
+                            new StvnNamespaceSymbolEntry(
+                                resolvedSym.displayName(),
+                                resolvedSym.source(),
+                                resolvedSym.upstreamTarget(),
+                                resolvedSym.resolvedType(),
+                                depth,
+                                resolvedSym.navigationTarget(),
+                                resolvedSym.isPrelude(),
+                                resolvedSym.navigationTarget().getTextOffset(),
+                                StvnNamespaceScope.BODY
+                            ),
+                            null
+                        )
+                    );
+                    remainingCeiling.remove(resolvedSym.identityKey());
+
+                    if (targetTypeDef == null || resolvedSym.isPrelude() || !spineVisited.add(targetTypeDef)) {
+                        return new UnwrappedActiveSchema(currFile, currSchema, null);
+                    }
+                    currFile = targetTypeDef.getContainingFile() != null
+                        ? targetTypeDef.getContainingFile()
+                        : currFile;
+                    recordMetadataFacetConstants(targetTypeDef.getMetadataMap());
+                    currSchema = targetTypeDef.getSchemaType();
+                    continue;
+                }
+
+                return new UnwrappedActiveSchema(currFile, currSchema, currSchema.getSchemaConstructor());
+            }
+            return null;
+        }
+
+        private void recordMetadataFacetConstants(@Nullable MetadataMap metadataMap) {
+            if (metadataMap == null) {
+                return;
+            }
+            for (var entry : metadataMap.getMetadataEntryList()) {
+                var mv = entry.getMetadataValue();
+                if (mv != null && mv.getValueKeyword() != null && !isNonConstantValueKeyword(mv.getValueKeyword())) {
+                    recordAndExpandConstantRef(mv.getValueKeyword());
+                }
+            }
+        }
+
+        private void recordAndExpandConstantRef(ValueKeyword constRef) {
+            tickAndCheckBudget();
+            PsiElement resolvedElem = StvnConstantReference.resolveConstantWithContext(constRef);
+            if (resolvedElem != null && PsiTreeUtil.getParentOfType(resolvedElem, EnumDef.class, false) != null) {
+                return;
+            }
+            ConstantDefinition constDef = resolvedElem != null
+                ? StvnPsiUtils.resolveTargetConstantDefinition(resolvedElem)
+                : StvnTypeResolver.resolveContextAwareConstantDefinition(constRef);
+            if (constDef == null || constDef.getValueKeyword() == null) {
+                return;
+            }
+            ResolvedConstantSymbol resolvedConst = resolveConstantSymbolForClosure(rootFile, constDef, resolvedElem);
+            int depth = computeVopGroundingDepthForDeclaration(constDef, groundingMemo);
+            collectedByKey.putIfAbsent(
+                resolvedConst.identityKey(),
+                new KeyedSymbolEntry(
+                    resolvedConst.identityKey(),
+                    new StvnNamespaceSymbolEntry(
+                        resolvedConst.displayName(),
+                        resolvedConst.source(),
+                        resolvedConst.upstreamTarget(),
+                        resolvedConst.resolvedType(),
+                        depth,
+                        resolvedConst.navigationTarget(),
+                        resolvedConst.isPrelude(),
+                        resolvedConst.navigationTarget().getTextOffset(),
+                        StvnNamespaceScope.BODY
+                    ),
+                    constDef
+                )
+            );
+
+            if (!resolvedConst.isPrelude() && expandedConstants.add(constDef)) {
+                PsiFile defFile = constDef.getContainingFile() != null ? constDef.getContainingFile() : rootFile;
+                recordMetadataFacetConstants(constDef.getMetadataMap());
+                String canonicalConstFqni = buildCanonicalConstantDefFqni(constDef);
+                StvnValue constIrValue = irCatalog.findConstant(canonicalConstFqni)
+                    .map(StvnDefsCatalog.StvnConstant::value)
+                    .orElse(null);
+                if (constDef.getSchemaType() != null || constDef.getValue() != null) {
+                    walkInstantiatedValue(defFile, constDef.getSchemaType(), constIrValue, constDef.getValue());
+                }
+            }
+
+            // Remove from remainingCeiling strictly AFTER expanding constDef's nominal spine and transitive deps
+            remainingCeiling.remove(resolvedConst.identityKey());
+        }
+
+        private void walkUntypedPsiSubtreeForConstants(Value psiValue) {
+            tickAndCheckBudget();
+            ValueKeyword vk = psiValue.getValueKeyword();
+            if (vk != null) {
+                if (!isNonConstantValueKeyword(vk)) {
+                    recordAndExpandConstantRef(vk);
+                    checkShortCircuitAtBoundary();
+                }
+                return;
+            }
+            if (psiValue.getExplicitOptionValue() != null) {
+                Value inner = psiValue.getExplicitOptionValue().getValue();
+                if (inner != null) {
+                    walkUntypedPsiSubtreeForConstants(inner);
+                }
+                return;
+            }
+            if (psiValue.getExplicitEitherValue() != null) {
+                walkUntypedPsiSubtreeForConstants(psiValue.getExplicitEitherValue().getValue());
+                return;
+            }
+            if (psiValue.getExplicitUnionValue() != null) {
+                Value inner = psiValue.getExplicitUnionValue().getValue();
+                if (inner != null) {
+                    walkUntypedPsiSubtreeForConstants(inner);
+                }
+                return;
+            }
+            CollectionValue coll = psiValue.getCollectionValue();
+            if (coll != null) {
+                if (coll.getTupleLiteral() != null) {
+                    for (Value elem : coll.getTupleLiteral().getValueList()) {
+                        walkUntypedPsiSubtreeForConstants(elem);
+                        checkShortCircuitAtBoundary();
+                    }
+                } else if (coll.getListLiteral() != null) {
+                    for (Value elem : coll.getListLiteral().getValueList()) {
+                        walkUntypedPsiSubtreeForConstants(elem);
+                        checkShortCircuitAtBoundary();
+                    }
+                } else if (coll.getMapLiteral() != null) {
+                    for (MapEntry entry : coll.getMapLiteral().getMapEntryList()) {
+                        for (Value kv : entry.getValueList()) {
+                            walkUntypedPsiSubtreeForConstants(kv);
+                        }
+                        checkShortCircuitAtBoundary();
+                    }
+                }
+            }
+        }
+    }
+
+    private static List<SchemaType> selectPsiImplicitUnionBranches(
+        PsiFile rootFile,
+        PsiFile contextFile,
+        List<SchemaType> branchSchemas,
+        Value psiVal
+    ) {
+        List<SchemaType> matches = new ArrayList<>(1);
+        for (SchemaType branch : branchSchemas) {
+            if (doesPsiBranchAcceptImplicitValue(rootFile, contextFile, branch, psiVal, new HashSet<>())) {
+                matches.add(branch);
+            }
+        }
+        return matches;
+    }
+
+    private static boolean doesPsiBranchAcceptImplicitValue(
+        PsiFile rootFile,
+        PsiFile contextFile,
+        @Nullable SchemaType branchSchema,
+        @Nullable Value psiVal,
+        Set<PsiElement> visited
+    ) {
+        if (branchSchema == null || psiVal == null || !visited.add(branchSchema)) {
+            return false;
+        }
+        ValueKeyword valKw = psiVal.getValueKeyword();
+        if (valKw != null && !isNonConstantValueKeyword(valKw)) {
+            PsiElement resolvedElem = StvnConstantReference.resolveConstantWithContext(valKw);
+            ConstantDefinition cd = resolvedElem != null
+                ? StvnPsiUtils.resolveTargetConstantDefinition(resolvedElem)
+                : StvnTypeResolver.resolveContextAwareConstantDefinition(valKw);
+            if (cd != null && visited.add(cd)) {
+                if (StvnTypeResolver.hasConstantNominalBrandMismatch(cd, branchSchema)) {
+                    return false;
+                }
+                return cd.getValue() == null
+                    || doesPsiBranchAcceptImplicitValue(rootFile, contextFile, branchSchema, cd.getValue(), visited);
+            }
+        }
+
+        TypeKeyword kw = branchSchema.getTypeKeyword();
+        if (kw != null) {
+            String raw = kw.getText().trim();
+            if (StvnVocabulary.isBaseScalarType(raw)) {
+                return matchesPrimitiveScalarKind(raw, psiVal);
+            }
+            ResolvedTypeSymbol sym = resolveTypeSymbolForClosure(rootFile, contextFile, kw);
+            if (sym == null || sym.underlyingTypeDef() == null || !visited.add(sym.underlyingTypeDef())) {
+                return false;
+            }
+            PsiFile nextFile = sym.underlyingTypeDef().getContainingFile() != null
+                ? sym.underlyingTypeDef().getContainingFile()
+                : contextFile;
+            return doesPsiBranchAcceptImplicitValue(
+                rootFile,
+                nextFile,
+                sym.underlyingTypeDef().getSchemaType(),
+                psiVal,
+                visited
+            );
+        }
+
+        SchemaConstructor ctor = branchSchema.getSchemaConstructor();
+        if (ctor == null) {
+            return false;
+        }
+        if (ctor.getAtomicType() != null) {
+            return matchesPrimitiveScalarKind(ctor.getAtomicType().getText().trim(), psiVal);
+        }
+        if (ctor.getProductType() != null) {
+            return psiVal.getCollectionValue() != null && psiVal.getCollectionValue().getTupleLiteral() != null;
+        }
+        if (ctor.getCollectionType() != null) {
+            if (psiVal.getCollectionValue() == null) {
+                return false;
+            }
+            boolean isMap = ctor.getCollectionType().getNode().findChildByType(StvnTypes.COLL_MAP) != null;
+            return isMap
+                ? psiVal.getCollectionValue().getMapLiteral() != null
+                : psiVal.getCollectionValue().getListLiteral() != null;
+        }
+        SumType sum = ctor.getSumType();
+        if (sum != null) {
+            if (sum.getEnumDef() != null) {
+                if (valKw == null) {
+                    return false;
+                }
+                String tag = valKw.getText().trim();
+                for (ValueKeyword enumVar : sum.getEnumDef().getValueKeywordList()) {
+                    if (tag.equals(enumVar.getText().trim())) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            List<SchemaType> innerBranches = collectDirectChildSchemas(ctor);
+            if (sum.getNode().findChildByType(StvnTypes.KW_OPTION) != null) {
+                if (psiVal.getExplicitOptionValue() != null) {
+                    ExplicitOptionValue expOpt = psiVal.getExplicitOptionValue();
+                    if (expOpt.getNoneLiteral() != null || expOpt.getNoneShortLiteral() != null) {
+                        return true;
+                    }
+                    return expOpt.getValue() == null
+                        || (!innerBranches.isEmpty()
+                            && doesPsiBranchAcceptImplicitValue(
+                                rootFile, contextFile, innerBranches.get(0), expOpt.getValue(), new HashSet<>(visited)));
+                }
+                if (valKw != null) {
+                    String rawTag = valKw.getText().trim();
+                    if (StvnVocabulary.VAL_NONE.equals(rawTag) || StvnVocabulary.VAL_NONE_SHORT.equals(rawTag)) {
+                        return true;
+                    }
+                }
+                return !innerBranches.isEmpty()
+                    && doesPsiBranchAcceptImplicitValue(
+                        rootFile, contextFile, innerBranches.get(0), psiVal, new HashSet<>(visited));
+            }
+            if (sum.getNode().findChildByType(StvnTypes.KW_EITHER) != null) {
+                if (psiVal.getExplicitEitherValue() != null && innerBranches.size() >= 2) {
+                    ExplicitEitherValue expEither = psiVal.getExplicitEitherValue();
+                    int idx = (expEither.getLeftLiteral() != null || expEither.getLeftShortLiteral() != null) ? 0 : 1;
+                    return doesPsiBranchAcceptImplicitValue(
+                        rootFile, contextFile, innerBranches.get(idx), expEither.getValue(), new HashSet<>(visited));
+                }
+                for (SchemaType inner : innerBranches) {
+                    if (doesPsiBranchAcceptImplicitValue(
+                            rootFile, contextFile, inner, psiVal, new HashSet<>(visited))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (sum.getNode().findChildByType(StvnTypes.KW_UNION) != null) {
+                if (psiVal.getExplicitUnionValue() != null) {
+                    int idx = parseExplicitUnionZeroBasedBranchIndex(psiVal.getExplicitUnionValue());
+                    if (idx < 0 || idx >= innerBranches.size()) {
+                        return false;
+                    }
+                    Value payload = psiVal.getExplicitUnionValue().getValue();
+                    return payload == null
+                        || doesPsiBranchAcceptImplicitValue(
+                            rootFile, contextFile, innerBranches.get(idx), payload, new HashSet<>(visited));
+                }
+                for (SchemaType inner : innerBranches) {
+                    if (doesPsiBranchAcceptImplicitValue(
+                            rootFile, contextFile, inner, psiVal, new HashSet<>(visited))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesPrimitiveScalarKind(String primitiveType, Value psiVal) {
+        if (StvnVocabulary.TYPE_BOOLEAN.equals(primitiveType)) {
+            if (psiVal.getBooleanValue() != null) {
+                return true;
+            }
+            return psiVal.getValueKeyword() != null
+                && StvnVocabulary.BOOLEAN_KEYWORDS.contains(psiVal.getValueKeyword().getText().trim());
+        }
+        if (StvnVocabulary.TYPE_INT.equals(primitiveType) || StvnVocabulary.TYPE_TIME_EPOCH.equals(primitiveType)) {
+            return psiVal.getIntegerLiteral() != null;
+        }
+        if (StvnVocabulary.TYPE_FLOAT.equals(primitiveType)) {
+            if (psiVal.getFloatLiteral() != null) {
+                return true;
+            }
+            String raw = psiVal.getText().trim();
+            return StvnVocabulary.LITERAL_NAN.equals(raw)
+                || StvnVocabulary.LITERAL_POS_INFINITY.equals(raw)
+                || StvnVocabulary.LITERAL_NEG_INFINITY.equals(raw)
+                || StvnVocabulary.LITERAL_NEG_ZERO.equals(raw);
+        }
+        if (StvnVocabulary.TYPE_STRING.equals(primitiveType) || StvnVocabulary.TYPE_DATE_TIME.equals(primitiveType)) {
+            return psiVal.getStringLiteral() != null;
+        }
+        return false;
     }
 
     private static boolean isNonConstantValueKeyword(ValueKeyword valKw) {
@@ -1189,336 +2519,6 @@ public final class StvnNamespaceSymbolCollector {
             return true;
         }
         return StvnTypeResolver.resolveGoverningEnumVariant(valKw) != null;
-    }
-
-    private static void collectBodyConstantSeeds(
-        PsiFile rootFile,
-        PsiFile contextFile,
-        @Nullable Value currentVal,
-        @Nullable SchemaType governingSchema,
-        int slotNextSymbolDepth,
-        Map<ValueKeyword, Integer> seededConstants
-    ) {
-        if (currentVal == null) {
-            return;
-        }
-        ValueKeyword valKw = currentVal.getValueKeyword();
-        if (valKw != null) {
-            if (!isNonConstantValueKeyword(valKw)) {
-                int constDepth = Math.max(1, slotNextSymbolDepth);
-                seededConstants.merge(valKw, constDepth, Math::min);
-            }
-            return;
-        }
-
-        ExplicitOptionValue optVal = currentVal.getExplicitOptionValue();
-        if (optVal != null) {
-            Value payload = optVal.getValue();
-            if (payload != null) {
-                UnwrappedSchemaConstructor unwrapped = unwrapToSumSchemaConstructor(
-                    rootFile, contextFile, governingSchema, slotNextSymbolDepth, new HashSet<>()
-                );
-                if (unwrapped != null) {
-                    List<SchemaType> args = collectDirectChildSchemas(unwrapped.ctor());
-                    SchemaType inner = !args.isEmpty() ? args.get(0) : null;
-                    collectBodyConstantSeeds(
-                        rootFile,
-                        unwrapped.contextFile(),
-                        payload,
-                        inner,
-                        Math.max(1, unwrapped.nextSymbolDepth()),
-                        seededConstants
-                    );
-                } else {
-                    collectBodyConstantSeeds(
-                        rootFile,
-                        contextFile,
-                        payload,
-                        null,
-                        Math.max(1, slotNextSymbolDepth),
-                        seededConstants
-                    );
-                }
-            }
-            return;
-        }
-
-        ExplicitEitherValue eitherVal = currentVal.getExplicitEitherValue();
-        if (eitherVal != null) {
-            Value payload = eitherVal.getValue();
-            if (payload != null) {
-                int branchIdx = (eitherVal.getLeftLiteral() != null || eitherVal.getLeftShortLiteral() != null) ? 0 : 1;
-                UnwrappedSchemaConstructor unwrapped = unwrapToSumSchemaConstructor(
-                    rootFile, contextFile, governingSchema, slotNextSymbolDepth, new HashSet<>()
-                );
-                if (unwrapped != null) {
-                    List<SchemaType> args = collectDirectChildSchemas(unwrapped.ctor());
-                    SchemaType branchSchema = branchIdx < args.size() ? args.get(branchIdx) : null;
-                    collectBodyConstantSeeds(
-                        rootFile,
-                        unwrapped.contextFile(),
-                        payload,
-                        branchSchema,
-                        Math.max(1, unwrapped.nextSymbolDepth()),
-                        seededConstants
-                    );
-                } else {
-                    collectBodyConstantSeeds(
-                        rootFile,
-                        contextFile,
-                        payload,
-                        null,
-                        Math.max(1, slotNextSymbolDepth),
-                        seededConstants
-                    );
-                }
-            }
-            return;
-        }
-
-        ExplicitUnionValue unionVal = currentVal.getExplicitUnionValue();
-        if (unionVal != null) {
-            Value payload = unionVal.getValue();
-            if (payload != null) {
-                int branchIdx = parseExplicitUnionZeroBasedBranchIndex(unionVal);
-                UnwrappedSchemaConstructor unwrapped = unwrapToSumSchemaConstructor(
-                    rootFile, contextFile, governingSchema, slotNextSymbolDepth, new HashSet<>()
-                );
-                if (unwrapped != null) {
-                    List<SchemaType> args = collectDirectChildSchemas(unwrapped.ctor());
-                    SchemaType branchSchema = (branchIdx >= 0 && branchIdx < args.size()) ? args.get(branchIdx) : null;
-                    collectBodyConstantSeeds(
-                        rootFile,
-                        unwrapped.contextFile(),
-                        payload,
-                        branchSchema,
-                        Math.max(1, unwrapped.nextSymbolDepth()),
-                        seededConstants
-                    );
-                } else {
-                    collectBodyConstantSeeds(
-                        rootFile,
-                        contextFile,
-                        payload,
-                        null,
-                        Math.max(1, slotNextSymbolDepth),
-                        seededConstants
-                    );
-                }
-            }
-            return;
-        }
-
-        CollectionValue collVal = currentVal.getCollectionValue();
-        if (collVal != null) {
-            List<UnwrappedSchemaConstructor> matches = resolveMatchingContainerSchemas(
-                rootFile,
-                contextFile,
-                governingSchema,
-                slotNextSymbolDepth,
-                collVal,
-                new HashSet<>()
-            );
-            TupleLiteral tupleLit = collVal.getTupleLiteral();
-            if (tupleLit != null) {
-                List<Value> elems = tupleLit.getValueList();
-                if (matches.isEmpty()) {
-                    for (Value elem : elems) {
-                        collectBodyConstantSeeds(
-                            rootFile, contextFile, elem, null, Math.max(1, slotNextSymbolDepth), seededConstants
-                        );
-                    }
-                } else {
-                    for (UnwrappedSchemaConstructor match : matches) {
-                        List<SchemaType> slotSchemas = collectDirectChildSchemas(match.ctor());
-                        int nextDepth = Math.max(1, match.nextSymbolDepth());
-                        for (int i = 0; i < elems.size(); i++) {
-                            SchemaType slotSchema = i < slotSchemas.size() ? slotSchemas.get(i) : null;
-                            collectBodyConstantSeeds(
-                                rootFile, match.contextFile(), elems.get(i), slotSchema, nextDepth, seededConstants
-                            );
-                        }
-                    }
-                }
-                return;
-            }
-
-            ListLiteral listLit = collVal.getListLiteral();
-            if (listLit != null) {
-                List<Value> elems = listLit.getValueList();
-                if (matches.isEmpty()) {
-                    for (Value elem : elems) {
-                        collectBodyConstantSeeds(
-                            rootFile, contextFile, elem, null, Math.max(1, slotNextSymbolDepth), seededConstants
-                        );
-                    }
-                } else {
-                    for (UnwrappedSchemaConstructor match : matches) {
-                        List<SchemaType> slotSchemas = collectDirectChildSchemas(match.ctor());
-                        SchemaType elemSchema = !slotSchemas.isEmpty() ? slotSchemas.get(0) : null;
-                        int nextDepth = Math.max(1, match.nextSymbolDepth());
-                        for (Value elem : elems) {
-                            collectBodyConstantSeeds(
-                                rootFile, match.contextFile(), elem, elemSchema, nextDepth, seededConstants
-                            );
-                        }
-                    }
-                }
-                return;
-            }
-
-            MapLiteral mapLit = collVal.getMapLiteral();
-            if (mapLit != null) {
-                List<org.stvnadore.psi.MapEntry> mapEntries = mapLit.getMapEntryList();
-                if (matches.isEmpty()) {
-                    for (org.stvnadore.psi.MapEntry entry : mapEntries) {
-                        for (Value kv : entry.getValueList()) {
-                            collectBodyConstantSeeds(
-                                rootFile, contextFile, kv, null, Math.max(1, slotNextSymbolDepth), seededConstants
-                            );
-                        }
-                    }
-                } else {
-                    for (UnwrappedSchemaConstructor match : matches) {
-                        List<SchemaType> slotSchemas = collectDirectChildSchemas(match.ctor());
-                        SchemaType keySchema = slotSchemas.size() >= 1 ? slotSchemas.get(0) : null;
-                        SchemaType valSchema = slotSchemas.size() >= 2 ? slotSchemas.get(1) : null;
-                        int nextDepth = Math.max(1, match.nextSymbolDepth());
-                        for (org.stvnadore.psi.MapEntry entry : mapEntries) {
-                            var slots = org.stvnadore.plugin.psi.StvnMapEntryPsiUtil.extractSlots(entry);
-                            if (slots != null) {
-                                if (slots.keyValue() != null) {
-                                    collectBodyConstantSeeds(
-                                        rootFile, match.contextFile(), slots.keyValue(), keySchema, nextDepth, seededConstants
-                                    );
-                                } else if (slots.keyElement() instanceof ValueKeyword vk
-                                        && !isNonConstantValueKeyword(vk)) {
-                                    seededConstants.merge(vk, nextDepth, Math::min);
-                                }
-                                collectBodyConstantSeeds(
-                                    rootFile, match.contextFile(), slots.mappedValue(), valSchema, nextDepth, seededConstants
-                                );
-                            } else {
-                                List<Value> rawVals = entry.getValueList();
-                                if (!rawVals.isEmpty()) {
-                                    collectBodyConstantSeeds(
-                                        rootFile, match.contextFile(), rawVals.get(0), keySchema, nextDepth, seededConstants
-                                    );
-                                }
-                                if (rawVals.size() >= 2) {
-                                    collectBodyConstantSeeds(
-                                        rootFile, match.contextFile(), rawVals.get(1), valSchema, nextDepth, seededConstants
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private static @Nullable UnwrappedSchemaConstructor unwrapToSumSchemaConstructor(
-        PsiFile rootFile,
-        PsiFile contextFile,
-        @Nullable SchemaType schema,
-        int currentDepth,
-        Set<PsiElement> visited
-    ) {
-        if (schema == null || !visited.add(schema)) {
-            return null;
-        }
-        if (schema.getTypeKeyword() != null) {
-            String raw = schema.getTypeKeyword().getText().trim();
-            if (StvnVocabulary.isBaseScalarType(raw)) {
-                return null;
-            }
-            ResolvedTypeSymbol sym = resolveTypeSymbolForClosure(rootFile, contextFile, schema.getTypeKeyword());
-            if (sym == null || sym.isPrelude() || sym.underlyingTypeDef() == null) {
-                return null;
-            }
-            PsiFile nextFile = sym.underlyingTypeDef().getContainingFile() != null
-                ? sym.underlyingTypeDef().getContainingFile()
-                : contextFile;
-            return unwrapToSumSchemaConstructor(
-                rootFile,
-                nextFile,
-                sym.underlyingTypeDef().getSchemaType(),
-                currentDepth + 1,
-                visited
-            );
-        }
-        SchemaConstructor ctor = schema.getSchemaConstructor();
-        if (ctor != null && ctor.getSumType() != null && ctor.getSumType().getEnumDef() == null) {
-            return new UnwrappedSchemaConstructor(ctor, contextFile, currentDepth);
-        }
-        return null;
-    }
-
-    private static List<UnwrappedSchemaConstructor> resolveMatchingContainerSchemas(
-        PsiFile rootFile,
-        PsiFile contextFile,
-        @Nullable SchemaType schema,
-        int currentDepth,
-        CollectionValue collVal,
-        Set<PsiElement> visited
-    ) {
-        if (schema == null || !visited.add(schema)) {
-            return List.of();
-        }
-        if (schema.getTypeKeyword() != null) {
-            String raw = schema.getTypeKeyword().getText().trim();
-            if (StvnVocabulary.isBaseScalarType(raw)) {
-                return List.of();
-            }
-            ResolvedTypeSymbol sym = resolveTypeSymbolForClosure(rootFile, contextFile, schema.getTypeKeyword());
-            if (sym == null || sym.isPrelude() || sym.underlyingTypeDef() == null) {
-                return List.of();
-            }
-            PsiFile nextFile = sym.underlyingTypeDef().getContainingFile() != null
-                ? sym.underlyingTypeDef().getContainingFile()
-                : contextFile;
-            return resolveMatchingContainerSchemas(
-                rootFile,
-                nextFile,
-                sym.underlyingTypeDef().getSchemaType(),
-                currentDepth + 1,
-                collVal,
-                visited
-            );
-        }
-        SchemaConstructor ctor = schema.getSchemaConstructor();
-        if (ctor == null) {
-            return List.of();
-        }
-        if (ctor.getProductType() != null && collVal.getTupleLiteral() != null) {
-            return List.of(new UnwrappedSchemaConstructor(ctor, contextFile, currentDepth));
-        }
-        if (ctor.getCollectionType() != null) {
-            boolean isMapSchema = ctor.getCollectionType().getNode().findChildByType(StvnTypes.COLL_MAP) != null;
-            if (isMapSchema && collVal.getMapLiteral() != null) {
-                return List.of(new UnwrappedSchemaConstructor(ctor, contextFile, currentDepth));
-            }
-            if (!isMapSchema && collVal.getListLiteral() != null) {
-                return List.of(new UnwrappedSchemaConstructor(ctor, contextFile, currentDepth));
-            }
-            return List.of();
-        }
-        if (ctor.getSumType() != null && ctor.getSumType().getEnumDef() == null) {
-            List<UnwrappedSchemaConstructor> matches = new ArrayList<>();
-            for (SchemaType branch : collectDirectChildSchemas(ctor)) {
-                matches.addAll(resolveMatchingContainerSchemas(
-                    rootFile,
-                    contextFile,
-                    branch,
-                    currentDepth,
-                    collVal,
-                    new HashSet<>(visited)
-                ));
-            }
-            return matches;
-        }
-        return List.of();
     }
 
     private static int parseExplicitUnionZeroBasedBranchIndex(ExplicitUnionValue unionVal) {
@@ -1549,17 +2549,6 @@ public final class StvnNamespaceSymbolCollector {
             return PsiTreeUtil.getChildrenOfTypeAsList(ctor.getSumType(), SchemaType.class);
         }
         return List.of();
-    }
-
-    private static void recordEntryWithMinDepth(
-        Map<String, StvnNamespaceSymbolEntry> byKey,
-        String key,
-        StvnNamespaceSymbolEntry candidate
-    ) {
-        var existing = byKey.get(key);
-        if (existing == null || candidate.useDepth() < existing.useDepth()) {
-            byKey.put(key, candidate);
-        }
     }
 
     private record ResolvedTypeSymbol(
@@ -1629,7 +2618,7 @@ public final class StvnNamespaceSymbolCollector {
                 String upFqni = remoteKw != null ? qualifyTypeWithPackage(pkg, remoteKw.getText().trim()) : referenceKw.getText().trim();
                 PsiElement nav = localKw != null ? localKw : referenceKw;
                 String name = localKw != null ? localKw.getText().trim() : referenceKw.getText().trim();
-                return new ResolvedTypeSymbol("USE_UNRESOLVED:" + upFqni, name, pkg, upFqni, upFqni, nav, null, false);
+                return new ResolvedTypeSymbol("USE_UNRESOLVED:" + upFqni + "::local=" + name, name, pkg, upFqni, upFqni, nav, null, false);
             }
             return null;
         }
@@ -2418,9 +3407,10 @@ public final class StvnNamespaceSymbolCollector {
         PsiFile file,
         String targetPackagePath,
         Set<String> processedNames,
-        List<StvnNamespaceSymbolEntry> results,
+        List<KeyedSymbolEntry> results,
         @Nullable PsiElement originElement,
-        Map<PsiElement, Integer> groundingMemo
+        Map<PsiElement, Integer> groundingMemo,
+        @Nullable String enclosingPkgScope
     ) {
         List<PsiFile> candidateFiles = new ArrayList<>();
         candidateFiles.add(file);
@@ -2433,7 +3423,16 @@ public final class StvnNamespaceSymbolCollector {
                 if (!StvnPsiUtils.hasIllegalTrailingSlash(pkg)
                         && path != null
                         && targetPackagePath.equals(path.getText().trim())) {
-                    collectStrippedElements(file, pkg, targetPackagePath, processedNames, results, originElement, groundingMemo);
+                    collectStrippedElements(
+                        file,
+                        pkg,
+                        targetPackagePath,
+                        processedNames,
+                        results,
+                        originElement,
+                        groundingMemo,
+                        enclosingPkgScope
+                    );
                 }
             }
         }
@@ -2444,10 +3443,14 @@ public final class StvnNamespaceSymbolCollector {
         PackageEnclosure pkg,
         String targetPackagePath,
         Set<String> processedNames,
-        List<StvnNamespaceSymbolEntry> results,
+        List<KeyedSymbolEntry> results,
         @Nullable PsiElement originElement,
-        Map<PsiElement, Integer> groundingMemo
+        Map<PsiElement, Integer> groundingMemo,
+        @Nullable String enclosingPkgScope
     ) {
+        String pkgAliasKeySegment = enclosingPkgScope != null
+            ? "::aliasFile=" + activeRootFile.getName() + "::aliasPkg=" + enclosingPkgScope
+            : "";
         for (var elem : pkg.getPackageElementList()) {
             var typeDef = elem.getTypeDefinition();
             if (typeDef != null && typeDef.getTypeKeyword() != null) {
@@ -2456,16 +3459,23 @@ public final class StvnNamespaceSymbolCollector {
                 String fqni = targetPackagePath + "/" + stripColon(bareName);
                 PsiElement navElement = originElement != null ? originElement : kw;
                 if (processedNames.add(bareName)) {
-                    results.add(new StvnNamespaceSymbolEntry(
-                        bareName,
-                        targetPackagePath,
-                        fqni,
-                        resolveFormattedTypeStructure(typeDef, new HashSet<>()),
-                        computeVopGroundingDepthForDeclaration(typeDef, groundingMemo),
-                        navElement,
-                        false,
-                        navElement.getTextOffset(),
-                        StvnNamespaceScope.DEFS
+                    PsiFile defFile = typeDef.getContainingFile();
+                    String identityKey = (defFile != null ? defFile.getName() : "")
+                        + "::" + fqni + pkgAliasKeySegment + "::local=" + bareName;
+                    results.add(new KeyedSymbolEntry(
+                        identityKey,
+                        new StvnNamespaceSymbolEntry(
+                            bareName,
+                            targetPackagePath,
+                            fqni,
+                            resolveFormattedTypeStructure(typeDef, new HashSet<>()),
+                            computeVopGroundingDepthForDeclaration(typeDef, groundingMemo),
+                            navElement,
+                            false,
+                            navElement.getTextOffset(),
+                            StvnNamespaceScope.DEFS
+                        ),
+                        null
                     ));
                 }
             }
@@ -2476,16 +3486,23 @@ public final class StvnNamespaceSymbolCollector {
                 String fqni = buildConstantFqni(targetPackagePath, bareName);
                 PsiElement navElement = originElement != null ? originElement : kw;
                 if (processedNames.add(bareName)) {
-                    results.add(new StvnNamespaceSymbolEntry(
-                        bareName,
-                        targetPackagePath,
-                        fqni,
-                        formatConstantResolvedType(constDef, activeRootFile, true),
-                        computeVopGroundingDepthForDeclaration(constDef, groundingMemo),
-                        navElement,
-                        false,
-                        navElement.getTextOffset(),
-                        StvnNamespaceScope.DEFS
+                    PsiFile defFile = constDef.getContainingFile();
+                    String identityKey = (defFile != null ? defFile.getName() : "")
+                        + "::" + fqni + pkgAliasKeySegment + "::local=" + bareName;
+                    results.add(new KeyedSymbolEntry(
+                        identityKey,
+                        new StvnNamespaceSymbolEntry(
+                            bareName,
+                            targetPackagePath,
+                            fqni,
+                            formatConstantResolvedType(constDef, activeRootFile, true),
+                            computeVopGroundingDepthForDeclaration(constDef, groundingMemo),
+                            navElement,
+                            false,
+                            navElement.getTextOffset(),
+                            StvnNamespaceScope.DEFS
+                        ),
+                        constDef
                     ));
                 }
             }

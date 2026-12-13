@@ -507,70 +507,79 @@ public final class StvnNamespaceBrowserUxAndDepthParityTest extends BasePlatform
     }
 
     public void testTarget4_SymbolHopUseDepthAcrossProbes1To3InlineRootTypeAndDiamonds() throws Exception {
-        // 1. Formatting Probe 1: :ProbeSnapshot = 0, all 8 direct slot types = 1, :Flag & :RawGain = 2
+        // 1. Formatting Probe 1: unified bottom-up constructive VOP grounding depth across :defs, :type, and :body
         PsiFile probe1 = myFixture.configureByText(
             "fmt_probe_01_type_alias_alignment.core_test.stvn",
             Files.readString(resolveFormattingProbePath("fmt_probe_01_type_alias_alignment.core_test.stvn"))
         );
-        for (StvnNamespaceScope scope : List.of(StvnNamespaceScope.TYPE, StvnNamespaceScope.BODY)) {
+        for (StvnNamespaceScope scope : List.of(StvnNamespaceScope.DEFS, StvnNamespaceScope.TYPE, StvnNamespaceScope.BODY)) {
             var entries1 = StvnNamespaceSymbolCollector.collectSymbols(probe1, scope);
-            assertSymbolDepth(entries1, ":ProbeSnapshot", 0);
-            assertSymbolDepth(entries1, ":PosixCode", 1);
-            assertSymbolDepth(entries1, ":RackSlot", 1);
-            assertSymbolDepth(entries1, ":RailVoltage", 1);
-            assertSymbolDepth(entries1, ":SampleEpoch", 1);
-            assertSymbolDepth(entries1, ":ChannelMode", 1);
+            assertSymbolDepth(entries1, ":Flag", 0);
+            assertSymbolDepth(entries1, ":ChannelMode", 0);
+            assertSymbolDepth(entries1, ":PosixCode", 0);
+            assertSymbolDepth(entries1, ":RackSlot", 0);
+            assertSymbolDepth(entries1, ":RailVoltage", 0);
+            assertSymbolDepth(entries1, ":SampleEpoch", 0);
+            assertSymbolDepth(entries1, ":RawGain", 0);
+            assertSymbolDepth(entries1, ":ReferenceGain", 0);
             assertSymbolDepth(entries1, ":OptionalFlag", 1);
-            assertSymbolDepth(entries1, ":ReferenceGain", 1);
             assertSymbolDepth(entries1, ":BoundedGainHistory", 1);
-            assertSymbolDepth(entries1, ":Flag", 2);
-            assertSymbolDepth(entries1, ":RawGain", 2);
+            assertSymbolDepth(entries1, ":ProbeSnapshot", 2);
             assertTrue(entries1.stream().noneMatch(e -> e.useDepth() >= 3));
         }
 
-        // 2. Formatting Probe 2: :ManifoldReport = 0, direct types & direct :body #CONSTs = 1, :LoopFlowLpm & #MAX_FLOW_LPM = 2
+        // 2. Formatting Probe 2: unified bottom-up constructive VOP grounding depth across :defs, :type, and :body
         PsiFile probe2 = myFixture.configureByText(
             "fmt_probe_02_constants_meta_use_and_maps.core_test.stvn",
             Files.readString(resolveFormattingProbePath("fmt_probe_02_constants_meta_use_and_maps.core_test.stvn"))
         );
+        var defs2Names = StvnNamespaceSymbolCollector.collectSymbols(probe2, StvnNamespaceScope.DEFS)
+            .stream().map(StvnNamespaceSymbolEntry::name).toList();
         var type2 = StvnNamespaceSymbolCollector.collectSymbols(probe2, StvnNamespaceScope.TYPE);
-        assertSymbolDepth(type2, ":ManifoldReport", 0);
-        assertSymbolDepth(type2, ":ValveMode", 1);
-        assertSymbolDepth(type2, ":LoopTempC", 1);
+        assertSymbolDepth(type2, ":ValveMode", 0);
+        assertSymbolDepth(type2, ":LoopTempC", 0);
+        assertSymbolDepth(type2, ":LoopFlowLpm", 0);
+        assertSymbolDepth(type2, ":SafePressureKpa", 0);
         assertSymbolDepth(type2, ":ZoneFlowMap", 1);
-        assertSymbolDepth(type2, ":LoopFlowLpm", 2);
+        assertSymbolDepth(type2, ":ManifoldReport", 2);
 
         var body2 = StvnNamespaceSymbolCollector.collectSymbols(probe2, StvnNamespaceScope.BODY);
-        assertSymbolDepth(body2, ":ManifoldReport", 0);
-        assertSymbolDepth(body2, ":ValveMode", 1);
-        assertSymbolDepth(body2, ":LoopTempC", 1);
-        assertSymbolDepth(body2, ":ZoneFlowMap", 1);
+        assertSymbolDepth(body2, ":ValveMode", 0);
+        assertSymbolDepth(body2, ":LoopTempC", 0);
+        assertSymbolDepth(body2, ":LoopFlowLpm", 0);
+        assertSymbolDepth(body2, ":SafePressureKpa", 0);
+        assertSymbolDepth(body2, "#LOOP_ENABLED_DEFAULT", 0);
         assertSymbolDepth(body2, "#INIT_VALVE_MODE", 1);
         assertSymbolDepth(body2, "#STANDBY_TEMP_C", 1);
+        assertSymbolDepth(body2, "#MAX_FLOW_LPM", 1);
         assertSymbolDepth(body2, "#MAX_SAFE_PRESSURE_KPA", 1);
-        assertSymbolDepth(body2, "#LOOP_ENABLED_DEFAULT", 1);
-        assertSymbolDepth(body2, ":LoopFlowLpm", 2);
-        assertSymbolDepth(body2, "#MAX_FLOW_LPM", 2);
+        assertSymbolDepth(body2, ":ZoneFlowMap", 1);
+        assertSymbolDepth(body2, ":ManifoldReport", 2);
         assertTrue(body2.stream().noneMatch(e -> e.useDepth() >= 3));
 
-        // 3. Formatting Probe 3: :BatchPayload = 0, :TelemetryRow & :IndexedOutcome = 1, :PacketHeaderTag & :ChannelStatus = 2
+        var type2Names = type2.stream().map(StvnNamespaceSymbolEntry::name).toList();
+        var body2Names = body2.stream().map(StvnNamespaceSymbolEntry::name).toList();
+        assertEquals(defs2Names.stream().filter(type2Names::contains).toList(), type2Names);
+        assertEquals(defs2Names.stream().filter(body2Names::contains).toList(), body2Names);
+
+        // 3. Formatting Probe 3: unified bottom-up constructive VOP grounding depth across :defs, :type, and :body
         PsiFile probe3 = myFixture.configureByText(
             "fmt_probe_03_multiline_facets_and_tabular_body.core_test.stvn",
             Files.readString(resolveFormattingProbePath("fmt_probe_03_multiline_facets_and_tabular_body.core_test.stvn"))
         );
-        for (StvnNamespaceScope scope : List.of(StvnNamespaceScope.TYPE, StvnNamespaceScope.BODY)) {
+        for (StvnNamespaceScope scope : List.of(StvnNamespaceScope.DEFS, StvnNamespaceScope.TYPE, StvnNamespaceScope.BODY)) {
             var entries3 = StvnNamespaceSymbolCollector.collectSymbols(probe3, scope);
             assertEquals("Probe 3 must contain exact 5 nominal symbols", 5, entries3.size());
-            assertSymbolDepth(entries3, ":BatchPayload", 0);
+            assertSymbolDepth(entries3, ":PacketHeaderTag", 0);
+            assertSymbolDepth(entries3, ":ChannelStatus", 0);
             assertSymbolDepth(entries3, ":TelemetryRow", 1);
             assertSymbolDepth(entries3, ":IndexedOutcome", 1);
-            assertSymbolDepth(entries3, ":PacketHeaderTag", 2);
-            assertSymbolDepth(entries3, ":ChannelStatus", 2);
+            assertSymbolDepth(entries3, ":BatchPayload", 2);
             assertTrue("Zero phantom depth >= 3 entries permitted on Probe 3",
                 entries3.stream().noneMatch(e -> e.useDepth() >= 3));
         }
 
-        // 4. Inline root :type constructor without nominal wrapper + diamond shortest-path relaxation
+        // 4. Inline root :type constructor without nominal wrapper + diamond dependency chain
         PsiFile inlineRootDoc = myFixture.configureByText("inline_root_and_diamond.stvn", """
             {
               :defs {
@@ -584,11 +593,9 @@ public final class StvnNamespaceBrowserUxAndDepthParityTest extends BasePlatform
             }
             """);
         var inlineTypeEntries = StvnNamespaceSymbolCollector.collectSymbols(inlineRootDoc, StvnNamespaceScope.TYPE);
-        assertSymbolDepth(inlineTypeEntries, ":MidNominal", 1);
-        // :SharedLeaf is reachable via :MidNominal (depth 2) AND directly via :Tuple(:Seq(:Option(:Either(...)))) (depth 1) -> shortest path is 1!
+        assertSymbolDepth(inlineTypeEntries, ":SubLeaf", 0);
         assertSymbolDepth(inlineTypeEntries, ":SharedLeaf", 1);
-        // :SubLeaf is 1 hop inside :SharedLeaf (depth 1 + 1 = 2, NOT stuck at 3!)
-        assertSymbolDepth(inlineTypeEntries, ":SubLeaf", 2);
+        assertSymbolDepth(inlineTypeEntries, ":MidNominal", 2);
     }
 
     private static Path resolveFormattingProbePath(String fileName) {

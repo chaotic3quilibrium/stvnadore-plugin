@@ -78,6 +78,10 @@ public final class StvnPopupTableSupport {
     public static final KeyStroke ALT_W_KEYSTROKE =
         KeyStroke.getKeyStroke(KeyEvent.VK_W, InputEvent.ALT_DOWN_MASK);
 
+    /** Direct {@code :type} references toggle shortcut ({@code Alt+D}). */
+    public static final KeyStroke ALT_D_KEYSTROKE =
+        KeyStroke.getKeyStroke(KeyEvent.VK_D, InputEvent.ALT_DOWN_MASK);
+
     /** Minimum popup window width in unscaled pixels. */
     public static final int MIN_POPUP_WIDTH_PX = 620;
 
@@ -525,6 +529,7 @@ public final class StvnPopupTableSupport {
         return ch < 0x20
             || ch == 'r' || ch == 'R' || ch == '\u00AE' || ch == '\u2030'
             || ch == 'p' || ch == 'P' || ch == '\u03C0' || ch == '\u220F'
+            || ch == 'd' || ch == 'D' || ch == '\u2202' || ch == '\u00CE'
             || ch == 'w' || ch == 'W' || ch == '\u2211' || ch == '\u201E'
             || ch == 'f' || ch == 'F' || ch == '\u0192'
             || ch == '1' || ch == '2' || ch == '3';
@@ -533,6 +538,7 @@ public final class StvnPopupTableSupport {
     private static boolean isGuardedAltActionKeyCode(int keyCode) {
         return keyCode == KeyEvent.VK_R
             || keyCode == KeyEvent.VK_P
+            || keyCode == KeyEvent.VK_D
             || keyCode == KeyEvent.VK_W
             || keyCode == KeyEvent.VK_F
             || keyCode == KeyEvent.VK_1
@@ -572,7 +578,8 @@ public final class StvnPopupTableSupport {
 
     /**
      * Executes Two-Layer water-filling column sizing and closed-loop popup window fitting within
-     * {@code bridge}'s usable monitor bounds.
+     * {@code bridge}'s usable monitor bounds, anchoring the popup's top-left origin unless screen-edge
+     * clamping shifts it inward.
      *
      * @param bridge        popup window geometry bridge
      * @param panel         root popup panel
@@ -591,6 +598,43 @@ public final class StvnPopupTableSupport {
         JBTable table,
         StvnNamespaceColumnManager columnManager
     ) {
+        fitPopupWindowToRowsAndColumns(
+            bridge,
+            panel,
+            northPanel,
+            southPanel,
+            scrollPane,
+            table,
+            columnManager,
+            false
+        );
+    }
+
+    /**
+     * Executes Two-Layer water-filling column sizing and closed-loop popup window fitting within
+     * {@code bridge}'s usable monitor bounds, optionally preserving the popup's screen center point
+     * on initial open.
+     *
+     * @param bridge         popup window geometry bridge
+     * @param panel          root popup panel
+     * @param northPanel     top header container
+     * @param southPanel     optional bottom action bar container, or {@code null}
+     * @param scrollPane     table scroll pane
+     * @param table          target {@link JBTable}
+     * @param columnManager  column manager governing width locks and water-fill budgets
+     * @param preserveCenter {@code true} to expand symmetrically around the current popup screen center;
+     *                       {@code false} to keep the current top-left origin unless clamped by screen edges
+     */
+    public static void fitPopupWindowToRowsAndColumns(
+        StvnNamespaceBrowserPopup.@Nullable PopupWindowBridge bridge,
+        JPanel panel,
+        JPanel northPanel,
+        @Nullable JComponent southPanel,
+        JBScrollPane scrollPane,
+        JBTable table,
+        StvnNamespaceColumnManager columnManager,
+        boolean preserveCenter
+    ) {
         if (bridge == null) {
             return;
         }
@@ -598,10 +642,9 @@ public final class StvnPopupTableSupport {
         if (currentBounds == null) {
             return;
         }
-        Point anchor = new Point(
-            currentBounds.x + Math.max(0, currentBounds.width / 2),
-            currentBounds.y + Math.max(0, currentBounds.height / 2)
-        );
+        int centerX = currentBounds.x + Math.max(0, currentBounds.width / 2);
+        int centerY = currentBounds.y + Math.max(0, currentBounds.height / 2);
+        Point anchor = new Point(centerX, centerY);
         Rectangle usableScreenRect = bridge.getUsableScreenBounds(anchor);
         if (columnManager.hasAnyUnlockedColumn()) {
             int maxColsBudget = computeMaxColumnsViewportBudget(
@@ -623,7 +666,8 @@ public final class StvnPopupTableSupport {
             table,
             columnManager,
             currentBounds,
-            usableScreenRect
+            usableScreenRect,
+            preserveCenter
         );
 
         Dimension panelSizeBefore = panel.getSize();
@@ -657,7 +701,12 @@ public final class StvnPopupTableSupport {
                     ? requiredColsWidth + vBarReserve
                     : requiredColsWidth;
 
-                int shortfallW = requiredEffectiveViewportWidth - extentAfter.width;
+                int colsShortfallW = requiredEffectiveViewportWidth - extentAfter.width;
+                int requiredNorthContentW = computeNorthContentPreferredWidth(northPanel);
+                int northShortfallW = northPanel.getWidth() > 0
+                    ? Math.max(0, requiredNorthContentW - northPanel.getWidth())
+                    : 0;
+                int shortfallW = Math.max(colsShortfallW, northShortfallW);
                 int shortfallH = requiredRowsHeight - extentAfter.height;
 
                 boolean growW = shortfallW > 0 && fittedBounds.width < availW;
@@ -670,9 +719,15 @@ public final class StvnPopupTableSupport {
                     int correctedHeight = growH
                         ? Math.min(availH, fittedBounds.height + shortfallH + cushion)
                         : fittedBounds.height;
+                    int desiredX = preserveCenter
+                        ? centerX - correctedWidth / 2
+                        : fittedBounds.x;
+                    int desiredY = preserveCenter
+                        ? centerY - correctedHeight / 2
+                        : fittedBounds.y;
                     Rectangle correctedBounds = clampPopupOrigin(
-                        fittedBounds.x,
-                        fittedBounds.y,
+                        desiredX,
+                        desiredY,
                         correctedWidth,
                         correctedHeight,
                         availX,
@@ -731,6 +786,46 @@ public final class StvnPopupTableSupport {
         Rectangle currentPopupBounds,
         Rectangle usableScreenRect
     ) {
+        return computeFittedPopupBounds(
+            panel,
+            northPanel,
+            southPanel,
+            scrollPane,
+            table,
+            columnManager,
+            currentPopupBounds,
+            usableScreenRect,
+            false
+        );
+    }
+
+    /**
+     * Computes screen-clamped popup bounds fitting the header, optional south bar, column headers, and rows,
+     * optionally preserving the popup's current screen center point.
+     *
+     * @param panel              root popup panel
+     * @param northPanel         top header panel
+     * @param southPanel         optional bottom bar panel, or {@code null}
+     * @param scrollPane         table scroll pane
+     * @param table              target {@link JBTable}
+     * @param columnManager      column manager
+     * @param currentPopupBounds current popup screen bounds
+     * @param usableScreenRect   usable monitor bounds
+     * @param preserveCenter     {@code true} to center around {@code currentPopupBounds} center;
+     *                           {@code false} to anchor at {@code currentPopupBounds.(x, y)}
+     * @return clamped target popup rectangle
+     */
+    public static Rectangle computeFittedPopupBounds(
+        JPanel panel,
+        JPanel northPanel,
+        @Nullable JComponent southPanel,
+        JBScrollPane scrollPane,
+        JBTable table,
+        StvnNamespaceColumnManager columnManager,
+        Rectangle currentPopupBounds,
+        Rectangle usableScreenRect,
+        boolean preserveCenter
+    ) {
         int margin = JBUI.scale(SCREEN_FIT_MARGIN_PX);
         int availX = usableScreenRect.x + margin;
         int availY = usableScreenRect.y + margin;
@@ -763,8 +858,11 @@ public final class StvnPopupTableSupport {
             idealWidthWithVScroll = baseIdealWidth + vBarReserve;
         }
 
-        int northPrefWidth = northPanel.getPreferredSize().width + outerWidthOverhead;
-        int southPrefWidth = southPanel != null ? southPanel.getPreferredSize().width + outerWidthOverhead : 0;
+        Insets panelInsets = panel.getInsets();
+        int panelHorizontalInsets = panelInsets != null ? panelInsets.left + panelInsets.right : 0;
+        int headerOuterW = Math.max(outerWidthOverhead, panelHorizontalInsets);
+        int northPrefWidth = computeNorthContentPreferredWidth(northPanel) + headerOuterW;
+        int southPrefWidth = southPanel != null ? southPanel.getPreferredSize().width + headerOuterW : 0;
         int minFloorWidth = Math.min(
             availW,
             Math.max(JBUI.scale(MIN_POPUP_WIDTH_PX), Math.max(northPrefWidth, southPrefWidth))
@@ -774,9 +872,16 @@ public final class StvnPopupTableSupport {
         int targetWidth = Math.max(minFloorWidth, Math.min(availW, idealWidthWithVScroll));
         int targetHeight = Math.max(minFloorHeight, Math.min(availH, idealHeightWithHScroll));
 
+        int desiredX = preserveCenter
+            ? currentPopupBounds.x + (currentPopupBounds.width - targetWidth) / 2
+            : currentPopupBounds.x;
+        int desiredY = preserveCenter
+            ? currentPopupBounds.y + (currentPopupBounds.height - targetHeight) / 2
+            : currentPopupBounds.y;
+
         return clampPopupOrigin(
-            currentPopupBounds.x,
-            currentPopupBounds.y,
+            desiredX,
+            desiredY,
             targetWidth,
             targetHeight,
             availX,
@@ -784,6 +889,44 @@ public final class StvnPopupTableSupport {
             availW,
             availH
         );
+    }
+
+    private static int computeNorthContentPreferredWidth(JPanel northPanel) {
+        northPanel.invalidate();
+        int maxRowPrefW = northPanel.getPreferredSize().width;
+        for (Component child : northPanel.getComponents()) {
+            child.invalidate();
+            int rowPrefW = child.getPreferredSize().width;
+            if (child instanceof JPanel rowPanel && rowPanel.getLayout() instanceof BorderLayout bl) {
+                Component west = bl.getLayoutComponent(BorderLayout.WEST);
+                Component center = bl.getLayoutComponent(BorderLayout.CENTER);
+                Component east = bl.getLayoutComponent(BorderLayout.EAST);
+                int hgap = Math.max(0, bl.getHgap());
+                int explicitRowW = 0;
+                int presentCount = 0;
+                if (west != null) {
+                    west.invalidate();
+                    explicitRowW += west.getPreferredSize().width;
+                    presentCount++;
+                }
+                if (center != null) {
+                    center.invalidate();
+                    explicitRowW += center.getPreferredSize().width;
+                    presentCount++;
+                }
+                if (east != null) {
+                    east.invalidate();
+                    explicitRowW += east.getPreferredSize().width;
+                    presentCount++;
+                }
+                if (presentCount > 1) {
+                    explicitRowW += (presentCount - 1) * hgap;
+                }
+                rowPrefW = Math.max(rowPrefW, explicitRowW);
+            }
+            maxRowPrefW = Math.max(maxRowPrefW, rowPrefW);
+        }
+        return maxRowPrefW;
     }
 
     /**

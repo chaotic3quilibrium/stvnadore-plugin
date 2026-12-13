@@ -312,7 +312,7 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
             }
         }
 
-        assertEquals(28, totalMermaidBlocks, "Expected 28 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
+        assertEquals(29, totalMermaidBlocks, "Expected 29 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
         assertTrue(violations.isEmpty(), "Markdown prose/Mermaid hygiene violations:\n" + String.join("\n", violations));
     }
 

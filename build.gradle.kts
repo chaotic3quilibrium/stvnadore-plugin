@@ -631,6 +631,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnNamespaceBrowserTypographyFilterFocusAndFacetOrderTest*.class")
     exclude("**/StvnNamespaceBrowserWindowFitPreludeShortcutAndEnumSortPolishTest*.class")
     exclude("**/StvnNamespaceBrowserEllipsisCompactUseDepthAndWaterFillTest*.class")
+    exclude("**/StvnNamespaceBrowserBodyPruningTypeModeAndStableOrderTest*.class")
     exclude("**/StvnUseMapAliasInlayUnificationTest*.class")
     exclude("**/StvnTemplateAndSampleConformanceTest*.class")
     exclude("**/StvnDualGrammarDifferentialTest*.class")
