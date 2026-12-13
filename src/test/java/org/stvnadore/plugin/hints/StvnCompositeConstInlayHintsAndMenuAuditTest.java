@@ -312,24 +312,43 @@ public final class StvnCompositeConstInlayHintsAndMenuAuditTest extends BasePlat
             assertEquals("State A and State B must produce byte-for-byte identical badges across all 5 AliasExpansionModes",
                 stateBModeBadges, stateAModeBadges);
 
-            Map<Integer, String> stateAInlays = collectInlayMap(vfStateAE027);
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(false);
+            Map<Integer, String> stateAInlaysShort = collectInlayMap(vfStateAE027);
             assertEquals(":BridgeNavFix (-> :rov/nav/NavFix -> :Tuple)",
-                stateAInlays.get(stateASlots.get(0).getTextRange().getEndOffset()));
+                stateAInlaysShort.get(stateASlots.get(0).getTextRange().getEndOffset()));
             assertEquals(":BridgeNavFix (-> :rov/nav/NavFix -> :Tuple)",
-                stateAInlays.get(stateASlots.get(1).getTextRange().getEndOffset()));
-            assertEquals(":rov/units/DepthMeters (-> :Float)",
-                stateAInlays.get(stateASlots.get(2).getTextRange().getEndOffset()));
+                stateAInlaysShort.get(stateASlots.get(1).getTextRange().getEndOffset()));
+            assertEquals(":DepthMeters (-> :Float)",
+                stateAInlaysShort.get(stateASlots.get(2).getTextRange().getEndOffset()));
             assertEquals(":OptNav [#Some] (-> :BridgeNavFix -> :rov/nav/NavFix -> :Tuple)",
-                stateAInlays.get(stateASlots.get(4).getTextRange().getEndOffset()));
+                stateAInlaysShort.get(stateASlots.get(4).getTextRange().getEndOffset()));
             assertEquals(":Option( :rov/nav/NavFix ) [#Some]",
-                stateAInlays.get(stateASlots.get(5).getTextRange().getEndOffset()));
+                stateAInlaysShort.get(stateASlots.get(5).getTextRange().getEndOffset()));
             assertEquals(":NavUnion [#2] (-> :BridgeNavFix -> :rov/nav/NavFix -> :Tuple)",
-                stateAInlays.get(stateASlots.get(6).getTextRange().getEndOffset()));
+                stateAInlaysShort.get(stateASlots.get(6).getTextRange().getEndOffset()));
             assertNull("Safeguard 2 (State A): Slot 8 E027 #HOME_WAYPOINT must suppress inlay hint",
-                stateAInlays.get(stateASlots.get(7).getTextRange().getEndOffset()));
+                stateAInlaysShort.get(stateASlots.get(7).getTextRange().getEndOffset()));
+
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(true);
+            Map<Integer, String> stateAInlaysFull = collectInlayMap(vfStateAE027);
+            assertEquals(":BridgeNavFix (-> :rov/nav/NavFix -> :Tuple)",
+                stateAInlaysFull.get(stateASlots.get(0).getTextRange().getEndOffset()));
+            assertEquals(":BridgeNavFix (-> :rov/nav/NavFix -> :Tuple)",
+                stateAInlaysFull.get(stateASlots.get(1).getTextRange().getEndOffset()));
+            assertEquals(":rov/units/DepthMeters (-> :Float)",
+                stateAInlaysFull.get(stateASlots.get(2).getTextRange().getEndOffset()));
+            assertEquals(":OptNav [#Some] (-> :BridgeNavFix -> :rov/nav/NavFix -> :Tuple)",
+                stateAInlaysFull.get(stateASlots.get(4).getTextRange().getEndOffset()));
+            assertEquals(":Option( :rov/nav/NavFix ) [#Some]",
+                stateAInlaysFull.get(stateASlots.get(5).getTextRange().getEndOffset()));
+            assertEquals(":NavUnion [#2] (-> :BridgeNavFix -> :rov/nav/NavFix -> :Tuple)",
+                stateAInlaysFull.get(stateASlots.get(6).getTextRange().getEndOffset()));
+            assertNull("Safeguard 2 (State A): Slot 8 E027 #HOME_WAYPOINT must suppress inlay hint",
+                stateAInlaysFull.get(stateASlots.get(7).getTextRange().getEndOffset()));
 
             assertMultiHopClickableSegmentsOnSlot1AndSlot5(stateASlots.get(0), stateASlots.get(4));
         } finally {
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(false);
             projSettings.getState().aliasExpansionMode = prevMode;
             projSettings.getState().showTypeHints = prevShow;
         }

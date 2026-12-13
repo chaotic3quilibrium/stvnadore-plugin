@@ -63,9 +63,10 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
 ### 2. Visual Inlay Badging & Per-Hop Navigation
 
 * **Unified Renamed `:use` Alias Trajectories**: Starts `:body` inlay badges at the local renamed `UseMapAlias` token across scalar, `:Enum`, temporal, algebraic sum, and composite slots (for example `:ValveMode (-> :cooling/manifold/CoolantValveMode -> :Enum)`) while collapsing unrenamed `#strip` and identity `:Port :Port` projections cleanly without duplicate hops.
+* **Scope-Verified Lexical Short Names & Full-FQNI Toggle**: Displays in-scope short nominal identifiers by default (`:JsonValue #6 (-> :JsonObject)`) whenever unambiguously bound via `:use [ ... { #strip } ]`, identity `UseMapAlias`, or same-`:package` co-location, falls back automatically to full canonical FQNIs when unimported or colliding (`E006`), preserves two-hop `UseMapAlias` traces, and supports **Always show full package paths (FQNIs) in nominal type hints** under **Settings | Editor | Inlay Hints | STVN | Type Inlay Hints** and **Settings | Languages & Frameworks | STVN**.
 * **Per-Hop `Ctrl+Click` Type Navigation**: Binds each nominal hop in an inlay badge independently so clicking `:ValveMode` jumps to the local `:use` alias declaration and clicking `:cooling/manifold/CoolantValveMode` jumps to the upstream `:package` `TypeDefinition`.
-* **Compiler-Inferred Variant Badges**: Annotates unbracketed literals with inferred variant tags (for example `"ready"` renders `:Option [#Some]`) and materializes the minimal sound explicit tag subset on click (avoiding redundant outer tags on heterogenous sum wrappers while preserving same-family capture safety).
-* **Closing Container Signatures**: Displays type signatures on closing delimiters (for example `):Tuple(:Int :String)`).
+* **Recursive Sum-Wrapped Container Descent & Variant Materialization**: Renders interior child inlays recursively across explicit, implicit, and mixed `:Union` (`#1..#N`), `:Option` (`#Some`/`#S`), and `:Either` (`#Left`/`#Right`/`#L`/`#R`) wrappers over `:Map`, `:Seq`, `:Set`, and `:Tuple` containers with a single unified closing-delimiter trajectory badge and 1-click `[#Tag]` materialization.
+* **Closing Container Signatures**: Displays type signatures on closing delimiters (for example `):Tuple(:Int :String)` and `}:JsonValue #6 (-> :JsonObject)`).
 
 ### 3. Sub-Token Precision Diagnostics
 
@@ -284,6 +285,7 @@ Settings
     └── STVN
         ├── [X] Use long-form variants for algebraic sum types (e.g., #Left instead of #L)
         ├── [X] Show type inlay hints in editor
+        ├── [ ] Always show full package paths (FQNIs) in nominal type hints (synced with Editor | Inlay Hints | STVN)
         ├── [X] Show type information on hover (Quick Doc)
         ├── [X] Enable redundant tag warnings (e.g., explicit #Some when implied)
         ├── [X] Enable tag form discrepancy warnings (e.g., #S vs #Some)

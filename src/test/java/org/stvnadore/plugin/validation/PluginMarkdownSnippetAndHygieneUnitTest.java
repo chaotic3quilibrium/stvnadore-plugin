@@ -265,7 +265,7 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
             }
         }
 
-        assertEquals(11, positiveCount, "Expected 11 positive ```stvn snippets across ij_stvnadore_plugin Markdown files");
+        assertEquals(13, positiveCount, "Expected 13 positive ```stvn snippets across ij_stvnadore_plugin Markdown files");
         assertEquals(3, negativeCount, "Expected 3 negative ```stvn snippets across ij_stvnadore_plugin Markdown files");
         assertTrue(failures.isEmpty(), "Plugin Markdown STVN snippet compilation failures:\n" + String.join("\n", failures));
     }
@@ -312,7 +312,7 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
             }
         }
 
-        assertEquals(27, totalMermaidBlocks, "Expected 27 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
+        assertEquals(28, totalMermaidBlocks, "Expected 28 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
         assertTrue(violations.isEmpty(), "Markdown prose/Mermaid hygiene violations:\n" + String.join("\n", violations));
     }
 

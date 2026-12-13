@@ -1,5 +1,8 @@
 package org.stvnadore.plugin.validation;
 
+import com.intellij.codeInsight.hints.InlayHintsSink;
+import com.intellij.codeInsight.hints.presentation.InlayPresentation;
+import com.intellij.codeInsight.hints.presentation.RootInlayPresentation;
 import com.intellij.codeInspection.LocalInspectionEP;
 import com.intellij.codeInspection.LocalInspectionTool;
 import com.intellij.lang.annotation.HighlightSeverity;
@@ -12,10 +15,13 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.TestActionEvent;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.plugin.actions.StvnExportHermeticSchemaCompactCasAction;
 import org.stvnadore.plugin.documentation.StvnDocumentationProvider;
 import org.stvnadore.plugin.hints.StvnInlayHintsCollector;
+import org.stvnadore.plugin.hints.StvnTypeInlayHintsProvider;
 import org.stvnadore.plugin.navigation.StvnGotoDeclarationHandler;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
 import org.stvnadore.plugin.settings.AliasExpansionMode;
@@ -31,6 +37,8 @@ import org.stvnadore.psi.ValueKeyword;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * End-to-end IntelliJ Platform regression suite covering Gauntlet v8 Batch 4
@@ -306,6 +314,84 @@ public final class StvnGauntletV8Batch4CrossFilePsiAndReorderDxTest extends Base
         assertInlayHintBadge(collector, innerSlots.get(0), ":satcom/uplink/FrameTag (-> :String)");
         assertInlayHintBadge(collector, innerSlots.get(1), ":satcom/uplink/UplinkFreqMhz (-> :Int)");
         assertInlayHintBadge(collector, innerSlots.get(2), ":DishAzimuth (-> :Int)");
+
+        // Verify actual StvnInlayHintsCollector output in both Short-Lexical (default) and Full-FQNI modes
+        try {
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(false);
+            Map<Integer, String> shortInlays = collectRenderedInlays(file10c);
+            String[] expectedShortOuterHints = {
+                ":DishAzimuth (-> :Int)",
+                ":PriorityLevel (-> :Enum)",
+                ":UplinkStationCode (-> :satcom/uplink/StationCode -> :String)",
+                ":StationCode (-> :String)",
+                ":UplinkStatus (-> :satcom/uplink/LinkStatus -> :Enum)",
+                ":RelayStatus (-> :satcom/relay/LinkStatus -> :Enum)",
+                ":ReleaseTag (-> :satcom/uplink/FirmwareRelease -> :String)",
+                ":FrameTag (-> :String)",
+                ":RelayHop"
+            };
+            for (int i = 0; i < expectedShortOuterHints.length; i++) {
+                assertEquals(expectedShortOuterHints[i], shortInlays.get(outerSlots.get(i).getTextRange().getEndOffset()));
+            }
+            assertEquals(":FrameTag (-> :String)", shortInlays.get(innerSlots.get(0).getTextRange().getEndOffset()));
+            assertEquals(":UplinkFreqMhz (-> :Int)", shortInlays.get(innerSlots.get(1).getTextRange().getEndOffset()));
+            assertEquals(":DishAzimuth (-> :Int)", shortInlays.get(innerSlots.get(2).getTextRange().getEndOffset()));
+
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(true);
+            Map<Integer, String> fullInlays = collectRenderedInlays(file10c);
+            for (int i = 0; i < expectedOuterHints.length; i++) {
+                assertEquals(expectedOuterHints[i], fullInlays.get(outerSlots.get(i).getTextRange().getEndOffset()));
+            }
+            assertEquals(":satcom/uplink/FrameTag (-> :String)", fullInlays.get(innerSlots.get(0).getTextRange().getEndOffset()));
+            assertEquals(":satcom/uplink/UplinkFreqMhz (-> :Int)", fullInlays.get(innerSlots.get(1).getTextRange().getEndOffset()));
+            assertEquals(":DishAzimuth (-> :Int)", fullInlays.get(innerSlots.get(2).getTextRange().getEndOffset()));
+        } finally {
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(false);
+        }
+    }
+
+    private Map<Integer, String> collectRenderedInlays(PsiFile file) {
+        Map<Integer, String> byOffset = new LinkedHashMap<>();
+        var liveCollector = new StvnInlayHintsCollector(myFixture.getEditor());
+        liveCollector.collect(file, myFixture.getEditor(), new InlayHintsSink() {
+            @Override
+            public void addInlineElement(
+                    int offset,
+                    boolean relatesToPrecedingText,
+                    @NotNull InlayPresentation presentation,
+                    boolean placeAtTheEndOfLine
+            ) {
+                byOffset.put(offset, presentation.toString());
+            }
+
+            @Override
+            public void addBlockElement(
+                    int offset,
+                    boolean relatesToPrecedingText,
+                    boolean showAbove,
+                    int priority,
+                    @NotNull InlayPresentation presentation
+            ) {
+            }
+
+            @Override
+            public void addInlineElement(
+                    int offset,
+                    @NotNull RootInlayPresentation<?> presentation,
+                    @Nullable com.intellij.codeInsight.hints.HorizontalConstraints constraints
+            ) {
+            }
+
+            @Override
+            public void addBlockElement(
+                    int logicalLine,
+                    boolean showAbove,
+                    @NotNull RootInlayPresentation<?> presentation,
+                    @Nullable com.intellij.codeInsight.hints.BlockConstraints constraints
+            ) {
+            }
+        });
+        return byOffset;
     }
 
     private static void assertInlayHintBadge(
