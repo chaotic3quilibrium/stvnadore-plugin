@@ -7,7 +7,6 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CustomShortcutSet;
-import com.intellij.openapi.actionSystem.KeyboardShortcut;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
@@ -20,15 +19,11 @@ import com.intellij.openapi.keymap.KeymapUtil;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.ui.JBPopupMenu;
 import com.intellij.openapi.ui.popup.JBPopup;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.TextRange;
-import com.intellij.openapi.util.io.FileUtil;
-import com.intellij.openapi.vfs.VfsUtilCore;
-import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.wm.IdeFocusManager;
 import com.intellij.openapi.wm.WindowManager;
 import com.intellij.psi.PsiDocumentManager;
@@ -36,7 +31,6 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.ui.DocumentAdapter;
-import com.intellij.ui.ScreenUtil;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
@@ -48,12 +42,13 @@ import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.plugin.StvnBundle;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
+import org.stvnadore.plugin.settings.StvnProjectSettings;
 import org.stvnadore.plugin.settings.StvnSettings;
 import org.stvnadore.psi.DefsEntry;
 import org.stvnadore.psi.PackageEnclosure;
@@ -69,26 +64,19 @@ import javax.swing.JComponent;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
-import javax.swing.JScrollBar;
-import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
-import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
 import javax.swing.table.JTableHeader;
-import javax.swing.text.BadLocationException;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
-import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -102,6 +90,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -140,12 +129,9 @@ public final class StvnNamespaceBrowserPopup {
     public static final KeyStroke PRELUDE_TOGGLE_KEYSTROKE =
         KeyStroke.getKeyStroke(KeyEvent.VK_P, InputEvent.ALT_DOWN_MASK);
 
-    private static final int MIN_POPUP_WIDTH_PX = 620;
-    private static final int MIN_POPUP_HEIGHT_PX = 260;
-    private static final int SCREEN_FIT_MARGIN_PX = 24;
-    private static final int DEFAULT_SCROLLBAR_RESERVE_PX = 16;
-    private static final int HIDPI_VIEWPORT_SAFETY_CUSHION_PX = 6;
-    private static final int CLOSED_LOOP_SHORTFALL_CUSHION_PX = 2;
+    /** Popup-scoped shortcut toggling {@code Direct :type references only} ({@code Alt+D} / {@code ⌥D}). */
+    public static final KeyStroke DIRECT_TYPE_TOGGLE_KEYSTROKE =
+        StvnPopupTableSupport.ALT_D_KEYSTROKE;
 
     private StvnNamespaceBrowserPopup() {
     }
@@ -184,6 +170,7 @@ public final class StvnNamespaceBrowserPopup {
      * @param panel                      outer popup container panel
      * @param table                      5-column symbol table
      * @param showPreludeCheckBox        prelude toggle checkbox
+     * @param directTypeOnlyCheckBox     Row 2 {@code Direct :type references only (Alt+D)} checkbox
      * @param filterField                live symbol filter field
      * @param scopeButtons               radio buttons keyed by {@link StvnNamespaceScope}
      * @param activeScopeRef             mutable reference tracking the currently selected scope
@@ -197,9 +184,11 @@ public final class StvnNamespaceBrowserPopup {
      * @param scopeShortcutActions       popup-scoped {@code Alt+1..3} {@link AnAction}s keyed by scope
      * @param filterFocusAction          popup-scoped {@code Alt+F} / {@code Ctrl+F} / {@code Meta+F} filter focus action
      * @param togglePreludeAction        popup-scoped {@code Alt+P} action toggling {@code showPreludeCheckBox}
+     * @param toggleDirectTypeOnlyAction popup-scoped {@code Alt+D} action toggling {@code directTypeOnlyCheckBox}
      * @param rightSizeAllUnlockedAction popup-scoped 2-stage {@code Alt+R} action right-sizing columns then fitting window
      * @param fitWindowToContentAction   popup-scoped 1-step {@code Alt+Shift+R} action fitting window to rows and columns
      * @param popupWindowBridgeRef       mutable reference to the active {@link PopupWindowBridge}
+     * @param initialAutoFitApplied      idempotent latch ensuring initial auto-water-fill runs at most once
      * @param northPanel                 structured 3-row header container panel
      * @param scrollPane                 scrollable viewport wrapping {@code table}
      * @param navigationHandlerRef       mutable callback invoked on {@code Enter} from {@code table} or {@code filterField}
@@ -211,6 +200,7 @@ public final class StvnNamespaceBrowserPopup {
         JPanel panel,
         JBTable table,
         JBCheckBox showPreludeCheckBox,
+        JBCheckBox directTypeOnlyCheckBox,
         SearchTextField filterField,
         Map<StvnNamespaceScope, JRadioButton> scopeButtons,
         AtomicReference<StvnNamespaceScope> activeScopeRef,
@@ -224,9 +214,11 @@ public final class StvnNamespaceBrowserPopup {
         Map<StvnNamespaceScope, AnAction> scopeShortcutActions,
         AnAction filterFocusAction,
         AnAction togglePreludeAction,
+        AnAction toggleDirectTypeOnlyAction,
         AnAction rightSizeAllUnlockedAction,
         AnAction fitWindowToContentAction,
         AtomicReference<@Nullable PopupWindowBridge> popupWindowBridgeRef,
+        AtomicBoolean initialAutoFitApplied,
         JPanel northPanel,
         JBScrollPane scrollPane,
         AtomicReference<Runnable> navigationHandlerRef,
@@ -250,6 +242,41 @@ public final class StvnNamespaceBrowserPopup {
          */
         public String fullScopeSummaryText() {
             return scopeSummaryPrefixLabel.getText() + " " + headerLabel.getText();
+        }
+
+        /**
+         * Executes the automatic initial {@code Alt+Shift+R} center-preserving water-fill column and window fit
+         * once both async snapshot collection and {@link PopupWindowBridge} screen realization are ready,
+         * skipping automatically if the user has already customized column widths.
+         *
+         * @return {@code true} if the initial water-fill fit is now applied
+         */
+        public boolean performInitialAutoFitIfReady() {
+            if (!analysisFuture.isDone() || analysisFuture.isCompletedExceptionally()) {
+                return false;
+            }
+            PopupWindowBridge bridge = popupWindowBridgeRef.get();
+            if (bridge == null || bridge.getCurrentBounds() == null) {
+                return false;
+            }
+            if (columnManager.hasUserCustomizedWidths()) {
+                initialAutoFitApplied.set(true);
+                return false;
+            }
+            if (!initialAutoFitApplied.compareAndSet(false, true)) {
+                return true;
+            }
+            StvnPopupTableSupport.fitPopupWindowToRowsAndColumns(
+                bridge,
+                panel,
+                northPanel,
+                null,
+                scrollPane,
+                table,
+                columnManager,
+                true
+            );
+            return true;
         }
 
         /**
@@ -359,7 +386,7 @@ public final class StvnNamespaceBrowserPopup {
      * @return constructed {@link BrowserContent} UI bundle
      */
     public static BrowserContent createBrowserContent(Project project, PsiFile file, StvnNamespaceScope scope) {
-        return createBrowserContent(project, file, scope, Disposer.newDisposable());
+        return createBrowserContent(project, file, scope, Disposer.newDisposable(), null, null);
     }
 
     /**
@@ -377,10 +404,43 @@ public final class StvnNamespaceBrowserPopup {
         StvnNamespaceScope initialScope,
         Disposable parentDisposable
     ) {
+        return createBrowserContent(project, file, initialScope, parentDisposable, null, null);
+    }
+
+    /**
+     * Constructs the interactive {@code STVN Namespace Dependencies} browser UI model pre-attached to an
+     * initial {@link PopupWindowBridge} so automatic initial {@code Alt+Shift+R} water-filling executes on load.
+     *
+     * @param project             active IntelliJ project
+     * @param file                source STVN file under inspection
+     * @param initialScope        requested initial scope
+     * @param parentDisposable    disposable governing popup-scoped actions and background read actions
+     * @param initialWindowBridge initial popup window geometry bridge, or {@code null}
+     * @return constructed {@link BrowserContent} UI bundle
+     */
+    public static BrowserContent createBrowserContent(
+        Project project,
+        PsiFile file,
+        StvnNamespaceScope initialScope,
+        Disposable parentDisposable,
+        @Nullable PopupWindowBridge initialWindowBridge
+    ) {
+        return createBrowserContent(project, file, initialScope, parentDisposable, initialWindowBridge, null);
+    }
+
+    static BrowserContent createBrowserContent(
+        Project project,
+        PsiFile file,
+        StvnNamespaceScope initialScope,
+        Disposable parentDisposable,
+        @Nullable PopupWindowBridge initialWindowBridge,
+        @Nullable Long overrideBodyTimeoutNanos
+    ) {
         var tableModel = new StvnNamespaceTableModel(new ArrayList<>());
         var activeScopeRef = new AtomicReference<>(initialScope);
         var snapshotRef = new AtomicReference<StvnNamespaceSymbolCollector.@Nullable StvnNamespaceSnapshot>(null);
-        var popupWindowBridgeRef = new AtomicReference<@Nullable PopupWindowBridge>(null);
+        var popupWindowBridgeRef = new AtomicReference<@Nullable PopupWindowBridge>(initialWindowBridge);
+        var initialAutoFitApplied = new AtomicBoolean(false);
         var columnManagerHolder = new StvnNamespaceColumnManager[1];
         var table = new JBTable(tableModel) {
             @Override
@@ -430,6 +490,7 @@ public final class StvnNamespaceBrowserPopup {
         var columnManager = new StvnNamespaceColumnManager(table, scrollPane, tableModel);
         columnManager.setActiveScopeSupplier(activeScopeRef::get);
         var stvnSettings = StvnSettings.getInstance(project);
+        var projSettings = StvnProjectSettings.getInstance(project);
         columnManager.setEllipsisSettingsSuppliers(
             stvnSettings::getBrowserEllipsisMode,
             stvnSettings::getBrowserPreservedSuffixChars
@@ -480,8 +541,8 @@ public final class StvnNamespaceBrowserPopup {
         }
         northPanel.add(strut1);
 
-        // Row 2: Flush-left bold "Scope:" + plain "<scope> — <scopeTitle> (<count> symbols...)" directly under File:
-        var summaryRow = new JPanel(new BorderLayout(JBUI.scale(8), 0));
+        // Row 2: Flush-left bold "Scope:" + plain "<scope> — <scopeTitle> (<count> symbols...)" + right-aligned Alt+D checkbox
+        var summaryRow = new JPanel(new BorderLayout(JBUI.scale(12), 0));
         summaryRow.setBorder(JBUI.Borders.empty());
         summaryRow.setAlignmentX(Component.LEFT_ALIGNMENT);
 
@@ -490,18 +551,32 @@ public final class StvnNamespaceBrowserPopup {
         scopeSummaryPanel.setBorder(JBUI.Borders.empty());
         scopeSummaryPanel.setOpaque(false);
 
+        boolean initialDirectTypeOnly = projSettings.isDefaultDirectTypeReferencesOnly();
+        String initialScopeTitle = resolveScopeDisplayTitle(initialScope, initialDirectTypeOnly);
         var scopeSummaryPrefixLabel = createBoldPrefixLabel(StvnBundle.message("stvn.browser.scope.label"));
         var headerLabel = createPlainHeaderValueLabel(
             StvnBundle.message(
                 "stvn.browser.header.scope.analyzing.value",
                 initialScope.getSectionKeyword(),
-                initialScope.getDisplayTitle()
+                initialScopeTitle
             )
         );
         scopeSummaryPanel.add(scopeSummaryPrefixLabel);
         scopeSummaryPanel.add(Box.createHorizontalStrut(JBUI.scale(4)));
         scopeSummaryPanel.add(headerLabel);
         summaryRow.add(scopeSummaryPanel, BorderLayout.WEST);
+
+        var directTypeOnlyCheckBox = new JBCheckBox(resolveDirectTypeCheckboxText(), initialDirectTypeOnly);
+        directTypeOnlyCheckBox.putClientProperty("html.disable", Boolean.TRUE);
+        directTypeOnlyCheckBox.putClientProperty(MnemonicHelper.DISABLE_MNEMONIC_PROCESSING, Boolean.TRUE);
+        directTypeOnlyCheckBox.setFont(JBFont.label().asPlain());
+        directTypeOnlyCheckBox.setMnemonic(0);
+        directTypeOnlyCheckBox.setToolTipText(
+            resolveDirectTypeCheckboxTooltip(true, initialScope == StvnNamespaceScope.TYPE)
+        );
+        directTypeOnlyCheckBox.setEnabled(false);
+        summaryRow.add(directTypeOnlyCheckBox, BorderLayout.EAST);
+
         northPanel.add(summaryRow);
         Component strut2 = Box.createVerticalStrut(JBUI.scale(4));
         if (strut2 instanceof JComponent jc2) {
@@ -560,10 +635,18 @@ public final class StvnNamespaceBrowserPopup {
             }
             StvnNamespaceScope currentScope = activeScopeRef.get();
             boolean showPrelude = showPreludeCheckBox.isSelected();
+            boolean directTypeOnly = directTypeOnlyCheckBox.isSelected();
             String filterText = filterField.getText().trim();
 
-            List<StvnNamespaceSymbolEntry> baseEntries = snapshot.entriesByScope()
-                .getOrDefault(currentScope, List.of());
+            boolean typeOptionEnabled = snapshot.hasTypeSection() && currentScope == StvnNamespaceScope.TYPE;
+            directTypeOnlyCheckBox.setEnabled(typeOptionEnabled);
+            directTypeOnlyCheckBox.setToolTipText(
+                resolveDirectTypeCheckboxTooltip(snapshot.hasTypeSection(), currentScope == StvnNamespaceScope.TYPE)
+            );
+
+            List<StvnNamespaceSymbolEntry> baseEntries = currentScope == StvnNamespaceScope.TYPE
+                ? snapshot.typeEntries(directTypeOnly)
+                : snapshot.entriesByScope().getOrDefault(currentScope, List.of());
             List<StvnNamespaceSymbolEntry> combined = mergeWithPrelude(baseEntries, snapshot.preludeEntries(), showPrelude);
             List<StvnNamespaceSymbolEntry> filtered = applyFilterQuery(combined, filterText);
 
@@ -575,9 +658,27 @@ public final class StvnNamespaceBrowserPopup {
                 }
                 selectAndScrollTableRow(table, targetViewRow);
             }
+
+            boolean showBodyTimeoutNotice = currentScope == StvnNamespaceScope.BODY && snapshot.bodyClosureTimedOut();
             headerLabel.setText(formatScopeSummaryValueText(
-                currentScope, filtered.size(), combined.size(), showPrelude, !filterText.isEmpty()
+                currentScope,
+                directTypeOnly,
+                filtered.size(),
+                combined.size(),
+                showPrelude,
+                !filterText.isEmpty(),
+                showBodyTimeoutNotice,
+                snapshot.bodyClosureTimeoutMs()
             ));
+            String timeoutTooltip = showBodyTimeoutNotice
+                ? StvnBundle.message(
+                    "stvn.browser.header.body.timeout.tooltip",
+                    Integer.toString(snapshot.bodyClosureTimeoutMs())
+                )
+                : null;
+            scopeSummaryPrefixLabel.setToolTipText(timeoutTooltip);
+            headerLabel.setToolTipText(timeoutTooltip);
+            scopeSummaryPanel.setToolTipText(timeoutTooltip);
         };
 
         Consumer<StvnNamespaceScope> trySwitchScope = targetScope -> {
@@ -645,6 +746,12 @@ public final class StvnNamespaceBrowserPopup {
             }
             showPreludeCheckBox.doClick(0);
         };
+        Runnable toggleDirectTypeRunnable = () -> {
+            if (snapshotRef.get() == null || !directTypeOnlyCheckBox.isEnabled()) {
+                return;
+            }
+            directTypeOnlyCheckBox.doClick(0);
+        };
 
         AnAction filterFocusAction = StvnPopupTableSupport.registerFilterFocusShortcuts(
             panel,
@@ -658,6 +765,13 @@ public final class StvnNamespaceBrowserPopup {
             "stvn.browser.prelude.toggle",
             togglePreludeRunnable,
             PRELUDE_TOGGLE_KEYSTROKE
+        );
+        AnAction toggleDirectTypeOnlyAction = StvnPopupTableSupport.registerPopupKeyShortcuts(
+            panel,
+            parentDisposable,
+            "stvn.browser.directType.toggle",
+            toggleDirectTypeRunnable,
+            DIRECT_TYPE_TOGGLE_KEYSTROKE
         );
         AnAction rightSizeAllUnlockedAction = StvnPopupTableSupport.registerPopupKeyShortcuts(
             panel,
@@ -685,9 +799,10 @@ public final class StvnNamespaceBrowserPopup {
             navigateToSymbol(project, file, entry);
         });
 
-        List<Component> nonEditorComponents = new ArrayList<>(scopeButtons.size() + 2);
+        List<Component> nonEditorComponents = new ArrayList<>(scopeButtons.size() + 3);
         nonEditorComponents.addAll(scopeButtons.values());
         nonEditorComponents.add(showPreludeCheckBox);
+        nonEditorComponents.add(directTypeOnlyCheckBox);
         nonEditorComponents.add(panel);
         StvnPopupTableSupport.installTypeAnywhereAndNavigationListeners(
             table,
@@ -698,6 +813,7 @@ public final class StvnNamespaceBrowserPopup {
         );
 
         showPreludeCheckBox.addActionListener(e -> refreshView.run());
+        directTypeOnlyCheckBox.addActionListener(e -> refreshView.run());
 
         filterField.addDocumentListener(new DocumentAdapter() {
             @Override
@@ -710,7 +826,17 @@ public final class StvnNamespaceBrowserPopup {
 
         var promise = ReadAction.nonBlocking(() -> {
             ProgressManager.checkCanceled();
-            return StvnNamespaceSymbolCollector.collectSnapshot(project, file);
+            int configuredTimeoutMs = StvnProjectSettings.getInstance(project).getBodyClosureTimeoutMs();
+            long effectiveTimeoutNanos = overrideBodyTimeoutNanos != null
+                ? overrideBodyTimeoutNanos
+                : TimeUnit.MILLISECONDS.toNanos(configuredTimeoutMs);
+            return StvnNamespaceSymbolCollector.collectSnapshot(
+                project,
+                file,
+                effectiveTimeoutNanos,
+                configuredTimeoutMs,
+                null
+            );
         })
         .inSmartMode(project)
         .expireWith(parentDisposable)
@@ -741,10 +867,15 @@ public final class StvnNamespaceBrowserPopup {
             filterField.setEnabled(true);
 
             refreshView.run();
-            columnManager.applyInitialContentWidthsIfUnmodified();
-            columnManager.markInitialSnapshotComplete();
             loadingPanel.stopLoading();
             analysisFuture.complete(snapshot);
+
+            var bc = contentHolder[0];
+            boolean autoFitted = bc != null && bc.performInitialAutoFitIfReady();
+            if (!autoFitted) {
+                columnManager.applyInitialContentWidthsIfUnmodified();
+            }
+            columnManager.markInitialSnapshotComplete();
         })
         .submit(AppExecutorUtil.getAppExecutorService());
 
@@ -754,6 +885,7 @@ public final class StvnNamespaceBrowserPopup {
             panel,
             table,
             showPreludeCheckBox,
+            directTypeOnlyCheckBox,
             filterField,
             Map.copyOf(scopeButtons),
             activeScopeRef,
@@ -767,9 +899,11 @@ public final class StvnNamespaceBrowserPopup {
             Map.copyOf(scopeShortcutActions),
             filterFocusAction,
             togglePreludeAction,
+            toggleDirectTypeOnlyAction,
             rightSizeAllUnlockedAction,
             fitWindowToContentAction,
             popupWindowBridgeRef,
+            initialAutoFitApplied,
             northPanel,
             scrollPane,
             navigationHandlerRef,
@@ -822,6 +956,44 @@ public final class StvnNamespaceBrowserPopup {
         return StvnBundle.message("stvn.browser.prelude.tooltip", resolvePreludeShortcutText());
     }
 
+    /**
+     * Returns the platform-formatted shortcut text for {@link #DIRECT_TYPE_TOGGLE_KEYSTROKE}
+     * (for example {@code "Alt+D"} on Windows/Linux or {@code "⌥D"} on macOS).
+     *
+     * @return non-empty shortcut label
+     */
+    public static String resolveDirectTypeShortcutText() {
+        String text = KeymapUtil.getKeystrokeText(DIRECT_TYPE_TOGGLE_KEYSTROKE);
+        return text.isEmpty() ? "Alt+D" : text;
+    }
+
+    /**
+     * Returns the localized checkbox caption for {@code Direct :type references only} including the
+     * platform-formatted {@code Alt+D} shortcut hint.
+     *
+     * @return checkbox caption text
+     */
+    public static String resolveDirectTypeCheckboxText() {
+        return StvnBundle.message("stvn.browser.directType.checkbox", resolveDirectTypeShortcutText());
+    }
+
+    /**
+     * Returns the scope-sensitive STE hover tooltip for the {@code Direct :type references only} checkbox.
+     *
+     * @param hasTypeSection  {@code true} when the document declares a primary root {@code :type} section
+     * @param typeScopeActive {@code true} when {@code Scope: :type} is currently active
+     * @return localized STE hover tooltip text
+     */
+    public static String resolveDirectTypeCheckboxTooltip(boolean hasTypeSection, boolean typeScopeActive) {
+        if (!hasTypeSection) {
+            return StvnBundle.message("stvn.browser.directType.tooltip.noTypeSection");
+        }
+        if (typeScopeActive) {
+            return StvnBundle.message("stvn.browser.directType.tooltip.enabled", resolveDirectTypeShortcutText());
+        }
+        return StvnBundle.message("stvn.browser.directType.tooltip.inactiveScope", resolveDirectTypeShortcutText());
+    }
+
     static String resolveFileTooltipPath(Project project, PsiFile file) {
         return StvnPopupTableSupport.resolveFileTooltipPath(project, file);
     }
@@ -832,6 +1004,13 @@ public final class StvnNamespaceBrowserPopup {
             case TYPE -> ENABLED_TYPE_SCOPE_TOOLTIP;
             case BODY -> ENABLED_BODY_SCOPE_TOOLTIP;
         };
+    }
+
+    private static String resolveScopeDisplayTitle(StvnNamespaceScope scope, boolean directTypeOnly) {
+        if (scope == StvnNamespaceScope.TYPE && directTypeOnly) {
+            return StvnBundle.message("stvn.browser.scope.type.direct.title");
+        }
+        return scope.getDisplayTitle();
     }
 
     private static AnAction registerScopeShortcut(
@@ -894,10 +1073,13 @@ public final class StvnNamespaceBrowserPopup {
 
     private static String formatScopeSummaryValueText(
         StvnNamespaceScope scope,
+        boolean directTypeOnly,
         int visibleCount,
         int totalInScopeCount,
         boolean preludeEnabled,
-        boolean filterActive
+        boolean filterActive,
+        boolean showBodyTimeoutNotice,
+        int bodyTimeoutMs
     ) {
         String countPart = filterActive
             ? StvnBundle.message(
@@ -907,12 +1089,15 @@ public final class StvnNamespaceBrowserPopup {
             )
             : StvnBundle.message("stvn.browser.header.symbols.total", Integer.toString(visibleCount));
         String preludePart = preludeEnabled ? StvnBundle.message("stvn.browser.header.prelude.suffix") : "";
+        String timeoutPart = showBodyTimeoutNotice
+            ? StvnBundle.message("stvn.browser.header.body.timeout.suffix", Integer.toString(bodyTimeoutMs))
+            : "";
         return StvnBundle.message(
             "stvn.browser.header.scope.summary.value",
             scope.getSectionKeyword(),
-            scope.getDisplayTitle(),
+            resolveScopeDisplayTitle(scope, directTypeOnly),
             countPart,
-            preludePart
+            preludePart + timeoutPart
         );
     }
 
@@ -934,6 +1119,10 @@ public final class StvnNamespaceBrowserPopup {
                 merged.add(pe);
             }
         }
+        merged.sort(
+            Comparator.comparingInt(StvnNamespaceSymbolEntry::useDepth)
+                .thenComparing(StvnNamespaceSymbolEntry::isPrelude)
+        );
         return List.copyOf(merged);
     }
 
@@ -1061,6 +1250,8 @@ public final class StvnNamespaceBrowserPopup {
         popupRef[0] = popup;
         content.popupWindowBridgeRef().set(StvnPopupTableSupport.createJbPopupWindowBridge(popup, panel));
         popup.showInFocusCenter();
+        content.performInitialAutoFitIfReady();
+        SwingUtilities.invokeLater(content::performInitialAutoFitIfReady);
     }
 
     private static void showContextMenu(
@@ -1252,7 +1443,7 @@ public final class StvnNamespaceBrowserPopup {
             return true;
         }
         int lastSlash = name.lastIndexOf('/');
-        return lastSlash >= 0 && lastSlash + 1 < name.length() && name.charAt(lastSlash + 1) == '#';
+        return lastSlash >= 0 && lastSlash + 1 < name.length() && name.charAt(lastSlash + 1) == StvnVocabulary.SIGIL_VALUE.charAt(0);
     }
 
     static String resolveCanonicalFqni(StvnNamespaceSymbolEntry entry) {
@@ -1267,7 +1458,7 @@ public final class StvnNamespaceBrowserPopup {
                     raw = StvnVocabulary.SIGIL_VALUE + raw.substring(1);
                 }
                 int lastSlash = raw.lastIndexOf('/');
-                if (lastSlash >= 0 && lastSlash + 1 < raw.length() && raw.charAt(lastSlash + 1) == '#') {
+                if (lastSlash >= 0 && lastSlash + 1 < raw.length() && raw.charAt(lastSlash + 1) == StvnVocabulary.SIGIL_VALUE.charAt(0)) {
                     return raw.substring(0, lastSlash + 1) + raw.substring(lastSlash + 2);
                 }
                 return raw;

@@ -269,7 +269,16 @@ public final class StvnNamespaceColumnManager {
     }
 
     /**
-     * Returns {@code true} when every unlocked column is already within {@code ±1px} of its target
+     * Returns whether the user has manually resized, locked/unlocked, or right-sized any column.
+     *
+     * @return {@code true} if column widths were customized after table construction
+     */
+    public boolean hasUserCustomizedWidths() {
+        return userCustomizedWidths;
+    }
+
+    /**
+     * Returns {@code true} when every unlocked column is already within {@code +-1px} of its target
      * right-sized pixel width (or when zero columns are unlocked).
      *
      * @return {@code true} if no unlocked column requires horizontal right-sizing
@@ -535,7 +544,7 @@ public final class StvnNamespaceColumnManager {
     }
 
     /**
-     * Resolves the dynamic scope-aware header tooltip when hovering the {@code Use Depth} column
+     * Resolves the constructive VOP grounding header tooltip when hovering the {@code Use Depth} column
      * header ({@link StvnNamespaceTableModel#COL_USE_DEPTH}), returning {@code null} for all other headers.
      *
      * @param headerPoint point in {@link JTableHeader} coordinates
@@ -563,9 +572,7 @@ public final class StvnNamespaceColumnManager {
     }
 
     static String resolveUseDepthHeaderTooltip(StvnNamespaceScope activeScope) {
-        return activeScope == StvnNamespaceScope.DEFS
-            ? StvnBundle.message("stvn.browser.column.useDepth.tooltip.defs")
-            : StvnBundle.message("stvn.browser.column.useDepth.tooltip.reachability");
+        return StvnBundle.message("stvn.browser.column.useDepth.tooltip.defs");
     }
 
     /**

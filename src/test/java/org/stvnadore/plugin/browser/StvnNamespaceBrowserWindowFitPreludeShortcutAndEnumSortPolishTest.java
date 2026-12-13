@@ -500,11 +500,11 @@ public final class StvnNamespaceBrowserWindowFitPreludeShortcutAndEnumSortPolish
             JLabel depthHdrType = (JLabel) header.getDefaultRenderer()
                 .getTableCellRendererComponent(ui.table(), depthCol.getHeaderValue(), false, false, -1, 4);
             assertEquals(
-                StvnBundle.message("stvn.browser.column.useDepth.tooltip.reachability"),
+                StvnBundle.message("stvn.browser.column.useDepth.tooltip.defs"),
                 depthHdrType.getToolTipText()
             );
             assertEquals(
-                StvnBundle.message("stvn.browser.column.useDepth.tooltip.reachability"),
+                StvnBundle.message("stvn.browser.column.useDepth.tooltip.defs"),
                 header.getToolTipText(new MouseEvent(header, MouseEvent.MOUSE_MOVED, 0L, 0, col4Center.x, col4Center.y, 0, false))
             );
 

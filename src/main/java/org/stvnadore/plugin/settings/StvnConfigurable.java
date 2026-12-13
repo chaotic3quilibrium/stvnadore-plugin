@@ -61,6 +61,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
     private @Nullable ComboBox<NamespaceEllipsisMode> browserEllipsisModeComboBox;
     private @Nullable JBIntSpinner browserSuffixLengthSpinner;
     private @Nullable JLabel browserSuffixLengthLabel;
+    private @Nullable JCheckBox defaultDirectTypeReferencesOnlyCheckBox;
+    private @Nullable JBIntSpinner bodyClosureTimeoutSpinner;
     private @Nullable JTextArea templateStvnArea;
     private @Nullable JTextArea templateStvnIArea;
     private @Nullable JTextArea templateStvnDArea;
@@ -306,6 +308,32 @@ public final class StvnConfigurable implements SearchableConfigurable {
             suffixLabel.setEnabled(middle);
             suffixSpinner.setEnabled(middle);
         });
+
+        browserBorderPanel.add(javax.swing.Box.createVerticalStrut(JBUI.scale(6)));
+        var directTypeDefaultCb = new JCheckBox(StvnBundle.message("stvn.settings.browser.directTypeDefault.checkbox"));
+        directTypeDefaultCb.setToolTipText(StvnBundle.message("stvn.settings.browser.directTypeDefault.tooltip"));
+        directTypeDefaultCb.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        browserBorderPanel.add(directTypeDefaultCb);
+
+        browserBorderPanel.add(javax.swing.Box.createVerticalStrut(JBUI.scale(6)));
+        var bodyTimeoutRow = new JPanel();
+        bodyTimeoutRow.setLayout(new javax.swing.BoxLayout(bodyTimeoutRow, javax.swing.BoxLayout.X_AXIS));
+        bodyTimeoutRow.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        var bodyTimeoutLabel = new JLabel(StvnBundle.message("stvn.settings.browser.bodyTimeout.label"));
+        bodyTimeoutLabel.setToolTipText(StvnBundle.message("stvn.settings.browser.bodyTimeout.tooltip"));
+        var bodyTimeoutSpin = new JBIntSpinner(
+            StvnProjectSettings.DEFAULT_BODY_CLOSURE_TIMEOUT_MS,
+            StvnProjectSettings.MIN_BODY_CLOSURE_TIMEOUT_MS,
+            StvnProjectSettings.MAX_BODY_CLOSURE_TIMEOUT_MS,
+            50
+        );
+        bodyTimeoutSpin.setToolTipText(StvnBundle.message("stvn.settings.browser.bodyTimeout.tooltip"));
+        bodyTimeoutSpin.setMaximumSize(bodyTimeoutSpin.getPreferredSize());
+        bodyTimeoutRow.add(bodyTimeoutLabel);
+        bodyTimeoutRow.add(javax.swing.Box.createHorizontalStrut(JBUI.scale(8)));
+        bodyTimeoutRow.add(bodyTimeoutSpin);
+        bodyTimeoutRow.add(javax.swing.Box.createHorizontalGlue());
+        browserBorderPanel.add(bodyTimeoutRow);
         panel.add(browserBorderPanel);
 
         panel.add(javax.swing.Box.createVerticalStrut(15));
@@ -349,6 +377,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         browserEllipsisModeComboBox = ellipsisCombo;
         browserSuffixLengthSpinner = suffixSpinner;
         browserSuffixLengthLabel = suffixLabel;
+        defaultDirectTypeReferencesOnlyCheckBox = directTypeDefaultCb;
+        bodyClosureTimeoutSpinner = bodyTimeoutSpin;
         templateStvnArea = areaStvn;
         templateStvnIArea = areaStvnI;
         templateStvnDArea = areaStvnD;
@@ -382,12 +412,15 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var payloadWrapCombo = payloadNestedWrapPolicyComboBox;
         var ellipsisCombo = browserEllipsisModeComboBox;
         var suffixSpinner = browserSuffixLengthSpinner;
+        var directTypeCb = defaultDirectTypeReferencesOnlyCheckBox;
+        var bodyTimeoutSpin = bodyClosureTimeoutSpinner;
 
         if (cb1 == null || cb2 == null || cb2Fqni == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
                 || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
-                || ellipsisCombo == null || suffixSpinner == null) {
+                || ellipsisCombo == null || suffixSpinner == null
+                || directTypeCb == null || bodyTimeoutSpin == null) {
             return false;
         }
 
@@ -410,6 +443,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
             StvnSettings.State.MIN_BROWSER_PRESERVED_SUFFIX_CHARS,
             StvnSettings.State.MAX_BROWSER_PRESERVED_SUFFIX_CHARS
         );
+        int clampedBodyTimeoutVal = StvnProjectSettings.clampBodyClosureTimeoutMs(bodyTimeoutSpin.getNumber());
 
         return templatesModified ||
                cb1.isSelected() != settings.getState().useLongFormSumTypes ||
@@ -433,6 +467,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
                payloadWrapCombo.getSelectedItem() != settings.getState().payloadNestedWrapPolicy ||
                ellipsisCombo.getSelectedItem() != settings.getBrowserEllipsisMode() ||
                clampedSpinnerVal != settings.getBrowserPreservedSuffixChars() ||
+               directTypeCb.isSelected() != projSettings.isDefaultDirectTypeReferencesOnly() ||
+               clampedBodyTimeoutVal != projSettings.getBodyClosureTimeoutMs() ||
                aliasCombo.getSelectedItem() != projSettings.getState().aliasExpansionMode;
     }
 
@@ -460,12 +496,15 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var payloadWrapCombo = payloadNestedWrapPolicyComboBox;
         var ellipsisCombo = browserEllipsisModeComboBox;
         var suffixSpinner = browserSuffixLengthSpinner;
+        var directTypeCb = defaultDirectTypeReferencesOnlyCheckBox;
+        var bodyTimeoutSpin = bodyClosureTimeoutSpinner;
 
         if (cb1 == null || cb2 == null || cb2Fqni == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
                 || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
-                || ellipsisCombo == null || suffixSpinner == null) {
+                || ellipsisCombo == null || suffixSpinner == null
+                || directTypeCb == null || bodyTimeoutSpin == null) {
             return;
         }
 
@@ -518,6 +557,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
             StvnSettings.State.MIN_BROWSER_PRESERVED_SUFFIX_CHARS,
             StvnSettings.State.MAX_BROWSER_PRESERVED_SUFFIX_CHARS
         );
+        projSettings.setDefaultDirectTypeReferencesOnly(directTypeCb.isSelected());
+        projSettings.setBodyClosureTimeoutMs(bodyTimeoutSpin.getNumber());
 
         var a1 = templateStvnArea;
         var a2 = templateStvnIArea;
@@ -558,12 +599,15 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var ellipsisCombo = browserEllipsisModeComboBox;
         var suffixSpinner = browserSuffixLengthSpinner;
         var suffixLabel = browserSuffixLengthLabel;
+        var directTypeCb = defaultDirectTypeReferencesOnlyCheckBox;
+        var bodyTimeoutSpin = bodyClosureTimeoutSpinner;
 
         if (cb1 == null || cb2 == null || cb2Fqni == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
                 || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
-                || ellipsisCombo == null || suffixSpinner == null) {
+                || ellipsisCombo == null || suffixSpinner == null
+                || directTypeCb == null || bodyTimeoutSpin == null) {
             return;
         }
 
@@ -598,6 +642,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         if (suffixLabel != null) {
             suffixLabel.setEnabled(middle);
         }
+        directTypeCb.setSelected(projSettings.isDefaultDirectTypeReferencesOnly());
+        bodyTimeoutSpin.setNumber(projSettings.getBodyClosureTimeoutMs());
 
         var a1 = templateStvnArea;
         var a2 = templateStvnIArea;
@@ -637,6 +683,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
         browserEllipsisModeComboBox = null;
         browserSuffixLengthSpinner = null;
         browserSuffixLengthLabel = null;
+        defaultDirectTypeReferencesOnlyCheckBox = null;
+        bodyClosureTimeoutSpinner = null;
         templateStvnArea = null;
         templateStvnIArea = null;
         templateStvnDArea = null;
