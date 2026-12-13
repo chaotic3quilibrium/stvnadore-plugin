@@ -51,6 +51,8 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
         StvnVocabulary.SIGIL_TYPIC + "[a-zA-Z_][a-zA-Z0-9_]*(?:/[a-zA-Z_][a-zA-Z0-9_]*)*"
     );
 
+    private final boolean showFullFqni;
+
     /**
      * Associates a displayed {@code :Type} token inside an inlay badge with its navigable PSI declaration target.
      *
@@ -77,12 +79,23 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
     }
 
     /**
-     * Constructs a hints collector for the specified editor.
+     * Constructs a hints collector for the specified editor using the active persisted {@code showFullFqni} preference.
      *
      * @param editor the active text editor
      */
     public StvnInlayHintsCollector(Editor editor) {
+        this(editor, StvnTypeInlayHintsProvider.isShowFullFqniEnabled());
+    }
+
+    /**
+     * Constructs a hints collector for the specified editor and nominal identifier display mode.
+     *
+     * @param editor       the active text editor
+     * @param showFullFqni {@code true} to always render full canonical FQNIs; {@code false} to prefer in-scope short names
+     */
+    public StvnInlayHintsCollector(Editor editor, boolean showFullFqni) {
         super(editor);
+        this.showFullFqni = showFullFqni;
     }
 
     @Override
@@ -103,6 +116,9 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
                         if (StvnTypeInferenceHelper.isInnerChildOfAlgebraicContainer(valueElement)) {
                             return;
                         }
+                        if (StvnTypeInferenceHelper.hasIncompatibleEnclosingContainer(valueElement)) {
+                            return;
+                        }
 
                         var coreNode = StvnTypeResolver.resolveCoreValue(valueElement);
                         if (coreNode instanceof org.stvnadore.core.ir.StvnValue.StvnErrorValue err) {
@@ -120,7 +136,12 @@ public final class StvnInlayHintsCollector extends FactoryInlayHintsCollector {
                         if (finalLabel != null && !finalLabel.isEmpty()) {
                             var projSettings = StvnProjectSettings.getInstance(valueElement.getProject());
                             var mode = projSettings != null ? projSettings.getState().aliasExpansionMode : AliasExpansionMode.FULL;
-                            var formatted = StvnTypePresentationUtil.formatAliasChain(finalLabel, mode);
+                            var displayLabel = StvnTypeResolver.formatInlayBadgeNominalIdentifiers(
+                                valueElement,
+                                finalLabel,
+                                showFullFqni
+                            );
+                            var formatted = StvnTypePresentationUtil.formatAliasChain(displayLabel, mode);
                             if (formatted.isPresent()) {
                                 var offset = StvnTypeInferenceHelper.calculateInlayBadgeOffset(valueElement, coreNode);
                                 var presentation = buildInlayPresentation(valueElement, formatted.get());

@@ -306,6 +306,63 @@ Transitive subset derivations resolve back to the root `:Enum` declaration autom
 | `:Payload :Union(:Int :String :Boolean)`      | `#1 100`      | `:Payload #1 (-> :Int)`              | Explicit `:Union` branch `#1`          |
 | `:Payload :Union(:Int :String :Boolean)`      | `"data"`      | `:Payload [#2] (-> :String)`         | Rule C inferred `:Union` branch `#2`   |
 
+* **Recursive Explicit & Mixed Sum-Wrapped Container Descent:** When an explicit or mixed sum wrapper (`#1..#N`, `#Some`/`#S`, `#Left`/`#Right`/`#L`/`#R`) wraps a composite container (`:Map`, `:Seq`, `:Set`, or `:Tuple`), `StvnInlayHintsCollector` emits one unified outer trajectory badge on the closing delimiter (`}`, `]`, or `)`) while descending recursively to render every interior key, value, and element inlay:
+
+```stvn
+// rfc8259_json.json_schema.stvn_d
+{
+  :meta {
+    #name "rfc8259_json"
+    #domain "json_schema"
+    #kind #DEFS
+  }
+  :defs {
+    :package :org/ietf/rfc8259/json {
+      :JsonNull    :Enum[#NULL]
+      :JsonBoolean :Boolean
+      :JsonInt     { #size 54 } :Int
+      :JsonFloat   :Float
+      :JsonString  :String
+      :JsonObject  :Map(:JsonString :JsonValue)
+      :JsonArray   :Seq(:JsonValue)
+      :JsonValue   :Union(
+        :JsonNull
+        :JsonBoolean
+        :JsonInt
+        :JsonFloat
+        :JsonString
+        :JsonObject
+        :JsonArray
+      )
+    }
+  }
+}
+```
+
+```stvn
+// post_6_json_in_stvn.json.stvn_i
+{
+  :meta {
+    #name "post_6_json_in_stvn"
+    #domain "json"
+    #kind #BODY_INCLUDE
+  }
+  :defs {
+    :include [ "rfc8259_json.json_schema.stvn_d" ]
+    :use [ :org/ietf/rfc8259/json { #strip } ]
+  }
+  :type :JsonValue
+  :body #6 {
+    ["format" "STVN"]
+    ["version" "2.0.0"]
+    ["typed" #TRUE]
+    ["legacy" #NULL]
+    ["mixed" #7 ["text" 42 3.14 #FALSE]]
+    ["metadata" #6 { ["epoch_ms" 1773579600000] ["rating" 4.95] }]
+  }
+}
+```
+
 ---
 
 ### 3.2 Unified Renamed `:use` Alias Head Hops & Per-Hop `Ctrl+Click` Navigation
@@ -350,7 +407,7 @@ When a document imports a packaged type via a renamed `UseMapAlias` (`localSimpl
 ```
 
 * **Per-Hop `Ctrl+Click` Navigation:** Clicking `:ValveMode` in the inlay badge jumps to `:ValveMode` inside `:use`; clicking `:cooling/manifold/CoolantValveMode` jumps directly to `:CoolantValveMode` inside `:package :cooling/manifold` (or its external `.stvn_d` / `.stvn_di` file).
-* **Zero Duplicate-Hop Stutter:** Unrenamed `{ #strip }` imports (`:neutrino/optics/Photoelectrons (-> :Int)`) and identity `:Port :Port` projections (`:Port` for Prelude `:org/stvnadore/prelude/Port`) omit redundant head hops.
+* **Scope-Verified `#strip` Shortening & Zero Duplicate-Hop Stutter:** Unrenamed `{ #strip }` imports render concise in-scope short names by default (`:Photoelectrons (-> :Int)`, or `:neutrino/optics/Photoelectrons (-> :Int)` when **Always show full package paths (FQNIs) in nominal type hints** is enabled) and identity `:Port :Port` projections (`:Port` for Prelude `:org/stvnadore/prelude/Port`) omit redundant head hops, while unimported or colliding (`E006`) FQNIs fall back automatically to full canonical paths.
 
 ---
 
@@ -394,6 +451,10 @@ Multi-line composite literals project closing delimiter signatures (`):ManifoldR
 * `ALIAS_TO_BASE`: `:ValveMode (-> ... -> :Enum)`
 * `SYMBOL_ONLY`: `:ValveMode`
 * `NONE`: Base constructor hints only
+
+Configure package-prefix qualification across all five expansion modes via **Settings | Editor | Inlay Hints | STVN | Type Inlay Hints | Always show full package paths (FQNIs) in nominal type hints** (synchronized with **Settings | Languages & Frameworks | STVN**):
+* **Unchecked (Default — Prefer In-Scope Short Names):** Displays `:TypeName` whenever `:pkg/path/TypeName` is unambiguously bound as `:TypeName` at the active PSI lexical scope via `:use [ ... { #strip } ]`, an identity `UseMapAlias` (`{ :JsonValue :JsonValue }`), or same-`:package` co-location (`:JsonValue #6 (-> :JsonObject)`), while preserving two-hop renamed `UseMapAlias` traces (`:ValveMode (-> :cooling/manifold/CoolantValveMode -> :Enum)`) and falling back to full canonical FQNIs when unimported or colliding.
+* **Checked (Always Show Full FQNIs):** Displays full canonical FQNIs on every nominal hop (`:org/ietf/rfc8259/json/JsonValue #6 (-> :org/ietf/rfc8259/json/JsonObject)`). Toggling the checkbox refreshes open editors immediately without reopening files, and `Ctrl+Click` on every nominal hop resolves to the exact same `TypeDefinition` or `UseMapAlias` declaration in both display modes.
 
 ---
 

@@ -48,6 +48,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -73,6 +74,10 @@ public final class StvnTypeResolver {
 
     private static final Pattern CONSTRAINT_VIOLATION_TARGET_PATTERN =
         Pattern.compile("^Constraint violation \\(([^)]+)\\):");
+
+    private static final Pattern INLAY_TYPIC_TOKEN_PATTERN = Pattern.compile(
+        StvnVocabulary.SIGIL_TYPIC + "[a-zA-Z_][a-zA-Z0-9_]*(?:/[a-zA-Z_][a-zA-Z0-9_]*)*"
+    );
 
     /** Diagnostic symbolic and canonical codes indicating a degraded or poisoned schema definition. */
     public static final Set<String> FATAL_SCHEMA_DIAGNOSTIC_CODES = Set.of(
@@ -1046,10 +1051,16 @@ public final class StvnTypeResolver {
     private static final class PathStep {
         final StepType type;
         final int index;
+        final boolean unaryTupleParens;
 
         PathStep(StepType type, int index) {
+            this(type, index, false);
+        }
+
+        PathStep(StepType type, int index, boolean unaryTupleParens) {
             this.type = type;
             this.index = index;
+            this.unaryTupleParens = unaryTupleParens;
         }
     }
 
@@ -2838,7 +2849,7 @@ public final class StvnTypeResolver {
                     }
                 }
                 if (idx != -1) {
-                    path.push(new PathStep(StepType.TUPLE, idx));
+                    path.push(new PathStep(StepType.TUPLE, idx, values.size() == 1));
                 }
             } else if (parent instanceof ListLiteral) {
                 path.push(new PathStep(StepType.LIST, -1));
@@ -4083,14 +4094,23 @@ public final class StvnTypeResolver {
         int limit = badgeText.length();
         SchemaType constSchema = constDef.getSchemaType();
         if (constSchema != null && constSchema.getTypeKeyword() != null) {
-            String constAlias = constSchema.getTypeKeyword().getText().trim();
-            int parenHopIdx = findHopBoundaryIndex(badgeText, "(-> " + constAlias, 1);
-            if (parenHopIdx >= 0) {
-                limit = Math.min(limit, parenHopIdx);
-            } else {
-                int arrowHopIdx = findHopBoundaryIndex(badgeText, "-> " + constAlias, 1);
-                if (arrowHopIdx >= 0) {
-                    limit = Math.min(limit, arrowHopIdx);
+            Set<String> candidateConstLabels = new LinkedHashSet<>();
+            String authoredAlias = constSchema.getTypeKeyword().getText().trim();
+            candidateConstLabels.add(authoredAlias);
+            String canonicalConstBrand = resolveCanonicalBrandFqni(constSchema);
+            if (canonicalConstBrand != null) {
+                candidateConstLabels.add(canonicalConstBrand);
+                candidateConstLabels.add(extractSimpleTypicIdentifier(canonicalConstBrand));
+            }
+            for (String candidateLabel : candidateConstLabels) {
+                int parenHopIdx = findHopBoundaryIndex(badgeText, "(-> " + candidateLabel, 1);
+                if (parenHopIdx >= 0) {
+                    limit = Math.min(limit, parenHopIdx);
+                } else {
+                    int arrowHopIdx = findHopBoundaryIndex(badgeText, "-> " + candidateLabel, 1);
+                    if (arrowHopIdx >= 0) {
+                        limit = Math.min(limit, arrowHopIdx);
+                    }
                 }
             }
         }
@@ -4279,7 +4299,7 @@ public final class StvnTypeResolver {
             }
             var kw = currSchema.getTypeKeyword();
             if (kw != null) {
-                recordHopTargets(kw, targets);
+                recordHopTargets(value, kw, targets);
             }
             SchemaType inspected = unwrapNominalSchemaChain(currSchema);
             if (inspected == null) {
@@ -4362,23 +4382,160 @@ public final class StvnTypeResolver {
         }
 
         for (var inlineKw : PsiTreeUtil.findChildrenOfType(info.getSchema(), TypeKeyword.class)) {
-            recordHopTargets(inlineKw, targets);
+            recordHopTargets(value, inlineKw, targets);
         }
         return Map.copyOf(targets);
     }
 
-    private static void recordHopTargets(TypeKeyword kw, Map<String, PsiElement> targets) {
+    private static void recordHopTargets(Value scopeValue, TypeKeyword kw, Map<String, PsiElement> targets) {
         var hops = StvnTypeReference.extractClickableResolutionHops(kw, true);
         for (int i = 0; i < hops.size(); i++) {
             var hop = hops.get(i);
             if (hop.targetElement() != null) {
                 targets.putIfAbsent(hop.displayLabel(), hop.targetElement());
+                if (hop.displayLabel().indexOf('/') >= 0 && canShortenNominalFqniAtScope(scopeValue, hop.displayLabel())) {
+                    targets.putIfAbsent(extractSimpleTypicIdentifier(hop.displayLabel()), hop.targetElement());
+                }
                 if (i == 0) {
                     String rawKw = kw.getText().trim();
                     if (!isReservedFundamentalType(rawKw)) {
                         targets.putIfAbsent(rawKw, hop.targetElement());
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Determines whether {@code canonicalFqni} ({@code :pkg/path/TypeName}) is unambiguously bound
+     * as the unqualified short identifier {@code :TypeName} at {@code scopeContext}'s PSI lexical scope.
+     *
+     * @param scopeContext  PSI element defining the active lexical scope
+     * @param canonicalFqni canonical package-qualified nominal identifier
+     * @return {@code true} when {@code :TypeName} resolves unambiguously to the exact same {@link TypeDefinition}
+     */
+    public static boolean canShortenNominalFqniAtScope(PsiElement scopeContext, String canonicalFqni) {
+        if (!canonicalFqni.startsWith(StvnVocabulary.SIGIL_TYPIC)
+                || canonicalFqni.indexOf('/') <= 1
+                || isReservedFundamentalType(canonicalFqni)) {
+            return false;
+        }
+        String shortName = extractSimpleTypicIdentifier(canonicalFqni);
+        if (isReservedFundamentalType(shortName)) {
+            return false;
+        }
+        TypeDefinition boundDef = StvnTypeReference.resolveUnambiguousShortTypeTargetAtScope(scopeContext, shortName);
+        return boundDef != null && canonicalFqni.equals(extractCanonicalTypeDefFqni(boundDef));
+    }
+
+    /**
+     * Formats nominal type identifiers inside {@code canonicalBadgeText} according to {@code showFullFqni}:
+     * when {@code showFullFqni} is {@code false}, shortens {@code :pkg/path/TypeName} to {@code :TypeName}
+     * strictly where {@link #canShortenNominalFqniAtScope(PsiElement, String)} holds while preserving
+     * two-hop renamed {@code UseMapAlias} pairs ({@code :LocalAlias (-> :pkg/path/RemoteOrig -> ...)}).
+     *
+     * @param valueElement       the payload {@link Value} element
+     * @param canonicalBadgeText canonical inlay badge text prior to {@link AliasExpansionMode} projection
+     * @param showFullFqni       {@code true} to preserve full canonical FQNIs; {@code false} to prefer short names
+     * @return scope-sound formatted inlay badge text
+     */
+    public static String formatInlayBadgeNominalIdentifiers(
+        Value valueElement,
+        String canonicalBadgeText,
+        boolean showFullFqni
+    ) {
+        if (showFullFqni || canonicalBadgeText.indexOf('/') < 0) {
+            return canonicalBadgeText;
+        }
+        Map<String, Set<String>> renamedAliasTargets = collectRenamedUseAliasTargetsForValue(valueElement);
+        var matcher = INLAY_TYPIC_TOKEN_PATTERN.matcher(canonicalBadgeText);
+        StringBuilder sb = new StringBuilder(canonicalBadgeText.length());
+        int cursor = 0;
+        String prevCanonicalToken = null;
+        int prevTokenEnd = -1;
+        while (matcher.find()) {
+            sb.append(canonicalBadgeText, cursor, matcher.start());
+            String token = matcher.group();
+            if (!isReservedFundamentalType(token)) {
+                boolean protectedUseAliasTarget = false;
+                if (token.indexOf('/') >= 0 && prevCanonicalToken != null && prevTokenEnd >= 0) {
+                    String between = canonicalBadgeText.substring(prevTokenEnd, matcher.start());
+                    if ((" (-> ".equals(between) || " -> ".equals(between))
+                            && renamedAliasTargets.getOrDefault(prevCanonicalToken, Set.of()).contains(token)) {
+                        protectedUseAliasTarget = true;
+                    }
+                }
+                if (!protectedUseAliasTarget
+                        && token.indexOf('/') >= 0
+                        && canShortenNominalFqniAtScope(valueElement, token)) {
+                    sb.append(extractSimpleTypicIdentifier(token));
+                } else {
+                    sb.append(token);
+                }
+                prevCanonicalToken = token;
+                prevTokenEnd = matcher.end();
+            } else {
+                sb.append(token);
+                prevCanonicalToken = null;
+                prevTokenEnd = -1;
+            }
+            cursor = matcher.end();
+        }
+        sb.append(canonicalBadgeText, cursor, canonicalBadgeText.length());
+        return sb.toString();
+    }
+
+    private static String extractSimpleTypicIdentifier(String typicToken) {
+        int slash = typicToken.lastIndexOf('/');
+        return slash >= 0 ? StvnVocabulary.SIGIL_TYPIC + typicToken.substring(slash + 1) : typicToken;
+    }
+
+    private static Map<String, Set<String>> collectRenamedUseAliasTargetsForValue(Value value) {
+        var info = resolveBaseTypeInfo(value);
+        if (info == null || info.getSchema() == null) {
+            return Map.of();
+        }
+        Map<String, Set<String>> pairs = new HashMap<>();
+        Set<SchemaType> visited = new HashSet<>();
+        collectRenamedUseAliasPairsInSchemaTree(info.getSchema(), pairs, visited);
+        return pairs;
+    }
+
+    private static void collectRenamedUseAliasPairsInSchemaTree(
+        @Nullable SchemaType schema,
+        Map<String, Set<String>> outPairs,
+        Set<SchemaType> visited
+    ) {
+        if (schema == null || !visited.add(schema)) {
+            return;
+        }
+        for (TypeKeyword kw : PsiTreeUtil.findChildrenOfType(schema, TypeKeyword.class)) {
+            recordRenamedUseAliasFromKeyword(kw, outPairs);
+            TypeDefinition td = StvnTypeReference.resolveTypeDefinitionAtContext(kw, kw.getText().trim());
+            if (td != null && td.getSchemaType() != null) {
+                collectRenamedUseAliasPairsInSchemaTree(td.getSchemaType(), outPairs, visited);
+            }
+        }
+        if (schema.getTypeKeyword() != null) {
+            TypeKeyword directKw = schema.getTypeKeyword();
+            recordRenamedUseAliasFromKeyword(directKw, outPairs);
+            TypeDefinition td = StvnTypeReference.resolveTypeDefinitionAtContext(directKw, directKw.getText().trim());
+            if (td != null && td.getSchemaType() != null) {
+                collectRenamedUseAliasPairsInSchemaTree(td.getSchemaType(), outPairs, visited);
+            }
+        }
+    }
+
+    private static void recordRenamedUseAliasFromKeyword(TypeKeyword kw, Map<String, Set<String>> outPairs) {
+        List<StvnTypeReference.TraceHop> hops = StvnTypeReference.extractClickableResolutionHops(kw, false);
+        for (int i = 0; i + 1 < hops.size(); i++) {
+            var h0 = hops.get(i);
+            var h1 = hops.get(i + 1);
+            if (h0.targetElement() != null
+                    && h0.targetElement().getParent() instanceof UseMapAlias
+                    && h1.displayLabel().indexOf('/') >= 0
+                    && !extractSimpleTypicIdentifier(h0.displayLabel()).equals(extractSimpleTypicIdentifier(h1.displayLabel()))) {
+                outPairs.computeIfAbsent(h0.displayLabel(), k -> new HashSet<>()).add(h1.displayLabel());
             }
         }
     }
@@ -4413,6 +4570,11 @@ public final class StvnTypeResolver {
                     if (eitherBranches.size() >= 2) {
                         innerSchema = eitherBranches.get(1);
                     }
+                } else if (step.type != StepType.UNION
+                        && !step.unaryTupleParens
+                        && sum.getText().startsWith(StvnVocabulary.TYPE_UNION)) {
+                    var unionBranches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
+                    innerSchema = selectUniqueImplicitUnionBranchForStep(unionBranches, step.type);
                 }
                 if (innerSchema == null) {
                     break;
@@ -4503,6 +4665,74 @@ public final class StvnTypeResolver {
             }
         }
         return currentSchema;
+    }
+
+    private static @Nullable SchemaType selectUniqueImplicitUnionBranchForStep(
+        List<SchemaType> unionBranches,
+        StepType stepType
+    ) {
+        if (unionBranches.size() < 2) {
+            return null;
+        }
+        SchemaType uniqueMatch = null;
+        for (SchemaType branch : unionBranches) {
+            if (canBranchAcceptPathStep(branch, stepType, new HashSet<>())) {
+                if (uniqueMatch != null) {
+                    return null;
+                }
+                uniqueMatch = branch;
+            }
+        }
+        return uniqueMatch;
+    }
+
+    private static boolean canBranchAcceptPathStep(
+        @Nullable SchemaType candidate,
+        StepType stepType,
+        Set<SchemaType> visited
+    ) {
+        if (candidate == null || !visited.add(candidate) || isUngroundedSchemaType(candidate)) {
+            return false;
+        }
+        SchemaType inspected = unwrapNominalSchemaChain(candidate);
+        if (inspected == null || (inspected != candidate && !visited.add(inspected))) {
+            return false;
+        }
+        var ctor = inspected.getSchemaConstructor();
+        if (ctor == null) {
+            return false;
+        }
+        if (ctor.getCollectionType() != null) {
+            var firstChild = ctor.getCollectionType().getFirstChild();
+            String collKind = firstChild != null ? firstChild.getText() : "";
+            if (stepType == StepType.MAP || stepType == StepType.MAP_KEY || stepType == StepType.MAP_VALUE) {
+                return StvnVocabulary.TYPE_MAP.equals(collKind);
+            }
+            if (stepType == StepType.LIST) {
+                return StvnVocabulary.TYPE_SEQ.equals(collKind) || StvnVocabulary.TYPE_SET.equals(collKind);
+            }
+            return false;
+        }
+        if (ctor.getProductType() != null) {
+            return stepType == StepType.TUPLE;
+        }
+        var sum = ctor.getSumType();
+        if (sum != null && sum.getEnumDef() == null) {
+            String sumText = sum.getText().trim();
+            List<SchemaType> branches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
+            if (sumText.startsWith(StvnVocabulary.TYPE_OPTION)) {
+                return stepType == StepType.OPTION
+                    || (!branches.isEmpty() && canBranchAcceptPathStep(branches.get(0), stepType, new HashSet<>(visited)));
+            }
+            if (sumText.startsWith(StvnVocabulary.TYPE_EITHER)) {
+                return stepType == StepType.EITHER
+                    || (branches.size() >= 2 && canBranchAcceptPathStep(branches.get(1), stepType, new HashSet<>(visited)));
+            }
+            if (sumText.startsWith(StvnVocabulary.TYPE_UNION)) {
+                return selectUniqueImplicitUnionBranchForStep(branches, stepType) != null;
+            }
+        }
+        return false;
     }
 
     /**
@@ -5617,7 +5847,7 @@ public final class StvnTypeResolver {
                     }
                     idx = count;
                 }
-                path.push(new PathStep(StepType.TUPLE, idx));
+                path.push(new PathStep(StepType.TUPLE, idx, values.size() == 1));
             } else if (parent instanceof ListLiteral) {
                 path.push(new PathStep(StepType.LIST, -1));
             } else if (parent instanceof org.stvnadore.psi.MapEntry entry && entry.getParent() instanceof MapLiteral map) {
@@ -5689,7 +5919,15 @@ public final class StvnTypeResolver {
         return descendSchemaPath(rootSchema, path);
     }
 
-    private static boolean isBinaryPrefixKeyMapEntryWrapper(PsiElement explicitWrapper) {
+    /**
+     * Determines whether an {@code Explicit*Value} node inside a 1-value {@link MapEntry} represents
+     * an {@code :Enum} map key starting with a control-like variant name (such as {@code [ #Some "val" ]})
+     * rather than an algebraic sum wrapper, including when the enclosing {@code :Map} is implicitly sum-wrapped.
+     *
+     * @param explicitWrapper candidate explicit wrapper PSI element
+     * @return {@code true} when {@code explicitWrapper} is a binary-prefix map-entry key/value pair
+     */
+    public static boolean isBinaryPrefixKeyMapEntryWrapper(PsiElement explicitWrapper) {
         if (!(explicitWrapper.getParent() instanceof Value topVal)
                 || !(topVal.getParent() instanceof org.stvnadore.psi.MapEntry me)
                 || !(me.getParent() instanceof MapLiteral map)
@@ -5704,9 +5942,10 @@ public final class StvnTypeResolver {
         if (mapInfo == null || mapInfo.getSchema() == null) {
             return false;
         }
-        SchemaType unwrappedMap = unwrapNominalSchemaChain(mapInfo.getSchema());
-        SchemaType inspectMap = unwrappedMap != null ? unwrappedMap : mapInfo.getSchema();
-        if (inspectMap.getSchemaConstructor() == null || inspectMap.getSchemaConstructor().getCollectionType() == null) {
+        SchemaType inspectMap = resolveEffectiveMapCollectionSchema(mapInfo.getSchema(), new HashSet<>());
+        if (inspectMap == null
+                || inspectMap.getSchemaConstructor() == null
+                || inspectMap.getSchemaConstructor().getCollectionType() == null) {
             return false;
         }
         var argSchemas = inspectMap.getSchemaConstructor().getCollectionType().getSchemaTypeList();
@@ -5720,6 +5959,54 @@ public final class StvnTypeResolver {
             return inspectKey.getSchemaConstructor().getSumType().getEnumDef() != null;
         }
         return true;
+    }
+
+    private static @Nullable SchemaType resolveEffectiveMapCollectionSchema(
+        @Nullable SchemaType candidate,
+        Set<SchemaType> visited
+    ) {
+        if (candidate == null || !visited.add(candidate) || isUngroundedSchemaType(candidate)) {
+            return null;
+        }
+        SchemaType inspected = unwrapNominalSchemaChain(candidate);
+        if (inspected == null || (inspected != candidate && !visited.add(inspected))) {
+            return null;
+        }
+        var ctor = inspected.getSchemaConstructor();
+        if (ctor == null) {
+            return null;
+        }
+        if (ctor.getCollectionType() != null) {
+            var firstChild = ctor.getCollectionType().getFirstChild();
+            return firstChild != null && StvnVocabulary.TYPE_MAP.equals(firstChild.getText())
+                ? inspected
+                : null;
+        }
+        var sum = ctor.getSumType();
+        if (sum != null && sum.getEnumDef() == null) {
+            String sumText = sum.getText().trim();
+            List<SchemaType> branches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
+            if (sumText.startsWith(StvnVocabulary.TYPE_OPTION) && !branches.isEmpty()) {
+                return resolveEffectiveMapCollectionSchema(branches.get(0), new HashSet<>(visited));
+            }
+            if (sumText.startsWith(StvnVocabulary.TYPE_EITHER) && branches.size() >= 2) {
+                return resolveEffectiveMapCollectionSchema(branches.get(1), new HashSet<>(visited));
+            }
+            if (sumText.startsWith(StvnVocabulary.TYPE_UNION) && branches.size() >= 2) {
+                SchemaType uniqueMap = null;
+                for (SchemaType branch : branches) {
+                    SchemaType resolved = resolveEffectiveMapCollectionSchema(branch, new HashSet<>(visited));
+                    if (resolved != null) {
+                        if (uniqueMap != null) {
+                            return null;
+                        }
+                        uniqueMap = resolved;
+                    }
+                }
+                return uniqueMap;
+            }
+        }
+        return null;
     }
 
     /**

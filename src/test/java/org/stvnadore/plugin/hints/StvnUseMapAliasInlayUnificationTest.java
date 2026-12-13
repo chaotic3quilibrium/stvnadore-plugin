@@ -253,11 +253,22 @@ public final class StvnUseMapAliasInlayUnificationTest extends BasePlatformTestC
         assertEquals("\u26A0 :TriggerNs",
             StvnTypePresentationUtil.formatAliasChain(poisonedFull, AliasExpansionMode.SYMBOL_ONLY).orElse(null));
 
-        // Verify collector renders non-empty presentations on every valid slot
-        Map<Integer, String> rendered = collectInlayMap(file);
-        assertTrue(rendered.values().contains(":neutrino/optics/Photoelectrons (-> :Int)"));
-        assertTrue(rendered.values().contains(":Port"));
-        assertTrue(rendered.values().contains(":ArrayDomHit (-> :neutrino/optics/DomHitTuple -> :Tuple)"));
+        // Verify collector renders non-empty presentations in both default Short-Lexical and Full-FQNI modes
+        try {
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(false);
+            Map<Integer, String> renderedShort = collectInlayMap(file);
+            assertTrue(renderedShort.values().contains(":Photoelectrons (-> :Int)"));
+            assertTrue(renderedShort.values().contains(":Port"));
+            assertTrue(renderedShort.values().contains(":ArrayDomHit (-> :neutrino/optics/DomHitTuple -> :Tuple)"));
+
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(true);
+            Map<Integer, String> renderedFull = collectInlayMap(file);
+            assertTrue(renderedFull.values().contains(":neutrino/optics/Photoelectrons (-> :Int)"));
+            assertTrue(renderedFull.values().contains(":Port"));
+            assertTrue(renderedFull.values().contains(":ArrayDomHit (-> :neutrino/optics/DomHitTuple -> :Tuple)"));
+        } finally {
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(false);
+        }
     }
 
     private List<Value> extractOuterBodyTupleSlots(PsiFile file) {

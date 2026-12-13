@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.printer.NestedContainerWrapPolicy;
 import org.stvnadore.plugin.StvnBundle;
+import org.stvnadore.plugin.hints.StvnTypeInlayHintsProvider;
 
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -39,6 +40,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
     private @Nullable JPanel mainPanel;
     private @Nullable JCheckBox useLongFormSumTypesCheckBox;
     private @Nullable JCheckBox showTypeHintsCheckBox;
+    private @Nullable JCheckBox showFullFqniInlayHintsCheckBox;
     private @Nullable JCheckBox showHoverDocsCheckBox;
     private @Nullable JCheckBox enableRedundantTagInspectionCheckBox;
     private @Nullable JCheckBox enableFormDiscrepancyInspectionCheckBox;
@@ -91,6 +93,8 @@ public final class StvnConfigurable implements SearchableConfigurable {
 
         var cb1 = new JCheckBox("Use long-form variants for algebraic sum types (e.g., #Left instead of #L)");
         var cb2 = new JCheckBox("Show type inlay hints in editor");
+        var cb2Fqni = new JCheckBox(StvnBundle.message("stvn.inlay.settings.show.full.fqni"));
+        cb2Fqni.setToolTipText(StvnBundle.message("stvn.inlay.settings.show.full.fqni.tooltip"));
         var cb3 = new JCheckBox("Show type information on hover (Quick Doc)");
         var cb4 = new JCheckBox("Enable redundant tag warnings (e.g., explicit #Some when implied)");
         var cb5 = new JCheckBox("Enable tag form discrepancy warnings (e.g., #S vs #Some)");
@@ -104,6 +108,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
 
         cb1.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         cb2.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        cb2Fqni.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         cb3.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         cb4.setAlignmentX(JComponent.LEFT_ALIGNMENT);
         cb5.setAlignmentX(JComponent.LEFT_ALIGNMENT);
@@ -117,6 +122,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
 
         panel.add(cb1);
         panel.add(cb2);
+        panel.add(cb2Fqni);
         panel.add(cb3);
         panel.add(cb4);
         panel.add(cb5);
@@ -327,6 +333,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         mainPanel = panel;
         useLongFormSumTypesCheckBox = cb1;
         showTypeHintsCheckBox = cb2;
+        showFullFqniInlayHintsCheckBox = cb2Fqni;
         showHoverDocsCheckBox = cb3;
         enableRedundantTagInspectionCheckBox = cb4;
         enableFormDiscrepancyInspectionCheckBox = cb5;
@@ -355,6 +362,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
     public boolean isModified() {
         var cb1 = useLongFormSumTypesCheckBox;
         var cb2 = showTypeHintsCheckBox;
+        var cb2Fqni = showFullFqniInlayHintsCheckBox;
         var cb3 = showHoverDocsCheckBox;
         var cb4 = enableRedundantTagInspectionCheckBox;
         var cb5 = enableFormDiscrepancyInspectionCheckBox;
@@ -375,7 +383,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var ellipsisCombo = browserEllipsisModeComboBox;
         var suffixSpinner = browserSuffixLengthSpinner;
 
-        if (cb1 == null || cb2 == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
+        if (cb1 == null || cb2 == null || cb2Fqni == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
                 || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
@@ -406,6 +414,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         return templatesModified ||
                cb1.isSelected() != settings.getState().useLongFormSumTypes ||
                cb2.isSelected() != projSettings.getState().showTypeHints ||
+               cb2Fqni.isSelected() != StvnTypeInlayHintsProvider.isShowFullFqniEnabled() ||
                cb3.isSelected() != projSettings.getState().showHoverDocs ||
                cb4.isSelected() != projSettings.getState().enableRedundantTagInspection ||
                cb5.isSelected() != projSettings.getState().enableFormDiscrepancyInspection ||
@@ -431,6 +440,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
     public void apply() {
         var cb1 = useLongFormSumTypesCheckBox;
         var cb2 = showTypeHintsCheckBox;
+        var cb2Fqni = showFullFqniInlayHintsCheckBox;
         var cb3 = showHoverDocsCheckBox;
         var cb4 = enableRedundantTagInspectionCheckBox;
         var cb5 = enableFormDiscrepancyInspectionCheckBox;
@@ -451,7 +461,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var ellipsisCombo = browserEllipsisModeComboBox;
         var suffixSpinner = browserSuffixLengthSpinner;
 
-        if (cb1 == null || cb2 == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
+        if (cb1 == null || cb2 == null || cb2Fqni == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
                 || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
@@ -464,6 +474,9 @@ public final class StvnConfigurable implements SearchableConfigurable {
 
         settings.getState().useLongFormSumTypes = cb1.isSelected();
         projSettings.getState().showTypeHints = cb2.isSelected();
+        if (cb2Fqni.isSelected() != StvnTypeInlayHintsProvider.isShowFullFqniEnabled()) {
+            StvnTypeInlayHintsProvider.setShowFullFqniEnabled(cb2Fqni.isSelected());
+        }
         projSettings.getState().showHoverDocs = cb3.isSelected();
         projSettings.getState().enableRedundantTagInspection = cb4.isSelected();
         projSettings.getState().enableFormDiscrepancyInspection = cb5.isSelected();
@@ -524,6 +537,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
     public void reset() {
         var cb1 = useLongFormSumTypesCheckBox;
         var cb2 = showTypeHintsCheckBox;
+        var cb2Fqni = showFullFqniInlayHintsCheckBox;
         var cb3 = showHoverDocsCheckBox;
         var cb4 = enableRedundantTagInspectionCheckBox;
         var cb5 = enableFormDiscrepancyInspectionCheckBox;
@@ -545,7 +559,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         var suffixSpinner = browserSuffixLengthSpinner;
         var suffixLabel = browserSuffixLengthLabel;
 
-        if (cb1 == null || cb2 == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
+        if (cb1 == null || cb2 == null || cb2Fqni == null || cb3 == null || cb4 == null || cb5 == null || cb6 == null || cb7 == null
                 || cb8 == null || cb9 == null || cb10 == null || cb11 == null || cb12 == null
                 || combo == null || aliasCombo == null || epCombo == null || epWarn == null
                 || refCombo == null || schemaWrapCombo == null || payloadWrapCombo == null
@@ -558,6 +572,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
 
         cb1.setSelected(settings.getState().useLongFormSumTypes);
         cb2.setSelected(projSettings.getState().showTypeHints);
+        cb2Fqni.setSelected(StvnTypeInlayHintsProvider.isShowFullFqniEnabled());
         cb3.setSelected(projSettings.getState().showHoverDocs);
         cb4.setSelected(projSettings.getState().enableRedundantTagInspection);
         cb5.setSelected(projSettings.getState().enableFormDiscrepancyInspection);
@@ -601,6 +616,7 @@ public final class StvnConfigurable implements SearchableConfigurable {
         mainPanel = null;
         useLongFormSumTypesCheckBox = null;
         showTypeHintsCheckBox = null;
+        showFullFqniInlayHintsCheckBox = null;
         showHoverDocsCheckBox = null;
         enableRedundantTagInspectionCheckBox = null;
         enableFormDiscrepancyInspectionCheckBox = null;

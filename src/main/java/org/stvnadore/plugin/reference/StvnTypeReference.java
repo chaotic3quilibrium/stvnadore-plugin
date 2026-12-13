@@ -350,6 +350,185 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
         return resolveFromUseStmts(file, useStmts, targetName, null).collisionOrEvicted();
     }
 
+    /**
+     * Resolves the unique {@link TypeDefinition} bound unambiguously to an unqualified short type name
+     * ({@code :TypeName}) at {@code scopeContext}'s lexical scope (without implicit Standard Library Prelude
+     * fallback). Returns {@code null} when {@code shortTypeName} is unbound, resolves via a renamed
+     * {@code UseMapAlias} ({@code localSimple != remoteSimple}), or collides across multiple definitions ({@code E006}).
+     *
+     * @param scopeContext  PSI element defining the active lexical scope
+     * @param shortTypeName unqualified typic identifier (for example, {@code ":JsonValue"})
+     * @return unique bound {@link TypeDefinition}, or {@code null} when unbound, renamed, or ambiguous
+     */
+    public static @Nullable TypeDefinition resolveUnambiguousShortTypeTargetAtScope(
+            @Nullable PsiElement scopeContext,
+            String shortTypeName
+    ) {
+        if (scopeContext == null
+                || !shortTypeName.startsWith(StvnVocabulary.SIGIL_TYPIC)
+                || shortTypeName.length() <= 1
+                || shortTypeName.substring(1).contains("/")) {
+            return null;
+        }
+        PsiFile file = scopeContext instanceof PsiFile pf ? pf : scopeContext.getContainingFile();
+        if (file == null) {
+            return null;
+        }
+
+        PackageEnclosure enclosingPkg = scopeContext instanceof PsiFile
+            ? null
+            : PsiTreeUtil.getParentOfType(scopeContext, PackageEnclosure.class, false);
+        if (enclosingPkg != null) {
+            List<TypeDefinition> pkgMatches = new ArrayList<>();
+            boolean pkgAmbiguous = collectPackageScopeShortBindings(file, enclosingPkg, shortTypeName, pkgMatches);
+            if (pkgAmbiguous) {
+                return null;
+            }
+            if (!pkgMatches.isEmpty()) {
+                return pkgMatches.size() == 1 ? pkgMatches.getFirst() : null;
+            }
+        }
+
+        List<TypeDefinition> rootMatches = new ArrayList<>();
+        boolean rootAmbiguous = collectRootScopeShortBindings(file, shortTypeName, new HashSet<>(), rootMatches, true);
+        if (rootAmbiguous || rootMatches.size() != 1) {
+            return null;
+        }
+        return rootMatches.getFirst();
+    }
+
+    private static boolean collectPackageScopeShortBindings(
+            PsiFile file,
+            PackageEnclosure enclosingPkg,
+            String shortTypeName,
+            List<TypeDefinition> outMatches
+    ) {
+        for (var elem : enclosingPkg.getPackageElementList()) {
+            var td = elem.getTypeDefinition();
+            if (td != null && td.getTypeKeyword() != null && shortTypeName.equals(td.getTypeKeyword().getText().trim())) {
+                addUniqueTypeDefinition(outMatches, td);
+            }
+        }
+        var pkgPath = enclosingPkg.getPackagePath();
+        if (!StvnPsiUtils.hasIllegalTrailingSlash(enclosingPkg) && pkgPath != null) {
+            String fqni = pkgPath.getText().trim() + "/" + shortTypeName.substring(1);
+            PsiElement samePkgElem = resolveTypeInFile(file, fqni, new HashSet<>(), null, false, false);
+            TypeDefinition samePkgDef = unwrapResolvedToTypeDefinition(samePkgElem);
+            if (samePkgDef != null) {
+                addUniqueTypeDefinition(outMatches, samePkgDef);
+            }
+        }
+        if (!outMatches.isEmpty()) {
+            return outMatches.size() > 1;
+        }
+        var pkgUseStmts = new ArrayList<org.stvnadore.psi.UseStmt>();
+        for (var elem : enclosingPkg.getPackageElementList()) {
+            if (elem.getUseStmt() != null) {
+                pkgUseStmts.add(elem.getUseStmt());
+            }
+        }
+        return collectShortBindingsFromUseStmts(file, pkgUseStmts, shortTypeName, outMatches);
+    }
+
+    private static boolean collectRootScopeShortBindings(
+            PsiFile file,
+            String shortTypeName,
+            Set<PsiFile> visited,
+            List<TypeDefinition> outMatches,
+            boolean isOriginRootFile
+    ) {
+        if (!visited.add(file)) {
+            return false;
+        }
+        for (var def : PsiTreeUtil.findChildrenOfType(file, TypeDefinition.class)) {
+            if (StvnMetaTemplateUtil.isInSecondaryRootSection(def)
+                    || PsiTreeUtil.getParentOfType(def, PackageEnclosure.class) != null) {
+                continue;
+            }
+            var kw = def.getTypeKeyword();
+            if (kw != null && shortTypeName.equals(kw.getText().trim())) {
+                addUniqueTypeDefinition(outMatches, def);
+            }
+        }
+        if (isOriginRootFile) {
+            if (!outMatches.isEmpty()) {
+                return outMatches.size() > 1;
+            }
+            var rootUseStmts = PsiTreeUtil.findChildrenOfType(file, org.stvnadore.psi.UseStmt.class).stream()
+                .filter(use -> PsiTreeUtil.getParentOfType(use, PackageEnclosure.class) == null)
+                .filter(use -> !StvnMetaTemplateUtil.isInSecondaryRootSection(use))
+                .toList();
+            if (collectShortBindingsFromUseStmts(file, rootUseStmts, shortTypeName, outMatches)) {
+                return true;
+            }
+            if (!outMatches.isEmpty()) {
+                return false;
+            }
+        }
+        for (var incl : PsiTreeUtil.findChildrenOfType(file, IncludeElement.class)) {
+            if (StvnMetaTemplateUtil.isInSecondaryRootSection(incl) || incl.getStringLiteral() == null) {
+                continue;
+            }
+            PsiFile targetFile = resolveIncludeFile(incl.getStringLiteral());
+            if (targetFile != null
+                    && collectRootScopeShortBindings(targetFile, shortTypeName, new HashSet<>(visited), outMatches, false)) {
+                return true;
+            }
+        }
+        return outMatches.size() > 1;
+    }
+
+    private static boolean collectShortBindingsFromUseStmts(
+            PsiFile file,
+            List<org.stvnadore.psi.UseStmt> useStmts,
+            String shortTypeName,
+            List<TypeDefinition> outMatches
+    ) {
+        UseScopeResolution useRes = resolveFromUseStmts(file, useStmts, shortTypeName, null);
+        if (useRes.collisionOrEvicted()) {
+            return true;
+        }
+        PsiElement resolved = useRes.resolved();
+        if (resolved == null) {
+            return false;
+        }
+        if (resolved instanceof TypeKeyword kw && kw.getParent() instanceof org.stvnadore.psi.UseMapAlias alias) {
+            var kws = alias.getTypeKeywordList();
+            if (kws.size() < 2 || kws.get(0) == null || kws.get(1) == null) {
+                return true;
+            }
+            String remoteSimple = extractSimpleTypeName(kws.get(0).getText().trim());
+            String localSimple = extractSimpleTypeName(kws.get(1).getText().trim());
+            if (!localSimple.equals(remoteSimple)) {
+                return true;
+            }
+            TypeDefinition targetDef = StvnPsiUtils.resolveTargetTypeDefinition(kws.get(0));
+            if (targetDef == null) {
+                return true;
+            }
+            addUniqueTypeDefinition(outMatches, targetDef);
+            return outMatches.size() > 1;
+        }
+        TypeDefinition targetDef = unwrapResolvedToTypeDefinition(resolved);
+        if (targetDef != null) {
+            addUniqueTypeDefinition(outMatches, targetDef);
+        }
+        return outMatches.size() > 1;
+    }
+
+    private static @Nullable TypeDefinition unwrapResolvedToTypeDefinition(@Nullable PsiElement elem) {
+        return StvnPsiUtils.getParentTypeDefinition(elem);
+    }
+
+    private static void addUniqueTypeDefinition(List<TypeDefinition> list, TypeDefinition candidate) {
+        for (TypeDefinition existing : list) {
+            if (areSameDeclarationTarget(existing, candidate)) {
+                return;
+            }
+        }
+        list.add(candidate);
+    }
+
     private static @Nullable PsiElement resolveTypeKeywordWithContext(
             TypeKeyword keyword,
             @Nullable List<String> trace,

@@ -208,15 +208,27 @@ public final class StvnTypeInferenceHelper {
     }
 
     /**
-     * Determines whether a PSI element is an inner child of an unspooled algebraic container.
+     * Determines whether a PSI element is the direct wrapped payload of an explicit algebraic sum wrapper
+     * (stopping at composite container boundaries so interior container elements retain their inlay hints).
      *
      * @param element the PSI element to test
-     * @return {@code true} if element is an inner child of an algebraic container, {@code false} otherwise
+     * @return {@code true} if {@code element} is a direct non-unspooled child of an explicit sum wrapper
      */
     public static boolean isInnerChildOfAlgebraicContainer(PsiElement element) {
         var curr = element.getParent();
         while (curr != null && !(curr instanceof PsiFile) && !(curr instanceof BodyEntry)) {
+            if (curr instanceof CollectionValue
+                    || curr instanceof MapLiteral
+                    || curr instanceof MapEntry
+                    || curr instanceof ListLiteral
+                    || curr instanceof TupleLiteral) {
+                return false;
+            }
             if (curr instanceof ExplicitOptionValue || curr instanceof ExplicitEitherValue || curr instanceof ExplicitUnionValue) {
+                if (StvnTypeResolver.isBinaryPrefixKeyMapEntryWrapper(curr)) {
+                    curr = curr.getParent();
+                    continue;
+                }
                 var containerVal = (curr instanceof Value) ? (Value) curr : PsiTreeUtil.getParentOfType(curr, Value.class);
                 if (containerVal != null) {
                     var coreNode = StvnTypeResolver.resolveCoreValue(containerVal);
@@ -230,5 +242,68 @@ public final class StvnTypeInferenceHelper {
             curr = curr.getParent();
         }
         return false;
+    }
+
+    /**
+     * Checks whether any enclosing composite container around {@code valueElement} inside {@code :body}
+     * fails schema resolution or grounded structural compatibility across both its outer explicit-sum
+     * slot root and the container literal itself (for example, Trap 8 {@code #Some ( 42 )} on
+     * {@code :Option(:Int)}, {@code #99 { ... }} branch overflow, or {@code #Some #1 { ... }} on a scalar branch).
+     *
+     * @param valueElement the candidate {@code :body} {@link Value} element
+     * @return {@code true} when an enclosing container is structurally incompatible with its slot schema
+     */
+    public static boolean hasIncompatibleEnclosingContainer(Value valueElement) {
+        PsiElement curr = valueElement.getParent();
+        while (curr != null && !(curr instanceof PsiFile) && !(curr instanceof BodyEntry)) {
+            if (curr instanceof CollectionValue collVal && collVal.getParent() instanceof Value containerVal) {
+                Value slotRoot = resolveEnclosingExplicitSlotRoot(containerVal);
+                var slotInfo = StvnTypeResolver.resolveBaseTypeInfo(slotRoot);
+                if (slotInfo == null || slotInfo.getSchema() == null) {
+                    return true;
+                }
+                if (!StvnTypeResolver.isUngroundedSchemaType(slotInfo.getSchema())
+                        && !isStructurallyCompatible(slotRoot, slotInfo.getSchema())) {
+                    return true;
+                }
+                if (containerVal != slotRoot) {
+                    var containerInfo = StvnTypeResolver.resolveBaseTypeInfo(containerVal);
+                    if (containerInfo == null || containerInfo.getSchema() == null) {
+                        return true;
+                    }
+                    if (!StvnTypeResolver.isUngroundedSchemaType(containerInfo.getSchema())
+                            && !isStructurallyCompatible(containerVal, containerInfo.getSchema())) {
+                        return true;
+                    }
+                }
+                curr = slotRoot.getParent();
+                continue;
+            }
+            curr = curr.getParent();
+        }
+        return false;
+    }
+
+    private static Value resolveEnclosingExplicitSlotRoot(Value startValue) {
+        Value current = startValue;
+        while (true) {
+            PsiElement parent = current.getParent();
+            if (!(parent instanceof ExplicitOptionValue
+                    || parent instanceof ExplicitEitherValue
+                    || parent instanceof ExplicitUnionValue)) {
+                return current;
+            }
+            if (StvnTypeResolver.isBinaryPrefixKeyMapEntryWrapper(parent)) {
+                return current;
+            }
+            if (!(parent.getParent() instanceof Value outerVal)) {
+                return current;
+            }
+            var coreNode = StvnTypeResolver.resolveCoreValue(outerVal);
+            if (coreNode != null && StvnTypeResolver.isUnspooledContainer(parent, coreNode)) {
+                return current;
+            }
+            current = outerVal;
+        }
     }
 }
