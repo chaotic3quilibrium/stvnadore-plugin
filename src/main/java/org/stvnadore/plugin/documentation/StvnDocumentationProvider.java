@@ -3280,22 +3280,48 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             }
             var parts = entry.getText().trim().split("\\s+", 2);
             String rawArg = parts.length > 1 ? parts[1].trim() : null;
-            if (StvnVocabulary.FACET_KW_MIN_SIZE.equals(tag) && rawArg != null) {
+            if (StvnVocabulary.FACET_KW_SIZE.equals(tag) && rawArg != null) {
+                if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, rawArg)) {
+                    invalidFacetTags.add(tag);
+                } else {
+                    BigInteger sizeVal = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(entry, rawArg).orElse(null);
+                    if (sizeVal != null) {
+                        boolean isFloatSizeInvalid = StvnVocabulary.TYPE_FLOAT.equals(baseType)
+                            && !sizeVal.equals(BigInteger.valueOf(32L))
+                            && !sizeVal.equals(BigInteger.valueOf(64L));
+                        if (sizeVal.compareTo(BigInteger.ONE) < 0 || isFloatSizeInvalid) {
+                            invalidFacetTags.add(tag);
+                        }
+                    }
+                }
+            } else if (StvnVocabulary.FACET_KW_MIN_SIZE.equals(tag) && rawArg != null) {
+                if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, rawArg)) {
+                    invalidFacetTags.add(tag);
+                }
                 minSizeVal = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(entry, rawArg).orElse(null);
                 if (minSizeVal != null && minSizeVal.signum() < 0) {
                     invalidFacetTags.add(tag);
                 }
             } else if (StvnVocabulary.FACET_KW_MAX_SIZE.equals(tag) && rawArg != null) {
+                if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, rawArg)) {
+                    invalidFacetTags.add(tag);
+                }
                 maxSizeVal = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(entry, rawArg).orElse(null);
                 if (maxSizeVal != null && maxSizeVal.compareTo(BigInteger.ONE) < 0) {
                     invalidFacetTags.add(tag);
                 }
             } else if ((StvnVocabulary.FACET_KW_MIN_INCL.equals(tag) || StvnVocabulary.FACET_KW_MIN_EXCL.equals(tag)) && rawArg != null) {
+                if (isPurePsiInvalidNumericBoundArg(declaredMeta, entry, baseType, rawArg)) {
+                    invalidFacetTags.add(tag);
+                }
                 minBoundTag = tag;
                 minExcl = StvnVocabulary.FACET_KW_MIN_EXCL.equals(tag);
                 minNumVal = StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(entry, rawArg).orElse(null);
                 minStrVal = StvnPsiLiteralEvaluator.resolveStringOrConst(entry, rawArg, false).orElse(null);
             } else if ((StvnVocabulary.FACET_KW_MAX_INCL.equals(tag) || StvnVocabulary.FACET_KW_MAX_EXCL.equals(tag)) && rawArg != null) {
+                if (isPurePsiInvalidNumericBoundArg(declaredMeta, entry, baseType, rawArg)) {
+                    invalidFacetTags.add(tag);
+                }
                 maxBoundTag = tag;
                 maxExcl = StvnVocabulary.FACET_KW_MAX_EXCL.equals(tag);
                 maxNumVal = StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(entry, rawArg).orElse(null);
@@ -3346,6 +3372,62 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             invalidFacetTags.add(StvnVocabulary.FACET_KW_FILTER_INCL);
             invalidFacetTags.add(StvnVocabulary.FACET_KW_FILTER_EXCL);
         }
+    }
+
+    private static boolean isPurePsiInvalidNumericBoundArg(
+        MetadataMap declaredMeta,
+        MetadataEntry entry,
+        String baseType,
+        String rawArg
+    ) {
+        if (StvnVocabulary.TYPE_INT.equals(baseType) || StvnVocabulary.TYPE_TIME_EPOCH.equals(baseType)) {
+            return StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, rawArg);
+        }
+        if (StvnVocabulary.TYPE_FLOAT.equals(baseType)) {
+            StvnSchema.FloatRepresentation rep = resolvePurePsiFloatRepresentationFromMeta(declaredMeta, entry);
+            return StvnPsiLiteralEvaluator.isInvalidZeroOrUnderflowFloatOrConst(entry, rawArg, rep);
+        }
+        return false;
+    }
+
+    private static StvnSchema.FloatRepresentation resolvePurePsiFloatRepresentationFromMeta(
+        @Nullable MetadataMap declaredMeta,
+        PsiElement context
+    ) {
+        SchemaType ownerSchema = declaredMeta != null && declaredMeta.getParent() instanceof SchemaType st
+            ? st
+            : (declaredMeta != null && declaredMeta.getParent() instanceof TypeDefinition td ? td.getSchemaType() : null);
+        Map<String, String> lineage = ownerSchema != null
+            ? StvnExemplarValueGenerator.extractLineageMetadata(ownerSchema)
+            : Map.of();
+        if (lineage.containsKey(StvnVocabulary.FACET_KW_EXACT)) {
+            return StvnSchema.FloatRepresentation.EXACT_DECIMAL;
+        }
+        String rawSize = lineage.get(StvnVocabulary.FACET_KW_SIZE);
+        if (rawSize != null) {
+            BigInteger parsed = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(context, rawSize).orElse(null);
+            if (parsed != null && parsed.equals(BigInteger.valueOf(32L))) {
+                return StvnSchema.FloatRepresentation.IEEE_32;
+            }
+        }
+        if (declaredMeta != null) {
+            for (var e : declaredMeta.getMetadataEntryList()) {
+                String txt = e.getText().trim();
+                if (hasExactFacetTag(txt, StvnVocabulary.FACET_KW_EXACT)) {
+                    return StvnSchema.FloatRepresentation.EXACT_DECIMAL;
+                }
+                if (hasExactFacetTag(txt, StvnVocabulary.FACET_KW_SIZE)) {
+                    var p = txt.split("\\s+", 2);
+                    if (p.length > 1) {
+                        BigInteger sz = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(e, p[1].trim()).orElse(null);
+                        if (sz != null && sz.equals(BigInteger.valueOf(32L))) {
+                            return StvnSchema.FloatRepresentation.IEEE_32;
+                        }
+                    }
+                }
+            }
+        }
+        return StvnSchema.FloatRepresentation.IEEE_64;
     }
 
     private static Optional<Boolean> resolveExplicitTraitFromPsi(@Nullable MetadataMap declaredMeta, String facetTag) {
@@ -4824,7 +4906,92 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                     .append(escapeHtmlBody(facetKw)).append("</code>.");
             }
         }
+        String facetViolationDetail = resolveMetadataFacetValueViolationHtml(metaVal, entry, facetKw, rawValText);
+        if (facetViolationDetail != null) {
+            sb.append("<hr/><b>Compliance Status:</b> <b style=\"color: #")
+                .append(getViolationBadgeColorHex())
+                .append(";\">In Violation</b>");
+            appendComplianceExplanationHtml(sb, facetViolationDetail, false);
+        }
         return sb.toString();
+    }
+
+    private static @Nullable String resolveMetadataFacetValueViolationHtml(
+        MetadataValue metaVal,
+        @Nullable MetadataEntry entry,
+        String facetKw,
+        String rawValText
+    ) {
+        List<String> directErrors = collectContainedCompilerErrorHtmlItems(metaVal, null);
+        if (!directErrors.isEmpty()) {
+            return formatMultiViolationMessagesHtml(directErrors);
+        }
+        if (entry == null || facetKw.isEmpty() || rawValText.isEmpty()) {
+            return null;
+        }
+        MetadataMap metaMap = entry.getParent() instanceof MetadataMap mm ? mm : null;
+        SchemaType ownerSchema = metaMap != null && metaMap.getParent() instanceof SchemaType st
+            ? st
+            : (metaMap != null && metaMap.getParent() instanceof TypeDefinition td ? td.getSchemaType() : null);
+        String baseType = ownerSchema != null ? resolveBaseTypeString(ownerSchema, new HashSet<>()) : null;
+        if (StvnVocabulary.FACET_KW_SIZE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MIN_SIZE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_SIZE.equals(facetKw)) {
+            if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, rawValText)) {
+                return appendCoreCodeSuffixHtml(
+                    "Negative zero '" + escapeHtmlBody(rawValText) + "' is prohibited on integer facet '" + escapeHtmlBody(facetKw) + "'",
+                    "E009",
+                    DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL
+                );
+            }
+            return null;
+        }
+        if (StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_INCL.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_EXCL.equals(facetKw)) {
+            if (StvnVocabulary.TYPE_FLOAT.equals(baseType)) {
+                if (StvnPsiLiteralEvaluator.isNegativeZeroFloat(rawValText)
+                        || StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawValText)) {
+                    return appendCoreCodeSuffixHtml(
+                        "Negative zero '" + escapeHtmlBody(rawValText) + "' is prohibited on float facet '"
+                            + escapeHtmlBody(facetKw) + "'; use unsigned '0.0'",
+                        "E009",
+                        DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL
+                    );
+                }
+                StvnSchema.FloatRepresentation rep = resolvePurePsiFloatRepresentationFromMeta(metaMap, entry);
+                BigDecimal bd = StvnPsiLiteralEvaluator.parseBigDecimal(rawValText).orElse(null);
+                if (StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(bd, rep) && bd != null) {
+                    int bits = rep == StvnSchema.FloatRepresentation.IEEE_32 ? 32 : 64;
+                    String minSub = bits == 32
+                        ? StvnVocabulary.FLOAT32_MIN_SUBNORMAL_TEXT
+                        : StvnVocabulary.FLOAT64_MIN_SUBNORMAL_TEXT;
+                    String targetZero = bd.signum() < 0
+                        ? "prohibited '" + StvnVocabulary.LITERAL_NEG_ZERO + "'"
+                        : "'0.0'";
+                    return appendCoreCodeSuffixHtml(
+                        escapeHtmlBody("Bound " + rawValText + " in '" + facetKw + "' underflows " + bits
+                            + "-bit IEEE-754 minimum representable subnormal (" + minSub + ") to " + targetZero
+                            + "; use unsigned '0.0' or '{ " + StvnVocabulary.FACET_KW_EXACT + " } " + StvnVocabulary.TYPE_FLOAT + "'"),
+                        "E009",
+                        DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL
+                    );
+                }
+            } else if (StvnVocabulary.TYPE_INT.equals(baseType)
+                    || StvnVocabulary.TYPE_TIME_EPOCH.equals(baseType)
+                    || StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawValText)) {
+                if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, rawValText)) {
+                    return appendCoreCodeSuffixHtml(
+                        "Negative zero '" + escapeHtmlBody(rawValText) + "' is prohibited on integer facet '"
+                            + escapeHtmlBody(facetKw) + "'",
+                        "E009",
+                        DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL
+                    );
+                }
+            }
+        }
+        return null;
     }
 
     private static String renderMetadataFilterListCard(VariantList variantList) {
@@ -7288,6 +7455,23 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             }
             try {
                 var text = rawIntText;
+                if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(text)) {
+                    String targetTypeLabel = (irSchema instanceof StvnSchema.TimeEpochSchema
+                            || StvnVocabulary.TYPE_TIME_EPOCH.equals(baseType))
+                        ? StvnVocabulary.TYPE_TIME_EPOCH
+                        : StvnVocabulary.TYPE_INT;
+                    return new StvnValueComplianceResult(
+                        false,
+                        "In Violation",
+                        appendCoreCodeSuffixHtml(
+                            "Negative zero integer literal '" + escapeHtmlBody(text) + "' is prohibited on " + targetTypeLabel,
+                            "E009",
+                            DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL
+                        ),
+                        Collections.emptyMap(),
+                        buildSchemaValidLexicalForms(schemaType, irSchema, baseType)
+                    );
+                }
                 var valBI = StvnPsiLiteralEvaluator.parseBigInteger(text).orElse(null);
                 if (valBI == null) {
                     return new StvnValueComplianceResult(
@@ -7775,13 +7959,22 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             }
             try {
                 var text = rawFloatText;
+                if (StvnPsiLiteralEvaluator.isNegativeZeroFloat(text)) {
+                    return new StvnValueComplianceResult(
+                        false,
+                        "In Violation",
+                        appendCoreCodeSuffixHtml(
+                            "Negative zero float literal '" + escapeHtmlBody(text)
+                                + "' is prohibited on " + StvnVocabulary.TYPE_FLOAT + "; use unsigned '0.0'",
+                            "E009",
+                            DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL
+                        ),
+                        Collections.emptyMap(),
+                        buildSchemaValidLexicalForms(schemaType, irSchema, baseType)
+                    );
+                }
                 var valBD = StvnPsiLiteralEvaluator.parseBigDecimal(text).orElse(null);
                 if (valBD == null) {
-                    if (StvnVocabulary.LITERAL_NAN.equals(text)
-                            || StvnVocabulary.LITERAL_POS_INFINITY.equals(text)
-                            || StvnVocabulary.LITERAL_NEG_INFINITY.equals(text)) {
-                        return new StvnValueComplianceResult(true, "Satisfied", "IEEE-754 special floating-point literal " + text, Collections.emptyMap(), List.of("Special Float: <code>" + text + "</code>"));
-                    }
                     return new StvnValueComplianceResult(
                         false,
                         "In Violation",
@@ -7998,6 +8191,35 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                                 }
                             }
                         }
+                    }
+
+                    StvnSchema.FloatRepresentation contRep = (bitWidth == 32)
+                        ? StvnSchema.FloatRepresentation.IEEE_32
+                        : StvnSchema.FloatRepresentation.IEEE_64;
+                    if (StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(valBD, contRep)) {
+                        boolean neg = valBD.signum() < 0;
+                        String minSubText = (bitWidth == 32)
+                            ? StvnVocabulary.FLOAT32_MIN_SUBNORMAL_TEXT
+                            : StvnVocabulary.FLOAT64_MIN_SUBNORMAL_TEXT;
+                        String targetZero = neg
+                            ? "prohibited '" + StvnVocabulary.LITERAL_NEG_ZERO + "'"
+                            : "'0.0'";
+                        String msg = "Invalid " + StvnVocabulary.TYPE_FLOAT + " literal '" + text + "': "
+                            + (neg ? "negative" : "positive") + " magnitude underflows " + bitWidth
+                            + "-bit IEEE-754 minimum representable subnormal (" + minSubText + ") to "
+                            + targetZero + "; use unsigned '0.0' or '{ "
+                            + StvnVocabulary.FACET_KW_EXACT + " } " + StvnVocabulary.TYPE_FLOAT + "'";
+                        return new StvnValueComplianceResult(
+                            false,
+                            "In Violation",
+                            appendCoreCodeSuffixHtml(
+                                escapeHtmlBody(msg),
+                                "E009",
+                                DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL
+                            ),
+                            Collections.emptyMap(),
+                            buildSchemaValidLexicalForms(schemaType, irSchema, baseType)
+                        );
                     }
 
                     BigDecimal capMin = (bitWidth == 32) ? StvnVocabulary.FLOAT32_MIN : StvnVocabulary.FLOAT64_MIN;

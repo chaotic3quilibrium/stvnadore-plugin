@@ -151,16 +151,24 @@ public final class StvnConstantRangeInspection extends LocalInspectionTool {
                 if (isFloat) {
                     PsiElement floatTarget = value.getFloatLiteral() != null ? value.getFloatLiteral() : value;
                     var litText = floatTarget.getText();
+                    org.stvnadore.core.ir.StvnSchema.FloatRepresentation floatRep = isExact
+                        ? org.stvnadore.core.ir.StvnSchema.FloatRepresentation.EXACT_DECIMAL
+                        : ((rawBitWidth != null && rawBitWidth.equals(BigInteger.valueOf(32L)))
+                            ? org.stvnadore.core.ir.StvnSchema.FloatRepresentation.IEEE_32
+                            : org.stvnadore.core.ir.StvnSchema.FloatRepresentation.IEEE_64);
+                    if (StvnPsiLiteralEvaluator.isInvalidZeroOrUnderflowFloatOrConst(value, litText, floatRep)) {
+                        return;
+                    }
                     var floatValOpt = StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(value, litText);
                     if (floatValOpt.isEmpty()) {
                         return;
                     }
                     BigDecimal floatVal = floatValOpt.get();
 
-                    BigDecimal explicitMinIncl = parseDecimalOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
-                    BigDecimal explicitMinExcl = parseDecimalOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL));
-                    BigDecimal explicitMaxIncl = parseDecimalOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MAX_INCL));
-                    BigDecimal explicitMaxExcl = parseDecimalOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
+                    BigDecimal explicitMinIncl = parseValidFloatBoundOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MIN_INCL), floatRep);
+                    BigDecimal explicitMinExcl = parseValidFloatBoundOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL), floatRep);
+                    BigDecimal explicitMaxIncl = parseValidFloatBoundOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MAX_INCL), floatRep);
+                    BigDecimal explicitMaxExcl = parseValidFloatBoundOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL), floatRep);
                     if ((explicitMinIncl != null && floatVal.compareTo(explicitMinIncl) < 0)
                             || (explicitMinExcl != null && floatVal.compareTo(explicitMinExcl) <= 0)
                             || (explicitMaxIncl != null && floatVal.compareTo(explicitMaxIncl) > 0)
@@ -223,14 +231,17 @@ public final class StvnConstantRangeInspection extends LocalInspectionTool {
 
                 PsiElement intTarget = value.getIntegerLiteral() != null ? value.getIntegerLiteral() : value;
                 var litText = intTarget.getText();
+                if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(value, litText)) {
+                    return;
+                }
                 var valOpt = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(value, litText);
                 if (valOpt.isEmpty()) {
                     return;
                 }
                 BigInteger val = valOpt.get();
 
-                BigInteger explicitMinIncl = parseIntOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
-                BigInteger explicitMaxExcl = parseIntOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
+                BigInteger explicitMinIncl = parseValidIntBoundOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
+                BigInteger explicitMaxExcl = parseValidIntBoundOrNull(constDef, lineageMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
 
                 if (rawBitWidth == null || rawBitWidth.compareTo(BigInteger.ONE) < 0) {
                     if ((explicitMinIncl != null && val.compareTo(explicitMinIncl) < 0)
@@ -368,5 +379,28 @@ public final class StvnConstantRangeInspection extends LocalInspectionTool {
             return null;
         }
         return StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(context, text.trim()).orElse(null);
+    }
+
+    private static @Nullable BigInteger parseValidIntBoundOrNull(
+            @Nullable PsiElement context,
+            @Nullable String text
+    ) {
+        if (text == null || text.isBlank() || StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(context, text)) {
+            return null;
+        }
+        return parseIntOrNull(context, text);
+    }
+
+    private static @Nullable BigDecimal parseValidFloatBoundOrNull(
+            @Nullable PsiElement context,
+            @Nullable String text,
+            org.stvnadore.core.ir.StvnSchema.FloatRepresentation representation
+    ) {
+        if (text == null
+                || text.isBlank()
+                || StvnPsiLiteralEvaluator.isInvalidZeroOrUnderflowFloatOrConst(context, text, representation)) {
+            return null;
+        }
+        return parseDecimalOrNull(context, text);
     }
 }

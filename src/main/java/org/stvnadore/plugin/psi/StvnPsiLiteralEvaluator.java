@@ -114,6 +114,131 @@ public final class StvnPsiLiteralEvaluator {
     }
 
     /**
+     * Returns {@code true} when {@code rawText} is a lexical negative-zero integer token across
+     * decimal, hexadecimal ({@code -0x0}), binary ({@code -0b0}), or octal ({@code -0o0}) radices.
+     *
+     * @param rawText raw integer token text
+     * @return {@code true} if negative zero, {@code false} otherwise
+     */
+    public static boolean isNegativeZeroInteger(@Nullable String rawText) {
+        if (rawText == null) {
+            return false;
+        }
+        String trimmed = rawText.trim();
+        if (!trimmed.startsWith("-")) {
+            return false;
+        }
+        Optional<BigInteger> parsed = parseBigInteger(trimmed);
+        return parsed.isPresent() && parsed.get().signum() == 0;
+    }
+
+    /**
+     * Returns {@code true} when {@code rawText} is a lexical negative-zero floating-point token
+     * (such as {@code -0.0}, {@code -0.00}, or {@code -0.0e5}).
+     *
+     * @param rawText raw floating-point token text
+     * @return {@code true} if lexical negative zero, {@code false} otherwise
+     */
+    public static boolean isNegativeZeroFloat(@Nullable String rawText) {
+        if (rawText == null) {
+            return false;
+        }
+        String trimmed = rawText.trim();
+        if (!trimmed.startsWith("-")) {
+            return false;
+        }
+        Optional<BigDecimal> parsed = parseBigDecimal(trimmed);
+        return parsed.isPresent() && parsed.get().signum() == 0;
+    }
+
+    /**
+     * Returns {@code true} when a non-zero {@link BigDecimal} magnitude underflows the active
+     * continuous IEEE-754 representation to {@code 0.0} or prohibited negative zero under
+     * round-to-nearest-even ({@code 0 < |value| <= 2^-150} for {@code IEEE_32};
+     * {@code 0 < |value| <= 2^-1075} for {@code IEEE_64}).
+     *
+     * @param value          parsed decimal value
+     * @param representation governing float representation
+     * @return {@code true} if continuous IEEE-754 encoding underflows to zero
+     */
+    public static boolean isSubnormalUnderflowToZero(
+        @Nullable BigDecimal value,
+        StvnSchema.FloatRepresentation representation
+    ) {
+        if (value == null
+                || value.signum() == 0
+                || representation == StvnSchema.FloatRepresentation.EXACT_DECIMAL) {
+            return false;
+        }
+        BigDecimal tie = representation == StvnSchema.FloatRepresentation.IEEE_32
+            ? StvnVocabulary.FLOAT32_SUBNORMAL_ZERO_TIE
+            : StvnVocabulary.FLOAT64_SUBNORMAL_ZERO_TIE;
+        return value.abs().compareTo(tie) <= 0;
+    }
+
+    /**
+     * Returns {@code true} when {@code rawText} (or the terminal literal of a referenced
+     * {@code #CONST} chain) is a prohibited negative-zero integer literal.
+     *
+     * @param context PSI resolution context
+     * @param rawText raw integer literal or {@code #CONST} token text
+     * @return {@code true} if direct or constant-resolved terminal token is negative-zero integer
+     */
+    public static boolean isNegativeZeroIntegerOrConst(@Nullable PsiElement context, @Nullable String rawText) {
+        String terminal = resolveTerminalScalarLiteralText(context, rawText, new HashSet<>());
+        return isNegativeZeroInteger(terminal);
+    }
+
+    /**
+     * Returns {@code true} when {@code rawText} (or the terminal literal of a referenced
+     * {@code #CONST} chain) is an invalid {@code E009} floating-point bound or value token for
+     * {@code representation} (lexical negative zero, negative-zero integer token, or IEEE-754
+     * subnormal zero-tie underflow).
+     *
+     * @param context        PSI resolution context
+     * @param rawText        raw float literal or {@code #CONST} token text
+     * @param representation governing float representation
+     * @return {@code true} if invalid under Universal Unsigned Zero or subnormal zero-tie rules
+     */
+    public static boolean isInvalidZeroOrUnderflowFloatOrConst(
+        @Nullable PsiElement context,
+        @Nullable String rawText,
+        StvnSchema.FloatRepresentation representation
+    ) {
+        String terminal = resolveTerminalScalarLiteralText(context, rawText, new HashSet<>());
+        if (terminal == null) {
+            return false;
+        }
+        if (isNegativeZeroFloat(terminal) || isNegativeZeroInteger(terminal)) {
+            return true;
+        }
+        BigDecimal bd = parseBigDecimal(terminal).orElse(null);
+        return isSubnormalUnderflowToZero(bd, representation);
+    }
+
+    private static @Nullable String resolveTerminalScalarLiteralText(
+        @Nullable PsiElement context,
+        @Nullable String rawText,
+        Set<String> visited
+    ) {
+        if (rawText == null || rawText.isBlank()) {
+            return null;
+        }
+        String trimmed = rawText.trim();
+        if (trimmed.startsWith(StvnVocabulary.SIGIL_VALUE)
+                && context != null
+                && visited.size() < MAX_CONST_RESOLUTION_DEPTH
+                && visited.add(trimmed)) {
+            ConstantDefinition constDef = resolveConstantDefinition(context, trimmed);
+            if (constDef != null && constDef.getValue() != null) {
+                return resolveTerminalScalarLiteralText(constDef.getValue(), constDef.getValue().getText(), visited);
+            }
+            return null;
+        }
+        return trimmed;
+    }
+
+    /**
      * Resolves an STVN integer literal or a {@code #CONST} reference chain to a {@link BigInteger}.
      *
      * @param context PSI context element for resolving {@code :defs}, {@code :use}, {@code :include}, or Prelude constants

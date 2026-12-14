@@ -7,6 +7,7 @@
   <li>Continuous 32-bit floats (<code>{ #size 32 } :Float</code>) possess 24 bits of mantissa (&sim;7.22 significant decimal digits). Literals exceeding 8 decimal digits suffer truncation and rounding during binary encoding.</li>
   <li>Continuous 64-bit floats (<code>:Float</code> / <code>{ #size 64 } :Float</code>) possess 53 bits of mantissa (&sim;15.95 significant decimal digits). Literals exceeding 17 decimal digits suffer truncation and rounding during binary encoding.</li>
   <li>Discrete exact floats (<code>{ #exact } :Float</code>) implement arbitrary-precision decimal representations (&le; 16,777,216 digits) and remain completely unaffected by this inspection.</li>
+  <li>Lexical negative zero (<code>-0.0</code>, <code>-0.00</code>, <code>-0.0e5</code>) and non-zero magnitudes that underflow IEEE-754 subnormal rounding to zero (<code>&le; 2^-150</code> on 32-bit <code>:Float</code>; <code>&le; 2^-1075</code> on 64-bit <code>:Float</code>) are rejected directly by the STVN compiler as <code>E009-ERR_INVALID_NUMERIC_LITERAL</code> without emitting duplicate precision-loss warnings or negative-zero rounding candidates.</li>
 </ul>
 
 <p><b>Compliant Examples:</b></p>

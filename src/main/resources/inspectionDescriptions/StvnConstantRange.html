@@ -2,7 +2,7 @@
 <body>
 <p>Validates that integer and continuous floating-point literals assigned to typed constant declarations fit within the physical bit-width boundaries of their declared schema types.</p>
 <!-- tooltip end -->
-<p>Derives capacity bounds using arbitrary-precision integers for <code>:Int</code> and IEEE-754 boundaries for continuous <code>:Float</code> (32-bit single precision or 64-bit double precision), flagging any constant literal whose value falls out of physical range.</p>
+<p>Derives capacity bounds using arbitrary-precision integers for <code>:Int</code> and IEEE-754 boundaries for continuous <code>:Float</code> (32-bit single precision or 64-bit double precision), flagging any constant literal whose value falls out of physical range while deferring prohibited negative-zero and IEEE-754 subnormal zero-tie underflow literals exclusively to <code>E009-ERR_INVALID_NUMERIC_LITERAL</code>.</p>
 
 <p><b>Example (Range Violation):</b></p>
 <pre><code>:defs {
