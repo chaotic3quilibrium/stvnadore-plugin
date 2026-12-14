@@ -53,10 +53,10 @@ dependencies {
     if (siblingCoreClasses.exists() && siblingCoreClasses.isDirectory) {
         implementation(files(siblingCoreClasses))
     }
-    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.0.0")
+    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.0.1-SNAPSHOT")
     
     // 2. Local Maven dependency for zip classifier fixtures
-    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.0.0:fixtures@zip")
+    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.0.1-SNAPSHOT:fixtures@zip")
 
     // 3. Modern IntelliJ Platform SDK (2025.3) and Testing Frameworks
     intellijPlatform {
@@ -710,6 +710,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnGauntletV13PluginRemediationTest*.class")
     exclude("**/StvnGauntletV14PluginRemediationTest*.class")
     exclude("**/StvnExplicitSumContainerInlayAndLexicalModeTest*.class")
+    exclude("**/StvnUniversalUnsignedZeroPluginAlignmentTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

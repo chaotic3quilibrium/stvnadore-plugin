@@ -48,6 +48,7 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
     * [FYI, I'd prefer to move stvnadore-plugin to an Apache 2.0 license](#fyi-id-prefer-to-move-stvnadore-plugin-to-an-apache-20-license)
     * [I'm not looking to win the lottery, I just don't want to work for free](#im-not-looking-to-win-the-lottery-i-just-dont-want-to-work-for-free)
   * [Release Notes](#release-notes)
+    * [2.0.1](#201)
     * [2.0.0](#200)
 <!-- TOC -->
 
@@ -104,6 +105,7 @@ Provides clean-sheet **STVN 2.0.0** language support, pure-IR compiler diagnosti
   6. **Payload Verification**: Leaf value literals must belong to the active subset variant set.
 * **In-Place Reorder Quick-Fix (`Alt+Enter`)**: Offers `"Sort variants to match root enum declaration order"` to rewrite out-of-order variants into canonical root enum order via zero-shift token-only replacement (preserving all authored bracket spacing, column alignment, and comments).
 * **VOP Nominal `#CONST` Discipline (`E008` Law 2 & `E027` Law 1 Quick-Fixes)**: Enforces Law 2 Nominal `#CONST` Schema Discipline (`E008-ERR_INLINE_CONST_SCHEMA_PROHIBITED` across `Pass A` and `Pass B` with `count == 1` anti-stacking across all 30 inspections, offering **`Use existing nominal type ':Type'`** at `Priority.TOP` and **`Extract nominal type ':Type' in ':defs'`** with magnitude-aware `#s`/`#ms`/`#us`/`#ns` `:TimeEpoch` and `:DateTime` synthesis plus `Ctrl+Alt+L` fixed-point formatting) and Law 1 Symmetric Brand Partition (`E027-ERR_INCOMPATIBLE_NOMINAL_TYPE`, offering probe-verified **`Change '#CONST' type to ':TargetType'`** and **`Inline constant '#CONST' value`**).
+* **Universal Unsigned Zero & Subnormal Zero-Tie Quick-Fixes (`E009`)**: Synchronizes `Pass A` and `Pass B` `1:1` on `E009-ERR_INVALID_NUMERIC_LITERAL` with zero `WARN_FLOAT_PRECISION_LOSS`, `E011`, `E012`, `E010`, `WARN_SUSPICIOUS_EPOCH_MAGNITUDE`, or `W003` stacking across all 30 inspections, offering **`Replace negative zero with '0.0'`** (preserving fractional scale such as `'0.00'` on `{ #exact } :Float`), **`Replace underflowing literal with '0.0'`** on continuous 32-bit and 64-bit IEEE-754 subnormal zero-ties, and **`Replace negative zero with '0'`** across decimal, hexadecimal, binary, and octal `:Int` and `:TimeEpoch` tokens whenever unsigned zero satisfies governing bounds and cardinality floors.
 
 ### 7. Context-Aware Code Completion
 
@@ -317,7 +319,7 @@ Settings
 ### Prerequisites
 
 * JDK 21 LTS
-* Local installation of `stvnadore-core:2.0.0` (`mvn clean install` in `ij_stvnadore_core`)
+* Local installation of `stvnadore-core:2.0.1` (`mvn clean install` in `ij_stvnadore_core`)
 
 ### Build Commands
 
@@ -377,6 +379,11 @@ Please email: <jim.oflaherty.jr+sprml@gmail.com>, letting us know what license y
 ---
 
 ## Release Notes
+
+### 2.0.1
+
+- 2026.12.13
+- **Universal Unsigned Zero & Finite Numeric Domain Alignment (`stvnadore-core` `2.0.1`):** Synchronizes `Pass A` (`StvnExternalAnnotator`) and `Pass B` (`30` local PSI inspections) `1:1` on `E009-ERR_INVALID_NUMERIC_LITERAL` across all `4` new `shared-fixtures/syntax/invalid/bounds/` contracts (`53` `E009` rows, including astral USV-to-UTF-16 offset projection and IEEE-754 `2^-150` / `2^-1075` subnormal zero-tie boundaries) with zero secondary `WARN_FLOAT_PRECISION_LOSS`, `E011`, `E012`, `E010`, `WARN_SUSPICIOUS_EPOCH_MAGNITUDE`, or `W003` stacking; attaches `Priority.TOP` `IntentionPreviewInfo.DIFF` quick-fixes (**`Replace negative zero with '0.0'`** / **`'0.00'`**, **`Replace underflowing literal with '0.0'`**, and **`Replace negative zero with '0'`**) across metadata facets, `#CONST` declarations, and `:body` values (including implicit `:Option`/`:Either`/`:Union` unwrapping) while suppressing `'0'`/`'0.0'` on `#size`, `#maxSize`, unsigned `#maxExcl`, and `#maxExcl 0.0`; hardens `isValidFloatCandidateLiteral` against synthesizing negative zero or subnormal zero-ties; reports `In Violation` `E009` cards across `:body`, `#CONST`, and `MetadataValue` facet hovers while preserving Case B `Suspended (Degraded Schema)` `PW006` hover cards; and suppresses scalar inlays on `E009` literals while retaining `100%` of valid container sibling inlays.
 
 ### 2.0.0
 

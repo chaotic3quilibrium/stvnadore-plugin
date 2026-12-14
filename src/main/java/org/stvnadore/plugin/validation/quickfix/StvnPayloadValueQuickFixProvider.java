@@ -33,6 +33,7 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -68,6 +69,7 @@ import org.stvnadore.plugin.reference.StvnTypeReference;
 import org.stvnadore.plugin.reference.StvnTypeResolver;
 import org.stvnadore.plugin.validation.StvnSuspiciousEpochMagnitudeInspection;
 import org.stvnadore.psi.BodyEntry;
+import org.stvnadore.psi.MetadataMap;
 import org.stvnadore.psi.CollectionValue;
 import org.stvnadore.psi.ConstantDefinition;
 import org.stvnadore.psi.ListLiteral;
@@ -209,6 +211,11 @@ public final class StvnPayloadValueQuickFixProvider {
             String rawLiteral = file.getText().substring(startOffset, endOffset).trim();
             if (rawLiteral.contains("_")) {
                 String cleanLiteral = rawLiteral.replace("_", "");
+                if (StvnPsiLiteralEvaluator.isNegativeZeroFloat(cleanLiteral)) {
+                    cleanLiteral = "0.0";
+                } else if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(cleanLiteral)) {
+                    cleanLiteral = "0";
+                }
                 return builder.withFix(
                     new TextRangeReplacementQuickFix(
                         file,
@@ -221,7 +228,7 @@ public final class StvnPayloadValueQuickFixProvider {
             }
         }
 
-        // 2. MetadataEntry integer bound overflow (E009) and discrete bound kind (E011) in :defs / :type
+        // 2. MetadataEntry integer bound overflow / negative zero (E009) and discrete bound kind (E011) in :defs / :type
         PsiElement elemAtStart = (startOffset >= 0 && startOffset < textLength)
             ? file.findElementAt(startOffset)
             : null;
@@ -229,6 +236,20 @@ public final class StvnPayloadValueQuickFixProvider {
             ? PsiTreeUtil.getParentOfType(elemAtStart, MetadataEntry.class, false)
             : null;
         if (metaEntry != null) {
+            if ((DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL.equals(code) || "E009".equals(code))
+                    && startOffset >= 0
+                    && endOffset > startOffset
+                    && endOffset <= textLength) {
+                IntentionAction facetZeroFix = computeMetadataFacetUnsignedZeroQuickFix(
+                    file,
+                    metaEntry,
+                    startOffset,
+                    endOffset
+                );
+                if (facetZeroFix != null) {
+                    return builder.withFix(facetZeroFix);
+                }
+            }
             Matcher rangeMatcher = VALID_METADATA_RANGE_PATTERN.matcher(rawMessage);
             if (rangeMatcher.find() && metaEntry.getMetadataValue() != null) {
                 String facetKw = rangeMatcher.group(1);
@@ -421,13 +442,20 @@ public final class StvnPayloadValueQuickFixProvider {
         Clock clock
     ) {
         SchemaType rawSchema = resolveGoverningSchemaForValue(value);
+        StvnSchema irSchema = rawSchema != null ? resolveLeafIrSchema(rawSchema) : null;
+        if (rawSchema != null && (value.getFloatLiteral() != null || value.getIntegerLiteral() != null)) {
+            ContainerTargetPair scalarTarget = unwrapImplicitScalarTargetSchema(value, rawSchema, irSchema);
+            if (scalarTarget.schemaType() != null) {
+                rawSchema = scalarTarget.schemaType();
+                irSchema = scalarTarget.irSchema();
+            }
+        }
         SchemaType terminalSchema = rawSchema != null
             ? StvnExemplarValueGenerator.resolveTerminalSchemaType(rawSchema)
             : null;
         Map<String, String> meta = rawSchema != null
             ? StvnExemplarValueGenerator.extractLineageMetadata(rawSchema)
             : Map.of();
-        StvnSchema irSchema = rawSchema != null ? resolveLeafIrSchema(rawSchema) : null;
         if (irSchema == null) {
             var coreVal = StvnTypeResolver.resolveCoreValue(value);
             irSchema = coreVal != null ? coreVal.schema() : null;
@@ -586,6 +614,21 @@ public final class StvnPayloadValueQuickFixProvider {
                     minIncl,
                     maxExcl
                 );
+                if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawValueText)
+                        && BigInteger.ZERO.compareTo(epochBounds[0]) >= 0
+                        && BigInteger.ZERO.compareTo(epochBounds[1]) <= 0) {
+                    String fixLabel = "Replace negative zero with '0'";
+                    fixes.add(
+                        new PayloadValueQuickFix(
+                            value,
+                            fixLabel,
+                            fixLabel,
+                            "0",
+                            null,
+                            PriorityAction.Priority.TOP
+                        )
+                    );
+                }
                 boolean epochDomainNonEmpty = epochBounds[0].compareTo(epochBounds[1]) <= 0;
 
                 String convertedTicks = tryConvertIsoStringToEpochTicks(rawValueText, scale, clock);
@@ -701,16 +744,18 @@ public final class StvnPayloadValueQuickFixProvider {
                     }
                 }
 
-                Set<String> offeredIntClamps = addIntegerClampFixIfOutOfBounds(
-                    fixes,
-                    value,
-                    rawValueText,
-                    unsigned,
-                    sizeBits,
-                    minIncl,
-                    maxExcl,
-                    PriorityAction.Priority.TOP,
-                    PriorityAction.Priority.HIGH
+                Set<String> offeredIntClamps = new HashSet<>(
+                    addIntegerClampFixIfOutOfBounds(
+                        fixes,
+                        value,
+                        rawValueText,
+                        unsigned,
+                        sizeBits,
+                        minIncl,
+                        maxExcl,
+                        PriorityAction.Priority.TOP,
+                        PriorityAction.Priority.HIGH
+                    )
                 );
 
                 BigInteger[] intBounds = StvnExemplarValueGenerator.computeEffectiveIntegerBounds(
@@ -719,6 +764,22 @@ public final class StvnPayloadValueQuickFixProvider {
                     minIncl,
                     maxExcl
                 );
+                if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawValueText)
+                        && BigInteger.ZERO.compareTo(intBounds[0]) >= 0
+                        && BigInteger.ZERO.compareTo(intBounds[1]) <= 0) {
+                    String fixLabel = "Replace negative zero with '0'";
+                    fixes.add(
+                        new PayloadValueQuickFix(
+                            value,
+                            fixLabel,
+                            fixLabel,
+                            "0",
+                            null,
+                            PriorityAction.Priority.TOP
+                        )
+                    );
+                    offeredIntClamps.add("0");
+                }
                 if (intBounds[0].compareTo(intBounds[1]) <= 0) {
                     String exemplar = StvnExemplarValueGenerator.generateIntExemplar(unsigned, sizeBits, minIncl, maxExcl);
                     BigInteger exInt = StvnPsiLiteralEvaluator.parseBigInteger(exemplar).orElse(null);
@@ -742,24 +803,81 @@ public final class StvnPayloadValueQuickFixProvider {
             }
             case StvnVocabulary.TYPE_FLOAT -> {
                 FloatConstraintProfile floatProfile = resolveFloatConstraintProfile(value, meta, irSchema, message);
+                Set<String> offeredUnsignedZeroFloats = new HashSet<>();
                 if (value.getIntegerLiteral() != null) {
                     String rawIntText = value.getIntegerLiteral().getText().trim();
-                    String appended = rawIntText + ".0";
-                    if (isValidFloatCandidateLiteral(appended, floatProfile)) {
-                        fixes.add(
-                            new PayloadValueQuickFix(
-                                value,
-                                "Append '.0' to integer value '" + appended + "'",
-                                "STVN Float Literal Conversion",
-                                appended,
-                                null,
-                                PriorityAction.Priority.TOP
-                            )
-                        );
+                    if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawIntText)) {
+                        if (isValidFloatCandidateLiteral("0.0", floatProfile)) {
+                            String fixLabel = "Replace negative zero with '0.0'";
+                            fixes.add(
+                                new PayloadValueQuickFix(
+                                    value,
+                                    fixLabel,
+                                    fixLabel,
+                                    "0.0",
+                                    null,
+                                    PriorityAction.Priority.TOP
+                                )
+                            );
+                            offeredUnsignedZeroFloats.add("0.0");
+                        }
+                    } else {
+                        String appended = rawIntText + ".0";
+                        if (isValidFloatCandidateLiteral(appended, floatProfile)) {
+                            fixes.add(
+                                new PayloadValueQuickFix(
+                                    value,
+                                    "Append '.0' to integer value '" + appended + "'",
+                                    "STVN Float Literal Conversion",
+                                    appended,
+                                    null,
+                                    PriorityAction.Priority.TOP
+                                )
+                            );
+                        }
                     }
                 }
                 boolean emittedPrecisionFixes = false;
                 if (value.getFloatLiteral() != null) {
+                    if (StvnPsiLiteralEvaluator.isNegativeZeroFloat(rawValueText)) {
+                        String zeroLit = computeNormalizedUnsignedZeroFloatLiteral(
+                            rawValueText,
+                            floatProfile.representation() == StvnSchema.FloatRepresentation.EXACT_DECIMAL
+                        );
+                        if (isValidFloatCandidateLiteral(zeroLit, floatProfile)) {
+                            String fixLabel = "Replace negative zero with '" + zeroLit + "'";
+                            fixes.add(
+                                new PayloadValueQuickFix(
+                                    value,
+                                    fixLabel,
+                                    fixLabel,
+                                    zeroLit,
+                                    null,
+                                    PriorityAction.Priority.TOP
+                                )
+                            );
+                            offeredUnsignedZeroFloats.add(zeroLit);
+                            emittedPrecisionFixes = true;
+                        }
+                    } else {
+                        BigDecimal rawBd = StvnPsiLiteralEvaluator.parseBigDecimal(rawValueText).orElse(null);
+                        if (StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(rawBd, floatProfile.representation())
+                                && isValidFloatCandidateLiteral("0.0", floatProfile)) {
+                            String fixLabel = "Replace underflowing literal with '0.0'";
+                            fixes.add(
+                                new PayloadValueQuickFix(
+                                    value,
+                                    fixLabel,
+                                    fixLabel,
+                                    "0.0",
+                                    null,
+                                    PriorityAction.Priority.TOP
+                                )
+                            );
+                            offeredUnsignedZeroFloats.add("0.0");
+                            emittedPrecisionFixes = true;
+                        }
+                    }
                     int maxDigits = floatProfile.exactMaxDigits();
                     if (maxDigits > 0) {
                         BigDecimal bd = StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(value, rawValueText).orElse(null);
@@ -809,14 +927,17 @@ public final class StvnPayloadValueQuickFixProvider {
                 PriorityAction.Priority oppositeClampPriority = emittedPrecisionFixes
                     ? PriorityAction.Priority.NORMAL
                     : PriorityAction.Priority.HIGH;
-                Set<String> offeredFloatClamps = addFloatClampFixesIfOutOfBounds(
-                    fixes,
-                    value,
-                    rawValueText,
-                    floatProfile,
-                    nearestClampPriority,
-                    oppositeClampPriority
+                Set<String> offeredFloatClamps = new HashSet<>(
+                    addFloatClampFixesIfOutOfBounds(
+                        fixes,
+                        value,
+                        rawValueText,
+                        floatProfile,
+                        nearestClampPriority,
+                        oppositeClampPriority
+                    )
                 );
+                offeredFloatClamps.addAll(offeredUnsignedZeroFloats);
                 String exemplar = computeSchemaValidFloatExemplar(floatProfile);
                 if (exemplar != null
                         && !exemplar.equals(rawValueText)
@@ -1204,6 +1325,10 @@ public final class StvnPayloadValueQuickFixProvider {
             if (value.getParent() == constDef) {
                 return constDef.getSchemaType();
             }
+            var constInfo = StvnTypeResolver.resolveBaseTypeInfo(value);
+            if (constInfo != null && constInfo.getSchema() != null) {
+                return constInfo.getSchema();
+            }
             SchemaType caretSchema = StvnTypeResolver.resolveExpectedSchemaAtCaret(value);
             return caretSchema != null ? caretSchema : constDef.getSchemaType();
         }
@@ -1235,6 +1360,374 @@ public final class StvnPayloadValueQuickFixProvider {
     }
 
     private record ContainerTargetPair(@Nullable SchemaType schemaType, @Nullable StvnSchema irSchema) {}
+
+    private static ContainerTargetPair unwrapImplicitScalarTargetSchema(
+        Value value,
+        SchemaType rawSchema,
+        @Nullable StvnSchema irSchema
+    ) {
+        boolean wantFloat = value.getFloatLiteral() != null;
+        boolean wantInteger = value.getIntegerLiteral() != null;
+        SchemaType curPsi = rawSchema;
+        StvnSchema curIr = irSchema;
+        Set<PsiElement> visited = new HashSet<>();
+        while (curPsi != null && visited.add(curPsi)) {
+            SchemaType terminal = StvnExemplarValueGenerator.resolveTerminalSchemaType(curPsi);
+            var ctor = terminal.getSchemaConstructor();
+            SumType sum = ctor != null ? ctor.getSumType() : null;
+            if (sum == null || sum.getEnumDef() != null) {
+                break;
+            }
+            List<SchemaType> branches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
+            String sumText = sum.getText().trim();
+            if (sumText.startsWith(StvnVocabulary.TYPE_OPTION) && !branches.isEmpty()) {
+                curPsi = branches.get(0);
+                curIr = curIr instanceof StvnSchema.OptionSchema opt
+                    ? unwrapPoison(opt.valueSchema())
+                    : resolveLeafIrSchema(curPsi);
+            } else if (sumText.startsWith(StvnVocabulary.TYPE_EITHER) && branches.size() >= 2) {
+                curPsi = branches.get(1);
+                curIr = curIr instanceof StvnSchema.EitherSchema eith
+                    ? unwrapPoison(eith.rightSchema())
+                    : resolveLeafIrSchema(curPsi);
+            } else if (sumText.startsWith(StvnVocabulary.TYPE_UNION) && !branches.isEmpty()) {
+                SchemaType matchedPsi = null;
+                StvnSchema matchedIr = null;
+                int matchCount = 0;
+                for (int i = 0; i < branches.size(); i++) {
+                    SchemaType bPsi = branches.get(i);
+                    StvnSchema bIr = (curIr instanceof StvnSchema.UnionSchema un && i < un.branchSchemas().size())
+                        ? unwrapPoison(un.branchSchemas().get(i))
+                        : resolveLeafIrSchema(bPsi);
+                    ContainerTargetPair unwrappedBranch = unwrapImplicitScalarTargetSchema(value, bPsi, bIr);
+                    SchemaType leafTerm = unwrappedBranch.schemaType() != null
+                        ? StvnExemplarValueGenerator.resolveTerminalSchemaType(unwrappedBranch.schemaType())
+                        : StvnExemplarValueGenerator.resolveTerminalSchemaType(bPsi);
+                    String branchBase = extractBaseType(leafTerm, unwrappedBranch.irSchema());
+                    boolean matches = (wantFloat && StvnVocabulary.TYPE_FLOAT.equals(branchBase))
+                        || (wantInteger && (StvnVocabulary.TYPE_INT.equals(branchBase)
+                            || StvnVocabulary.TYPE_TIME_EPOCH.equals(branchBase)));
+                    if (matches) {
+                        matchedPsi = unwrappedBranch.schemaType() != null ? unwrappedBranch.schemaType() : bPsi;
+                        matchedIr = unwrappedBranch.irSchema();
+                        matchCount++;
+                    }
+                }
+                if (matchCount == 1 && matchedPsi != null) {
+                    curPsi = matchedPsi;
+                    curIr = matchedIr;
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        if (curPsi != null && curPsi != rawSchema) {
+            SchemaType leafTerm = StvnExemplarValueGenerator.resolveTerminalSchemaType(curPsi);
+            String unwrappedBase = extractBaseType(leafTerm, curIr);
+            boolean domainMatches = (wantFloat && StvnVocabulary.TYPE_FLOAT.equals(unwrappedBase))
+                || (wantInteger && (StvnVocabulary.TYPE_INT.equals(unwrappedBase)
+                    || StvnVocabulary.TYPE_TIME_EPOCH.equals(unwrappedBase)));
+            if (!domainMatches) {
+                return new ContainerTargetPair(rawSchema, irSchema);
+            }
+        }
+        return new ContainerTargetPair(curPsi, curIr);
+    }
+
+    private static String computeNormalizedUnsignedZeroFloatLiteral(String rawFloatText, boolean preserveExactScale) {
+        String clean = rawFloatText.trim().replace("_", "");
+        if (clean.startsWith("-")) {
+            clean = clean.substring(1);
+        }
+        if (preserveExactScale
+                && clean.contains(".")
+                && clean.indexOf('e') < 0
+                && clean.indexOf('E') < 0) {
+            int dot = clean.indexOf('.');
+            String frac = clean.substring(dot + 1);
+            if (!frac.isEmpty()) {
+                return "0." + frac;
+            }
+        }
+        return "0.0";
+    }
+
+    private static @Nullable IntentionAction computeMetadataFacetUnsignedZeroQuickFix(
+        PsiFile file,
+        MetadataEntry metaEntry,
+        int startOffset,
+        int endOffset
+    ) {
+        String facetKw = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.extractFacetKeyword(metaEntry);
+        if (facetKw.isEmpty()
+                || StvnVocabulary.FACET_KW_SIZE.equals(facetKw)
+                || StvnVocabulary.FACET_KW_MAX_SIZE.equals(facetKw)) {
+            return null;
+        }
+        String rawArg = file.getText().substring(startOffset, endOffset).trim();
+        MetadataMap metaMap = metaEntry.getParent() instanceof MetadataMap mm ? mm : null;
+        if (metaMap == null) {
+            return null;
+        }
+        SchemaType ownerSchema = metaMap.getParent() instanceof SchemaType st
+            ? st
+            : (metaMap.getParent() instanceof TypeDefinition td ? td.getSchemaType() : null);
+        if (ownerSchema == null) {
+            return null;
+        }
+        SchemaType parentNominalSchema = null;
+        if (ownerSchema.getTypeKeyword() != null) {
+            TypeDefinition parentTd = StvnTypeReference.resolveTypeDefinitionAtContext(
+                ownerSchema.getTypeKeyword(),
+                ownerSchema.getTypeKeyword().getText().trim()
+            );
+            parentNominalSchema = parentTd != null ? parentTd.getSchemaType() : null;
+        }
+        Map<String, String> parentMeta = parentNominalSchema != null
+            ? StvnExemplarValueGenerator.extractLineageMetadata(parentNominalSchema)
+            : Map.of();
+
+        if (StvnVocabulary.FACET_KW_MIN_SIZE.equals(facetKw)) {
+            if (!StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawArg)) {
+                return null;
+            }
+            BigInteger inheritedMinSize = parseBigIntOrNull(metaEntry, parentMeta.get(StvnVocabulary.FACET_KW_MIN_SIZE));
+            if (inheritedMinSize != null && inheritedMinSize.compareTo(BigInteger.ZERO) > 0) {
+                return null;
+            }
+            return new TextRangeReplacementQuickFix(
+                file,
+                startOffset,
+                endOffset,
+                "0",
+                "Replace negative zero with '0'"
+            );
+        }
+
+        boolean isLowerBound = StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)
+            || StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw);
+        boolean isUpperBound = StvnVocabulary.FACET_KW_MAX_INCL.equals(facetKw)
+            || StvnVocabulary.FACET_KW_MAX_EXCL.equals(facetKw);
+        if (!isLowerBound && !isUpperBound) {
+            return null;
+        }
+
+        SchemaType terminalSchema = StvnExemplarValueGenerator.resolveTerminalSchemaType(ownerSchema);
+        StvnSchema irSchema = resolveLeafIrSchema(ownerSchema);
+        String baseType = extractBaseType(terminalSchema, irSchema);
+        if (baseType == null) {
+            return null;
+        }
+
+        Map<String, String> siblingMeta = new HashMap<>(parentMeta);
+        for (MetadataEntry sibling : metaMap.getMetadataEntryList()) {
+            if (sibling == metaEntry) {
+                continue;
+            }
+            String sibKw = org.stvnadore.plugin.validation.StvnMetadataOrderInspection.extractFacetKeyword(sibling);
+            if (sibKw.isEmpty()) {
+                continue;
+            }
+            if (sibling.getMetadataBareFlag() != null) {
+                siblingMeta.put(sibKw, "");
+            } else if (sibling.getMetadataValue() != null) {
+                siblingMeta.put(sibKw, sibling.getMetadataValue().getText().trim());
+            }
+        }
+
+        if (StvnVocabulary.TYPE_FLOAT.equals(baseType)) {
+            boolean isExact = siblingMeta.containsKey(StvnVocabulary.FACET_KW_EXACT)
+                || (irSchema instanceof StvnSchema.FloatSchema fs
+                    && fs.representation() == StvnSchema.FloatRepresentation.EXACT_DECIMAL);
+            if (isExact && (StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw)
+                    || StvnVocabulary.FACET_KW_MAX_INCL.equals(facetKw))) {
+                return null;
+            }
+            StvnSchema.FloatRepresentation rep = isExact
+                ? StvnSchema.FloatRepresentation.EXACT_DECIMAL
+                : ("32".equals(siblingMeta.get(StvnVocabulary.FACET_KW_SIZE))
+                    || (irSchema instanceof StvnSchema.FloatSchema fs32
+                        && fs32.representation() == StvnSchema.FloatRepresentation.IEEE_32)
+                    ? StvnSchema.FloatRepresentation.IEEE_32
+                    : StvnSchema.FloatRepresentation.IEEE_64);
+
+            if (!isFloatZeroBoundCompatibleWithSiblings(metaEntry, facetKw, siblingMeta, parentMeta, rep)) {
+                return null;
+            }
+            if (StvnPsiLiteralEvaluator.isNegativeZeroFloat(rawArg)
+                    || StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawArg)) {
+                String zeroLit = StvnPsiLiteralEvaluator.isNegativeZeroFloat(rawArg)
+                    ? computeNormalizedUnsignedZeroFloatLiteral(rawArg, isExact)
+                    : "0.0";
+                return new TextRangeReplacementQuickFix(
+                    file,
+                    startOffset,
+                    endOffset,
+                    zeroLit,
+                    "Replace negative zero with '" + zeroLit + "'"
+                );
+            }
+            BigDecimal bd = StvnPsiLiteralEvaluator.parseBigDecimal(rawArg).orElse(null);
+            if (StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(bd, rep)) {
+                return new TextRangeReplacementQuickFix(
+                    file,
+                    startOffset,
+                    endOffset,
+                    "0.0",
+                    "Replace underflowing literal with '0.0'"
+                );
+            }
+            return null;
+        }
+
+        if (StvnVocabulary.TYPE_INT.equals(baseType) || StvnVocabulary.TYPE_TIME_EPOCH.equals(baseType)) {
+            if (!StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)
+                    && !StvnVocabulary.FACET_KW_MAX_EXCL.equals(facetKw)) {
+                return null;
+            }
+            if (!StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawArg)) {
+                return null;
+            }
+            boolean isEpoch = StvnVocabulary.TYPE_TIME_EPOCH.equals(baseType);
+            boolean unsigned = isEpoch
+                ? siblingMeta.containsKey(StvnVocabulary.FACET_KW_SCALE_NS)
+                    || (irSchema instanceof StvnSchema.TimeEpochSchema te
+                        && te.scale() == StvnSchema.TemporalScale.NS)
+                : siblingMeta.containsKey(StvnVocabulary.FACET_KW_UNSIGNED)
+                    || (irSchema instanceof StvnSchema.IntSchema is && is.unsigned());
+            int sizeBits = isEpoch
+                ? (unsigned ? 128 : 64)
+                : parseIntOrDefault(
+                    metaEntry,
+                    siblingMeta.get(StvnVocabulary.FACET_KW_SIZE),
+                    StvnVocabulary.DEFAULT_INT_BIT_WIDTH.intValue()
+                );
+            BigInteger[] physBounds = StvnExemplarValueGenerator.computeEffectiveIntegerBounds(
+                unsigned,
+                sizeBits,
+                null,
+                null
+            );
+            BigInteger inheritedMin = parseValidIntFacetBound(metaEntry, parentMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
+            BigInteger inheritedMaxExcl = parseValidIntFacetBound(metaEntry, parentMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
+            BigInteger otherMin = parseValidIntFacetBound(metaEntry, siblingMeta.get(StvnVocabulary.FACET_KW_MIN_INCL));
+            BigInteger otherMaxExcl = parseValidIntFacetBound(metaEntry, siblingMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL));
+
+            if (StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)) {
+                if (BigInteger.ZERO.compareTo(physBounds[0]) < 0
+                        || BigInteger.ZERO.compareTo(physBounds[1]) > 0
+                        || (inheritedMin != null && BigInteger.ZERO.compareTo(inheritedMin) < 0)
+                        || (otherMaxExcl != null && BigInteger.ZERO.compareTo(otherMaxExcl) >= 0)) {
+                    return null;
+                }
+            } else {
+                BigInteger effectiveMin = physBounds[0];
+                if (otherMin != null && otherMin.compareTo(effectiveMin) > 0) {
+                    effectiveMin = otherMin;
+                }
+                BigInteger physMaxExcl = physBounds[1].add(BigInteger.ONE);
+                if (effectiveMin.compareTo(BigInteger.ZERO) >= 0
+                        || BigInteger.ZERO.compareTo(physMaxExcl) > 0
+                        || (inheritedMaxExcl != null && BigInteger.ZERO.compareTo(inheritedMaxExcl) > 0)) {
+                    return null;
+                }
+            }
+            return new TextRangeReplacementQuickFix(
+                file,
+                startOffset,
+                endOffset,
+                "0",
+                "Replace negative zero with '0'"
+            );
+        }
+        return null;
+    }
+
+    private static @Nullable BigInteger parseValidIntFacetBound(PsiElement context, @Nullable String raw) {
+        if (raw == null || raw.isBlank() || StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(context, raw)) {
+            return null;
+        }
+        return parseBigIntOrNull(context, raw);
+    }
+
+    private static @Nullable BigDecimal parseValidFloatFacetBound(
+        PsiElement context,
+        @Nullable String raw,
+        StvnSchema.FloatRepresentation rep
+    ) {
+        if (raw == null
+                || raw.isBlank()
+                || StvnPsiLiteralEvaluator.isInvalidZeroOrUnderflowFloatOrConst(context, raw, rep)) {
+            return null;
+        }
+        return parseBigDecimalOrNull(context, raw);
+    }
+
+    private static boolean isFloatZeroBoundCompatibleWithSiblings(
+        PsiElement context,
+        String facetKw,
+        Map<String, String> siblingMeta,
+        Map<String, String> parentMeta,
+        StvnSchema.FloatRepresentation rep
+    ) {
+        BigDecimal parentMinIncl = parseValidFloatFacetBound(context, parentMeta.get(StvnVocabulary.FACET_KW_MIN_INCL), rep);
+        BigDecimal parentMinExcl = parseValidFloatFacetBound(context, parentMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL), rep);
+        BigDecimal parentMaxIncl = parseValidFloatFacetBound(context, parentMeta.get(StvnVocabulary.FACET_KW_MAX_INCL), rep);
+        BigDecimal parentMaxExcl = parseValidFloatFacetBound(context, parentMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL), rep);
+
+        BigDecimal otherMinIncl = parseValidFloatFacetBound(context, siblingMeta.get(StvnVocabulary.FACET_KW_MIN_INCL), rep);
+        BigDecimal otherMinExcl = parseValidFloatFacetBound(context, siblingMeta.get(StvnVocabulary.FACET_KW_MIN_EXCL), rep);
+        BigDecimal otherMaxIncl = parseValidFloatFacetBound(context, siblingMeta.get(StvnVocabulary.FACET_KW_MAX_INCL), rep);
+        BigDecimal otherMaxExcl = parseValidFloatFacetBound(context, siblingMeta.get(StvnVocabulary.FACET_KW_MAX_EXCL), rep);
+
+        boolean selfLower = StvnVocabulary.FACET_KW_MIN_INCL.equals(facetKw)
+            || StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw);
+        boolean selfExcl = StvnVocabulary.FACET_KW_MIN_EXCL.equals(facetKw)
+            || StvnVocabulary.FACET_KW_MAX_EXCL.equals(facetKw);
+
+        if (selfLower) {
+            if (parentMinIncl != null && BigDecimal.ZERO.compareTo(parentMinIncl) < 0) {
+                return false;
+            }
+            if (parentMinExcl != null
+                    && (selfExcl
+                        ? BigDecimal.ZERO.compareTo(parentMinExcl) < 0
+                        : BigDecimal.ZERO.compareTo(parentMinExcl) <= 0)) {
+                return false;
+            }
+            if (otherMaxIncl != null
+                    && (selfExcl
+                        ? BigDecimal.ZERO.compareTo(otherMaxIncl) >= 0
+                        : BigDecimal.ZERO.compareTo(otherMaxIncl) > 0)) {
+                return false;
+            }
+            if (otherMaxExcl != null && BigDecimal.ZERO.compareTo(otherMaxExcl) >= 0) {
+                return false;
+            }
+        } else {
+            if (parentMaxIncl != null && BigDecimal.ZERO.compareTo(parentMaxIncl) > 0) {
+                return false;
+            }
+            if (parentMaxExcl != null
+                    && (selfExcl
+                        ? BigDecimal.ZERO.compareTo(parentMaxExcl) > 0
+                        : BigDecimal.ZERO.compareTo(parentMaxExcl) >= 0)) {
+                return false;
+            }
+            if (otherMinIncl != null
+                    && (selfExcl
+                        ? BigDecimal.ZERO.compareTo(otherMinIncl) <= 0
+                        : BigDecimal.ZERO.compareTo(otherMinIncl) < 0)) {
+                return false;
+            }
+            if (otherMinExcl != null && BigDecimal.ZERO.compareTo(otherMinExcl) <= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     private static ContainerTargetPair unwrapEmptyContainerTargetSchema(
         CollectionValue collVal,
@@ -2141,6 +2634,9 @@ public final class StvnPayloadValueQuickFixProvider {
      * @return {@code true} when {@code candidateLiteral} passes all schema constraints
      */
     static boolean isValidFloatCandidateLiteral(String candidateLiteral, FloatConstraintProfile profile) {
+        if (StvnPsiLiteralEvaluator.isNegativeZeroFloat(candidateLiteral)) {
+            return false;
+        }
         BigDecimal parsed;
         try {
             parsed = new BigDecimal(candidateLiteral.trim());
@@ -2156,6 +2652,9 @@ public final class StvnPayloadValueQuickFixProvider {
     }
 
     private static boolean isValidFloatCandidate(BigDecimal candidate, FloatConstraintProfile profile) {
+        if (StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(candidate, profile.representation())) {
+            return false;
+        }
         if (profile.representation() == StvnSchema.FloatRepresentation.EXACT_DECIMAL) {
             int maxSig = Math.max(candidate.precision(), candidate.stripTrailingZeros().precision());
             if (profile.exactMaxDigits() > 0 && maxSig > profile.exactMaxDigits()) {
@@ -2363,18 +2862,21 @@ public final class StvnPayloadValueQuickFixProvider {
         if (actual == null) {
             return Set.of();
         }
+        BigDecimal effectiveActual = StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(actual, profile.representation())
+            ? BigDecimal.ZERO
+            : actual;
         boolean ieeePhysicalOverflow = profile.representation() != StvnSchema.FloatRepresentation.EXACT_DECIMAL
             && (profile.representation() == StvnSchema.FloatRepresentation.IEEE_32
-                ? (actual.compareTo(StvnVocabulary.FLOAT32_MIN) < 0 || actual.compareTo(StvnVocabulary.FLOAT32_MAX) > 0)
-                : (actual.compareTo(StvnVocabulary.FLOAT64_MIN) < 0 || actual.compareTo(StvnVocabulary.FLOAT64_MAX) > 0));
+                ? (effectiveActual.compareTo(StvnVocabulary.FLOAT32_MIN) < 0 || effectiveActual.compareTo(StvnVocabulary.FLOAT32_MAX) > 0)
+                : (effectiveActual.compareTo(StvnVocabulary.FLOAT64_MIN) < 0 || effectiveActual.compareTo(StvnVocabulary.FLOAT64_MAX) > 0));
         boolean belowLower = profile.lowerBound() != null
             && (profile.lowerExclusive()
-                ? actual.compareTo(profile.lowerBound()) <= 0
-                : actual.compareTo(profile.lowerBound()) < 0);
+                ? effectiveActual.compareTo(profile.lowerBound()) <= 0
+                : effectiveActual.compareTo(profile.lowerBound()) < 0);
         boolean aboveUpper = profile.upperBound() != null
             && (profile.upperExclusive()
-                ? actual.compareTo(profile.upperBound()) >= 0
-                : actual.compareTo(profile.upperBound()) > 0);
+                ? effectiveActual.compareTo(profile.upperBound()) >= 0
+                : effectiveActual.compareTo(profile.upperBound()) > 0);
         if (!belowLower && !aboveUpper && !ieeePhysicalOverflow) {
             return Set.of();
         }
@@ -2476,6 +2978,7 @@ public final class StvnPayloadValueQuickFixProvider {
                 || code.equals("E012")
                 || code.equals(DiagnosticBag.ERR_REGEX_MISMATCH)
                 || code.equals("E013")
+                || code.equals(DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL)
                 || code.equals("ERR_INTEGER_OVERFLOW")
                 || code.equals("ERR_CONSTANT_INTEGER_OVERFLOW")
                 || code.equals("E009")

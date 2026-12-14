@@ -117,6 +117,9 @@ public final class StvnSuspiciousEpochMagnitudeInspection extends LocalInspectio
                     return;
                 }
                 String rawTicks = terminalLit.getText().trim();
+                if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawTicks)) {
+                    return;
+                }
                 var fmtResult = StvnTimeEpochFormatter.format(
                     rawTicks,
                     scaleFlag,
@@ -187,6 +190,9 @@ public final class StvnSuspiciousEpochMagnitudeInspection extends LocalInspectio
                     return;
                 }
                 String rawTicks = terminalLit.getText().trim();
+                if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(rawTicks)) {
+                    return;
+                }
                 var fmtResult = StvnTimeEpochFormatter.format(
                     rawTicks,
                     scaleFlag,
@@ -239,6 +245,9 @@ public final class StvnSuspiciousEpochMagnitudeInspection extends LocalInspectio
                     return;
                 }
                 var text = literal.getText().trim();
+                if (StvnPsiLiteralEvaluator.isNegativeZeroInteger(text)) {
+                    return;
+                }
                 var fmtResult = StvnTimeEpochFormatter.format(
                     text,
                     scaleFlag,

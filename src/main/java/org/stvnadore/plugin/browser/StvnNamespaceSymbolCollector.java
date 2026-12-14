@@ -2494,14 +2494,7 @@ public final class StvnNamespaceSymbolCollector {
             return psiVal.getIntegerLiteral() != null;
         }
         if (StvnVocabulary.TYPE_FLOAT.equals(primitiveType)) {
-            if (psiVal.getFloatLiteral() != null) {
-                return true;
-            }
-            String raw = psiVal.getText().trim();
-            return StvnVocabulary.LITERAL_NAN.equals(raw)
-                || StvnVocabulary.LITERAL_POS_INFINITY.equals(raw)
-                || StvnVocabulary.LITERAL_NEG_INFINITY.equals(raw)
-                || StvnVocabulary.LITERAL_NEG_ZERO.equals(raw);
+            return psiVal.getFloatLiteral() != null;
         }
         if (StvnVocabulary.TYPE_STRING.equals(primitiveType) || StvnVocabulary.TYPE_DATE_TIME.equals(primitiveType)) {
             return psiVal.getStringLiteral() != null;

@@ -879,7 +879,77 @@ public final class StvnDiscreteIntervalInspection extends LocalInspectionTool {
     private static @Nullable BigDecimal extractBoundBigDecimal(MetadataEntry entry) {
         var val = entry.getMetadataValue();
         if (val == null) return null;
-        return StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(entry, val.getText().trim()).orElse(null);
+        String raw = val.getText().trim();
+        if (raw.isEmpty()
+                || StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, raw)
+                || StvnPsiLiteralEvaluator.isNegativeZeroFloat(raw)) {
+            return null;
+        }
+        StvnSchema.FloatRepresentation floatRep = resolveEnclosingFloatRepresentation(entry);
+        if (floatRep != null
+                && StvnPsiLiteralEvaluator.isInvalidZeroOrUnderflowFloatOrConst(entry, raw, floatRep)) {
+            return null;
+        }
+        return StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(entry, raw).orElse(null);
+    }
+
+    private static StvnSchema.@Nullable FloatRepresentation resolveEnclosingFloatRepresentation(MetadataEntry entry) {
+        SchemaType schemaType = PsiTreeUtil.getParentOfType(entry, SchemaType.class);
+        if (schemaType == null) {
+            TypeDefinition td = PsiTreeUtil.getParentOfType(entry, TypeDefinition.class);
+            schemaType = td != null ? td.getSchemaType() : null;
+        }
+        if (schemaType == null) {
+            return null;
+        }
+        String cleanType = StvnSchemaFormatter.formatCleanSchema(schemaType).trim();
+        String baseType = resolveBaseTypeString(schemaType);
+        if (!StvnVocabulary.TYPE_FLOAT.equals(cleanType) && !StvnVocabulary.TYPE_FLOAT.equals(baseType)) {
+            return null;
+        }
+        if (hasExactFacet(schemaType, new HashSet<>())) {
+            return StvnSchema.FloatRepresentation.EXACT_DECIMAL;
+        }
+        return hasFloatSize32Facet(schemaType, new HashSet<>())
+            ? StvnSchema.FloatRepresentation.IEEE_32
+            : StvnSchema.FloatRepresentation.IEEE_64;
+    }
+
+    private static boolean hasFloatSize32Facet(@NotNull SchemaType schemaType, Set<PsiElement> visited) {
+        if (!visited.add(schemaType)) {
+            return false;
+        }
+        var metaMap = schemaType.getMetadataMap();
+        if (metaMap == null && schemaType.getParent() instanceof TypeDefinition td) {
+            metaMap = td.getMetadataMap();
+        }
+        if (metaMap != null) {
+            for (var e : metaMap.getMetadataEntryList()) {
+                var txt = e.getText().trim();
+                if (txt.startsWith(StvnVocabulary.FACET_KW_SIZE)
+                        || e.getNode().findChildByType(StvnTypes.KW_SIZE) != null) {
+                    var mv = e.getMetadataValue();
+                    if (mv != null) {
+                        var parsed = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(e, mv.getText().trim());
+                        if (parsed.isPresent()) {
+                            return parsed.get().equals(BigInteger.valueOf(32L));
+                        }
+                    }
+                }
+            }
+        }
+        var kw = schemaType.getTypeKeyword();
+        if (kw != null) {
+            var parentDef = StvnTypeReference.resolveTypeDefinitionAtContext(kw, kw.getText().trim());
+            if (parentDef != null && parentDef.getSchemaType() != null) {
+                return hasFloatSize32Facet(parentDef.getSchemaType(), visited);
+            }
+        }
+        var resolvedNominal = StvnTypeResolver.resolveNominalSchema(schemaType);
+        if (resolvedNominal != null && resolvedNominal != schemaType) {
+            return hasFloatSize32Facet(resolvedNominal, visited);
+        }
+        return false;
     }
 
     private static @Nullable String extractBoundString(MetadataEntry entry) {

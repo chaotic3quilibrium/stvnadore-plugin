@@ -964,6 +964,20 @@ flowchart LR
     StableSort --> AutoFit["Initial Ctrl+Alt+N Center-Preserving Water-Fill Fit + Row 2 Floor"]
 ```
 
+### 4.54 Universal Unsigned Zero & Finite Numeric Domain Alignment (`stvnadore-core` `2.0.1`)
+- **Pure-IR Boundary Hygiene & Zero-Tie Predicates (`HYGIENE-PLUGIN-03`):** `StvnPsiLiteralEvaluator` implements pure-Java `BigInteger` and `BigDecimal` predicates (`isNegativeZeroInteger`, `isNegativeZeroFloat`, `isSubnormalUnderflowToZero`, `isNegativeZeroIntegerOrConst`, and `isInvalidZeroOrUnderflowFloatOrConst`) backed exclusively by `StvnVocabulary` public constants (`FLOAT32_SUBNORMAL_ZERO_TIE` = `2^-150`, `FLOAT64_SUBNORMAL_ZERO_TIE` = `2^-1075`, `FLOAT32_MIN_SUBNORMAL_TEXT`, `FLOAT64_MIN_SUBNORMAL_TEXT`, `LITERAL_NEG_ZERO`) and `StvnSchema.FloatRepresentation` with zero internal Core package references.
+- **`1:1` `Pass A` <-> `Pass B` `E009` Anti-Stacking Across All `30` Inspections:** `DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL` remains explicitly ungoverned in `StvnDiagnosticAnnotatorMapping` so `StvnExternalAnnotator` surfaces `[stvn-core:E009-ERR_INVALID_NUMERIC_LITERAL]` identically across `0`-inspection and `30`-inspection modes (`53` `E009` rows across the `4` `shared-fixtures/syntax/invalid/bounds/` contracts). Six PSI inspections—`StvnFloatPrecisionLossInspection` (`PW006-WARN_FLOAT_PRECISION_LOSS` + zero `-0.0` rounding candidates + `TypeDefinition.getMetadataMap()` `#size 32` resolution), `StvnDiscreteIntervalInspection` (`E011`), `StvnConstantRangeInspection` (`E009`/`E010`/`E012`), `StvnFloatFacetQuickFixProvider` (`E010` on `#size -0`), `StvnSuspiciousEpochMagnitudeInspection` (`PW006-WARN_SUSPICIOUS_EPOCH_MAGNITUDE`), and `StvnRedundantFacetOverrideInspection` (`W003` pure-PSI fallback including `#CONST` float bounds)—bail out cleanly on negative-zero and subnormal zero-tie tokens.
+- **3-Locus `Alt+Enter` Quick-Fixes, Candidate Hardening, Hover Cards & Inlay Isolation:** `StvnPayloadValueQuickFixProvider` routes `ERR_INVALID_NUMERIC_LITERAL`, unwraps implicit `:Option`/`:Either`/`:Union` scalar targets, hardens `isValidFloatCandidateLiteral` / `isValidFloatCandidate` against `-0.0` and subnormal zero-ties, and attaches `Priority.TOP` `IntentionPreviewInfo.DIFF` quick-fixes (`Replace negative zero with '0.0'` / `'0.00'`, `Replace underflowing literal with '0.0'`, `Replace negative zero with '0'`) across `MetadataEntry` facets, `ConstantDefinition` RHS values, and `:body` slots while suppressing `'0'`/`'0.0'` on `#size`, `#maxSize`, unsigned `#maxExcl`, and `#maxExcl 0.0`. `StvnDocumentationProvider` reports `In Violation` `E009` status across `:body`, `#CONST`, and `MetadataValue` hovers while preserving Case B `Suspended (Degraded Schema)` `PW006` banners, and `StvnTypeResolver.isRecoverableCoreError` / `resolvePsiFallbackValueType` suppress scalar inlays on `E009` literals while preserving `100%` of valid sibling container inlays.
+
+```mermaid
+flowchart LR
+    CoreIr["stvnadore-core 2.0.1 + StvnVocabulary Zero-Tie Constants"] --> ExtAnn["StvnExternalAnnotator: 1:1 Ungoverned E009 (Pass A == Pass B)"]
+    PsiEval["StvnPsiLiteralEvaluator: Pure-BigDecimal Neg-Zero & Zero-Tie Guards"] --> AntiStack["6 PSI Inspections Bail Out: 0 Precision-Loss, E011, E012, E010, Epoch, W003 Stacking"]
+    ExtAnn --> QFix["StvnPayloadValueQuickFixProvider: 3-Locus Alt+Enter + Bound & Floor Suppression"]
+    PsiEval --> QFix
+    PsiEval --> HoverInlay["StvnDocumentationProvider In Violation Cards + StvnTypeResolver 0-Inlay E009 Isolation"]
+```
+
 ---
 
 ## 5. Benchmarking & Quality Assurance Gates

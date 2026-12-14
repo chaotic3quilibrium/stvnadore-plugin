@@ -96,6 +96,11 @@ public final class StvnFloatPrecisionLossInspection extends LocalInspectionTool 
                 }
 
                 var rawText = literal.getText().trim();
+                if (rawText.isEmpty()
+                        || rawText.contains("_")
+                        || StvnPsiLiteralEvaluator.isNegativeZeroFloat(rawText)) {
+                    return;
+                }
                 var valOpt = StvnPsiLiteralEvaluator.parseBigDecimal(rawText);
                 if (valOpt.isEmpty()) {
                     return;
@@ -133,6 +138,12 @@ public final class StvnFloatPrecisionLossInspection extends LocalInspectionTool 
 
                 // Determine bit width (32 or 64)
                 int bitWidth = resolveFloatBitWidth(targetSchema);
+                var floatRep = (bitWidth == 32)
+                    ? org.stvnadore.core.ir.StvnSchema.FloatRepresentation.IEEE_32
+                    : org.stvnadore.core.ir.StvnSchema.FloatRepresentation.IEEE_64;
+                if (StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(valBD, floatRep)) {
+                    return;
+                }
                 int precision = valBD.precision();
                 int maxCapacityDigits = (bitWidth == 32) ? IEEE754_SINGLE_MAX_DIGITS : IEEE754_DOUBLE_MAX_DIGITS;
 
@@ -155,8 +166,13 @@ public final class StvnFloatPrecisionLossInspection extends LocalInspectionTool 
                         );
                     }
 
+                    if (StvnVocabulary.LITERAL_NEG_ZERO.equals(roundedStr)) {
+                        return;
+                    }
                     try {
-                        if (new BigDecimal(roundedStr).compareTo(valBD) == 0) {
+                        BigDecimal roundedBd = new BigDecimal(roundedStr);
+                        if (roundedBd.compareTo(valBD) == 0
+                                || (roundedBd.signum() == 0 && valBD.signum() != 0)) {
                             return;
                         }
                     } catch (Exception ignored) {
@@ -222,14 +238,24 @@ public final class StvnFloatPrecisionLossInspection extends LocalInspectionTool 
     }
 
     private static int resolveFloatBitWidth(SchemaType schemaType) {
+        return resolveFloatBitWidth(schemaType, new HashSet<>());
+    }
+
+    private static int resolveFloatBitWidth(SchemaType schemaType, java.util.Set<PsiElement> visited) {
+        if (!visited.add(schemaType)) {
+            return 64;
+        }
         var metaMap = schemaType.getMetadataMap();
+        if (metaMap == null && schemaType.getParent() instanceof TypeDefinition td) {
+            metaMap = td.getMetadataMap();
+        }
         if (metaMap != null) {
             for (var entry : metaMap.getMetadataEntryList()) {
                 var txt = entry.getText().trim();
                 if (txt.startsWith(StvnVocabulary.FACET_KW_SIZE)) {
                     var parts = txt.split("\\s+");
                     if (parts.length >= 2) {
-                        var bwOpt = StvnPsiLiteralEvaluator.parseBigInteger(parts[1]);
+                        var bwOpt = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(entry, parts[1]);
                         if (bwOpt.isPresent()) {
                             BigInteger bw = bwOpt.get();
                             if (bw.equals(BigInteger.valueOf(32L))) {
@@ -249,7 +275,7 @@ public final class StvnFloatPrecisionLossInspection extends LocalInspectionTool 
             if (!StvnVocabulary.isBaseScalarType(text)) {
                 var parentDef = StvnTypeReference.resolveTypeDefinitionAtContext(kw, text);
                 if (parentDef != null && parentDef.getSchemaType() != null && parentDef.getSchemaType() != schemaType) {
-                    return resolveFloatBitWidth(parentDef.getSchemaType());
+                    return resolveFloatBitWidth(parentDef.getSchemaType(), visited);
                 }
             }
         }

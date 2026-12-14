@@ -81,6 +81,7 @@ public final class StvnTypeResolver {
 
     /** Diagnostic symbolic and canonical codes indicating a degraded or poisoned schema definition. */
     public static final Set<String> FATAL_SCHEMA_DIAGNOSTIC_CODES = Set.of(
+        DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL,
         DiagnosticBag.ERR_INTEGER_OVERFLOW,
         "E009",
         DiagnosticBag.ERR_INVALID_REGEX,
@@ -2246,6 +2247,9 @@ public final class StvnTypeResolver {
         }
 
         if (!StvnTypeInferenceHelper.isStructurallyCompatible(value, info.getSchema())) {
+            return null;
+        }
+        if (isPsiLeafInvalidNumericLiteral(value, info.getSchema())) {
             return null;
         }
 
@@ -6395,6 +6399,12 @@ public final class StvnTypeResolver {
         if ("E027".equals(err.diagnostic().canonicalCode().orElse(""))) {
             return false;
         }
+        String errSym = err.diagnostic().symbolicId().orElse("");
+        String errCode = err.diagnostic().errorCode().orElse("");
+        if (DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL.equals(errSym)
+                || DiagnosticBag.ERR_INVALID_NUMERIC_LITERAL.equals(errCode)) {
+            return false;
+        }
         var info = resolveBaseTypeInfo(value);
         if (info != null) {
             if (err.schema() instanceof StvnSchema.PoisonedSchema poisoned && poisoned.isUngrounded()) {
@@ -6436,6 +6446,74 @@ public final class StvnTypeResolver {
             }
         }
         return false;
+    }
+
+    private static boolean isPsiLeafInvalidNumericLiteral(Value value, @Nullable SchemaType governingSchema) {
+        Value leaf = unwrapExplicitPsiValue(value);
+        if (leaf.getIntegerLiteral() != null) {
+            return StvnPsiLiteralEvaluator.isNegativeZeroInteger(leaf.getIntegerLiteral().getText());
+        }
+        if (leaf.getFloatLiteral() != null) {
+            String rawFloat = leaf.getFloatLiteral().getText().trim();
+            if (StvnPsiLiteralEvaluator.isNegativeZeroFloat(rawFloat)) {
+                return true;
+            }
+            BigDecimal bd = StvnPsiLiteralEvaluator.parseBigDecimal(rawFloat).orElse(null);
+            if (bd == null || bd.signum() == 0) {
+                return false;
+            }
+            SchemaType leafSchema = governingSchema != null
+                ? resolveTerminalPayloadSchema(value, leaf)
+                : null;
+            if (leafSchema == null) {
+                leafSchema = governingSchema;
+            }
+            StvnSchema.FloatRepresentation rep = resolvePsiFloatRepresentation(leafSchema);
+            return StvnPsiLiteralEvaluator.isSubnormalUnderflowToZero(bd, rep);
+        }
+        return false;
+    }
+
+    private static StvnSchema.FloatRepresentation resolvePsiFloatRepresentation(@Nullable SchemaType schemaType) {
+        if (schemaType == null) {
+            return StvnSchema.FloatRepresentation.IEEE_64;
+        }
+        StvnSchema ir = resolveIrSchema(schemaType);
+        while (ir instanceof StvnSchema.PoisonedSchema p) {
+            ir = p.bestEffortFallback().orElse(null);
+        }
+        if (ir instanceof StvnSchema.FloatSchema fs) {
+            return fs.representation();
+        }
+        SchemaType cur = schemaType;
+        Set<PsiElement> visited = new HashSet<>();
+        while (cur != null && visited.add(cur)) {
+            MetadataMap mm = cur.getMetadataMap();
+            if (mm == null && cur.getParent() instanceof TypeDefinition td) {
+                mm = td.getMetadataMap();
+            }
+            if (mm != null) {
+                for (MetadataEntry entry : mm.getMetadataEntryList()) {
+                    String txt = entry.getText().trim();
+                    if (hasExactFacetTag(txt, StvnVocabulary.FACET_KW_EXACT)) {
+                        return StvnSchema.FloatRepresentation.EXACT_DECIMAL;
+                    }
+                    if (hasExactFacetTag(txt, StvnVocabulary.FACET_KW_SIZE)) {
+                        var parts = txt.split("\\s+", 2);
+                        if (parts.length > 1 && "32".equals(parts[1].trim())) {
+                            return StvnSchema.FloatRepresentation.IEEE_32;
+                        }
+                    }
+                }
+            }
+            TypeKeyword kw = cur.getTypeKeyword();
+            if (kw == null) {
+                break;
+            }
+            TypeDefinition td = StvnTypeReference.resolveTypeDefinitionAtContext(kw, kw.getText().trim());
+            cur = td != null ? td.getSchemaType() : null;
+        }
+        return StvnSchema.FloatRepresentation.IEEE_64;
     }
 
     private static boolean hasExactFacetTag(String entryText, String facetTag) {

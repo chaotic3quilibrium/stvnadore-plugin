@@ -273,6 +273,7 @@ Transitive subset derivations resolve back to the root `:Enum` declaration autom
 ### 2.4 Resilient Payload Value Quick-Fixes & Container Layout Intentions
 
 * **Prohibited Numeric Underscore Removal (`E002`):** Strips `_` separators from numeric literals (`Remove prohibited underscores from numeric literal '...'`).
+* **Universal Unsigned Zero & Subnormal Underflow Normalization (`E009`):** Offers `Replace negative zero with '0.0'` (or scale-preserving `'0.00'` on `{ #exact } :Float`), `Replace underflowing literal with '0.0'` on continuous 32-bit and 64-bit IEEE-754 subnormal zero-ties, and `Replace negative zero with '0'` across decimal, hexadecimal (`-0x0`), binary (`-0b0`), and octal (`-0o0`) integers and `:TimeEpoch` ticks across metadata facets, `#CONST` declarations, and `:body` payloads (automatically suppressing `'0'` / `'0.0'` replacement on `#size`, `#maxSize`, unsigned `#maxExcl`, and `#maxExcl 0.0` where zero violates the governing bound).
 * **Exact Decimal Precision Rounding & Truncation (`E012`):** On `{ #exact #maxSize N } :Float` overflow, offers `Round value to #maxSize N significant digits '...'` (`Priority.TOP`) and `Truncate value to #maxSize N significant digits '...'` (`Priority.HIGH`).
 * **Container & Map-Entry Layout Intentions (`Alt+Enter`):**
   * **Expand container to multiple lines** (`StvnExpandContainerIntention`)

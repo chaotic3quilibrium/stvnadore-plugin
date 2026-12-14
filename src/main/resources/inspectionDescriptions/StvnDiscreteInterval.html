@@ -14,6 +14,7 @@
     <li>Pins adjacent local bound pairs (<code>|minIdx - maxIdx| == 1</code>) strictly to the contiguous <code>[earlier .. later)</code> sub-range so braces and unrelated sibling facets remain clear.</li>
     <li>Pins non-adjacent local bound pairs strictly to the later bound entry while keeping quick-fix access on both bounds.</li>
     <li>Delegates tripartite <code>:DateTime</code> bound mode validation (<code>#offset</code>, <code>#zoned</code>, <code>#audited</code>) to the STVN compiler without secondary interval cascades.</li>
+    <li>Skips interval-ordering evaluation on bounds containing prohibited negative-zero or IEEE-754 subnormal zero-tie literals (<code>E009-ERR_INVALID_NUMERIC_LITERAL</code>) to prevent secondary empty-domain cascades.</li>
 </ul>
 
 <p>Provides automated intention quick-fixes to convert bounds to canonical half-open form and swap inverted lower and upper bounds in place.</p>

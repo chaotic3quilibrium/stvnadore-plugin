@@ -90,6 +90,9 @@ public final class StvnFloatFacetQuickFixProvider {
         if (mv.getIntegerLiteral() == null && !raw.startsWith(StvnVocabulary.SIGIL_VALUE)) {
             return null;
         }
+        if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(sizeEntry, raw)) {
+            return null;
+        }
         return StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(sizeEntry, raw).orElse(null);
     }
 

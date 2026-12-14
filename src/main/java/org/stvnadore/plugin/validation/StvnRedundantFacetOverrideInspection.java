@@ -257,6 +257,18 @@ public final class StvnRedundantFacetOverrideInspection extends LocalInspectionT
         }
         String tag = parts[0];
         String rawArg = parts[1].trim();
+        if (StvnPsiLiteralEvaluator.isNegativeZeroIntegerOrConst(entry, rawArg)
+                || StvnPsiLiteralEvaluator.isNegativeZeroFloat(rawArg)) {
+            return;
+        }
+        if (StvnVocabulary.TYPE_FLOAT.equals(ctx.ultimateBase())
+                && !StvnVocabulary.FACET_KW_EQUATABLE.equals(tag)
+                && !StvnVocabulary.FACET_KW_COMPARABLE.equals(tag)) {
+            StvnSchema.FloatRepresentation floatRep = resolveFallbackFloatRepresentation(ctx, metaMap);
+            if (StvnPsiLiteralEvaluator.isInvalidZeroOrUnderflowFloatOrConst(entry, rawArg, floatRep)) {
+                return;
+            }
+        }
 
         // 2a. #preserveIndent on :String (root default #FALSE or nominal override)
         if (StvnVocabulary.FACET_KW_PRESERVE_INDENT.equals(tag) && StvnVocabulary.TYPE_STRING.equals(ctx.ultimateBase())) {
@@ -509,6 +521,9 @@ public final class StvnRedundantFacetOverrideInspection extends LocalInspectionT
         String rawArg,
         ProblemsHolder holder
     ) {
+        if (StvnPsiLiteralEvaluator.isInvalidZeroOrUnderflowFloatOrConst(entry, rawArg, pf.representation())) {
+            return;
+        }
         var bdOpt = StvnPsiLiteralEvaluator.resolveBigDecimalOrConst(entry, rawArg);
         if (bdOpt.isEmpty() || ctx.parentAlias() == null) {
             return;
@@ -756,6 +771,29 @@ public final class StvnRedundantFacetOverrideInspection extends LocalInspectionT
                 + "' is redundant; '" + ctx.ultimateBase() + "' already resolves to '" + canonicalFacet + "'";
         }
         registerCoreAlignedW003(entry, message, holder);
+    }
+
+    private static StvnSchema.FloatRepresentation resolveFallbackFloatRepresentation(
+        OwnerContext ctx,
+        MetadataMap metaMap
+    ) {
+        if (ctx.parentIr() instanceof StvnSchema.FloatSchema pf) {
+            return pf.representation();
+        }
+        if (hasLocalExactFacet(metaMap)) {
+            return StvnSchema.FloatRepresentation.EXACT_DECIMAL;
+        }
+        for (var entry : metaMap.getMetadataEntryList()) {
+            var txt = entry.getText().trim();
+            if (txt.startsWith(StvnVocabulary.FACET_KW_SIZE + " ")) {
+                var arg = txt.substring(StvnVocabulary.FACET_KW_SIZE.length()).trim();
+                var parsed = StvnPsiLiteralEvaluator.resolveBigIntegerOrConst(entry, arg);
+                if (parsed.isPresent() && parsed.get().equals(BigInteger.valueOf(32L))) {
+                    return StvnSchema.FloatRepresentation.IEEE_32;
+                }
+            }
+        }
+        return StvnSchema.FloatRepresentation.IEEE_64;
     }
 
     private static boolean resolveRootDefaultEquatable(OwnerContext ctx, MetadataMap metaMap) {
