@@ -437,7 +437,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             return null;
         }
 
-        var fqni = StvnVocabulary.SIGIL_TYPIC + "org/stvnadore/prelude/" + text.substring(1);
+        var pkgPath = StvnPreludeBridge.getPreludePackagePath(preludeDef);
+        var fqni = pkgPath + "/" + text.substring(1);
         return """
             <div style="padding: 6px 10px; border-left: 4px solid #E57373; background-color: rgba(229, 115, 115, 0.12); color: #C62828; margin-bottom: 10px; border-radius: 2px; font-family: sans-serif;">
                 <b style="font-size: 1.05em;">&#9888; Unqualified Reference Warning</b><br/>
@@ -469,8 +470,16 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         }
 
         var sb = new StringBuilder();
+        var preludePkg = StvnPreludeBridge.getPreludePackagePath(preludeDef);
         var kw = preludeDef.getTypeKeyword();
-        var fqni = kw != null ? kw.getText() : (text.startsWith(":org/stvnadore/prelude/") ? text : ":org/stvnadore/prelude/" + text.substring(1));
+        String bareName;
+        if (kw != null && kw.getText().startsWith(StvnVocabulary.SIGIL_TYPIC)) {
+            bareName = kw.getText().substring(1);
+        } else {
+            int lastSlash = text.lastIndexOf('/');
+            bareName = lastSlash >= 0 ? text.substring(lastSlash + 1) : (text.startsWith(StvnVocabulary.SIGIL_TYPIC) ? text.substring(1) : text);
+        }
+        var fqni = preludePkg + "/" + bareName;
         sb.append("<b>Standard Library Prelude:</b> ").append(fqni).append("<br/>");
 
         var schemaType = preludeDef.getSchemaType();
@@ -486,7 +495,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         sb.append("<hr/>");
         sb.append("<b>Underlying Structure:</b> ").append(schemaType != null ? StvnSchemaFormatter.formatCleanSchema(schemaType) : "unresolved");
 
-        var specDoc = getBuiltInPreludeDoc(text.startsWith(":org/stvnadore/prelude/") ? StvnVocabulary.SIGIL_TYPIC + text.substring(":org/stvnadore/prelude/".length()) : text);
+        var specDoc = getBuiltInPreludeDoc(StvnVocabulary.SIGIL_TYPIC + bareName);
         if (specDoc != null && specDoc.contains("<hr/>")) {
             var descPart = specDoc.substring(specDoc.indexOf("<hr/>") + 5);
             sb.append("<br/>").append(descPart);
@@ -3696,7 +3705,9 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 return null;
             }
             var name = text.startsWith(StvnVocabulary.SIGIL_TYPIC) ? text.substring(1) : text;
-            return "Unqualified reference to Standard Library Prelude type ':org/stvnadore/prelude/" + name + "'";
+            var preludeDef = StvnPreludeBridge.resolvePreludeTypeDefinition(element.getProject(), text);
+            var pkgPath = preludeDef != null ? StvnPreludeBridge.getPreludePackagePath(preludeDef) : StvnVocabulary.PRELUDE_PACKAGE;
+            return "Unqualified reference to Standard Library Prelude type '" + pkgPath + "/" + name + "'";
         }
 
         if (target instanceof TypeDefinition typeDef) {
@@ -3710,8 +3721,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             var keyword = typeDef.getTypeKeyword();
             if (keyword != null) {
                 var kwText = keyword.getText();
-                if (kwText.startsWith(":org/stvnadore/prelude/")) {
-                    kwText = StvnVocabulary.SIGIL_TYPIC + kwText.substring(":org/stvnadore/prelude/".length());
+                if (kwText.startsWith(StvnVocabulary.PRELUDE_PACKAGE + "/")) {
+                    kwText = StvnVocabulary.SIGIL_TYPIC + kwText.substring(kwText.lastIndexOf('/') + 1);
                 }
                 var specQuick = getBuiltInSpecificationQuickNavigateInfo(kwText);
                 if (specQuick != null && (typeDef.getContainingFile() == null || typeDef.getContainingFile().getName().contains("prelude"))) {
@@ -3885,8 +3896,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
     }
 
     private static @Nullable String getBuiltInSpecificationDoc(String keyword) {
-        if (keyword.startsWith(":org/stvnadore/prelude/")) {
-            var shortName = StvnVocabulary.SIGIL_TYPIC + keyword.substring(":org/stvnadore/prelude/".length());
+        if (keyword.startsWith(StvnVocabulary.PRELUDE_PACKAGE + "/")) {
+            var shortName = StvnVocabulary.SIGIL_TYPIC + keyword.substring(keyword.lastIndexOf('/') + 1);
             var preludeDoc = getBuiltInPreludeDoc(shortName);
             if (preludeDoc != null) {
                 return preludeDoc.replace("<b>Standard Library Prelude:</b> " + shortName, "<b>Standard Library Prelude:</b> " + keyword);
@@ -3999,8 +4010,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
     }
 
     private static @Nullable String getBuiltInSpecificationQuickNavigateInfo(String keyword) {
-        if (keyword.startsWith(":org/stvnadore/prelude/")) {
-            var shortName = StvnVocabulary.SIGIL_TYPIC + keyword.substring(":org/stvnadore/prelude/".length());
+        if (keyword.startsWith(StvnVocabulary.PRELUDE_PACKAGE + "/")) {
+            var shortName = StvnVocabulary.SIGIL_TYPIC + keyword.substring(keyword.lastIndexOf('/') + 1);
             var preludeQuick = getBuiltInPreludeQuickNavigateInfo(shortName);
             if (preludeQuick != null) {
                 return "Standard Library Prelude: " + keyword;
@@ -5713,8 +5724,8 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         var keyword = typeDef.getTypeKeyword();
         if (keyword != null) {
             var kwText = keyword.getText();
-            if (kwText.startsWith(":org/stvnadore/prelude/")) {
-                kwText = StvnVocabulary.SIGIL_TYPIC + kwText.substring(":org/stvnadore/prelude/".length());
+            if (kwText.startsWith(StvnVocabulary.PRELUDE_PACKAGE + "/")) {
+                kwText = StvnVocabulary.SIGIL_TYPIC + kwText.substring(kwText.lastIndexOf('/') + 1);
             }
             var specDoc = getBuiltInSpecificationDoc(kwText);
             if (specDoc != null && (typeDef.getContainingFile() == null || typeDef.getContainingFile().getName().contains("prelude"))) {

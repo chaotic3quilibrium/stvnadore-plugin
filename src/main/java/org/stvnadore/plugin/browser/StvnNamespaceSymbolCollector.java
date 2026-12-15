@@ -2377,6 +2377,10 @@ public final class StvnNamespaceSymbolCollector {
             if (sym == null || sym.underlyingTypeDef() == null || !visited.add(sym.underlyingTypeDef())) {
                 return false;
             }
+            var subset = StvnTypeResolver.resolveEnumSubset(sym.underlyingTypeDef());
+            if (subset != null) {
+                return valKw != null && subset.allowedVariants().contains(valKw.getText().trim());
+            }
             PsiFile nextFile = sym.underlyingTypeDef().getContainingFile() != null
                 ? sym.underlyingTypeDef().getContainingFile()
                 : contextFile;
@@ -2397,7 +2401,25 @@ public final class StvnNamespaceSymbolCollector {
             return matchesPrimitiveScalarKind(ctor.getAtomicType().getText().trim(), psiVal);
         }
         if (ctor.getProductType() != null) {
-            return psiVal.getCollectionValue() != null && psiVal.getCollectionValue().getTupleLiteral() != null;
+            if (psiVal.getCollectionValue() == null || psiVal.getCollectionValue().getTupleLiteral() == null) {
+                return false;
+            }
+            List<SchemaType> fieldSchemas = PsiTreeUtil.getChildrenOfTypeAsList(ctor.getProductType(), SchemaType.class);
+            List<Value> elems = psiVal.getCollectionValue().getTupleLiteral().getValueList();
+            if (elems.size() != fieldSchemas.size()) {
+                return false;
+            }
+            for (int i = 0; i < elems.size(); i++) {
+                if (!doesPsiBranchAcceptImplicitValue(
+                        rootFile,
+                        contextFile,
+                        fieldSchemas.get(i),
+                        elems.get(i),
+                        new HashSet<>(visited))) {
+                    return false;
+                }
+            }
+            return true;
         }
         if (ctor.getCollectionType() != null) {
             if (psiVal.getCollectionValue() == null) {

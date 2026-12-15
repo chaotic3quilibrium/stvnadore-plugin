@@ -495,7 +495,19 @@ public final class StvnNamespaceBrowserTest extends BasePlatformTestCase {
 
     public void testCollectPreludeSymbolsAndPreludeStripToggle() throws Exception {
         var preludeEntries = StvnNamespaceSymbolCollector.collectPreludeSymbols(getProject());
-        assertEquals(29, preludeEntries.size());
+        assertEquals(55, preludeEntries.size());
+
+        var jsonFloat64 = findEntryByName(preludeEntries, ":org/stvnadore/prelude/ieee754/JsonRfc8259Float64");
+        assertNotNull(jsonFloat64);
+        assertTrue(jsonFloat64.isPrelude());
+        assertEquals(":org/stvnadore/prelude/ieee754", jsonFloat64.source());
+        assertTrue(jsonFloat64.useDepth() >= 1);
+
+        var bitExact64 = findEntryByName(preludeEntries, ":org/stvnadore/prelude/ieee754/bits/Ieee754BitExact64");
+        assertNotNull(bitExact64);
+        assertTrue(bitExact64.isPrelude());
+        assertEquals(":org/stvnadore/prelude/ieee754/bits", bitExact64.source());
+        assertTrue(bitExact64.useDepth() >= 2);
 
         var posixConst = findEntryByName(preludeEntries, "#org/stvnadore/prelude/POSIX_ID_REGEX");
         assertNotNull(posixConst);

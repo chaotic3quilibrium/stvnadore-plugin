@@ -13,6 +13,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.core.stdlib.StvnPrelude;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
@@ -136,16 +137,18 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
             if (list.size() >= 2) {
                 if (list.get(0) == keyword) {
                     var useElem = PsiTreeUtil.getParentOfType(alias, org.stvnadore.psi.UseElement.class);
-                    if (useElem != null && useElem.getUseTarget() != null) {
-                        var targetPackage = useElem.getUseTarget().getText();
-                        var targetTypeName = keyword.getText();
-                        var bare = targetTypeName.startsWith(StvnVocabulary.SIGIL_TYPIC) ? targetTypeName.substring(1) : targetTypeName;
+                    if (useElem != null && useElem.getUseTarget() != null && useElem.getUseTarget().getUseTargetIllegal() == null) {
+                        var targetPackage = useElem.getUseTarget().getText().trim();
+                        var targetTypeName = keyword.getText().trim();
+                        var bare = targetTypeName.startsWith(StvnVocabulary.SIGIL_TYPIC)
+                            ? targetTypeName.substring(StvnVocabulary.SIGIL_TYPIC.length())
+                            : targetTypeName;
                         var fqni = targetPackage + "/" + bare;
-                        if (":org/stvnadore/prelude".equals(targetPackage) || targetPackage.startsWith(":org/stvnadore/prelude/")) {
-                            var preludeDef = StvnPreludeBridge.resolvePreludeTypeDefinition(keyword.getProject(), fqni);
-                            if (preludeDef == null) {
-                                preludeDef = StvnPreludeBridge.resolvePreludeTypeDefinition(keyword.getProject(), targetTypeName);
+                        if (StvnPrelude.isPreludePackageTarget(targetPackage)) {
+                            if (targetTypeName.indexOf('/') >= 0) {
+                                return ResolveResult.EMPTY_ARRAY;
                             }
+                            var preludeDef = StvnPreludeBridge.resolvePreludeTypeDefinition(keyword.getProject(), fqni);
                             if (preludeDef != null && preludeDef.getTypeKeyword() != null) {
                                 return new ResolveResult[]{new PsiElementResolveResult(preludeDef.getTypeKeyword())};
                             }
@@ -858,8 +861,6 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
 
     private static final String PRELUDE_NAMESPACE_PREFIX =
         StvnVocabulary.PRELUDE_TYPE_POSIX_ID.substring(0, StvnVocabulary.PRELUDE_TYPE_POSIX_ID.lastIndexOf('/') + 1);
-    private static final String PRELUDE_META_NAMESPACE_PREFIX =
-        StvnVocabulary.META_TYPE_POSIX_ID_64.substring(0, StvnVocabulary.META_TYPE_POSIX_ID_64.lastIndexOf('/') + 1);
 
     /**
      * Extracts ordered, clickable resolution hops starting from {@code startKeyword}, qualifying
@@ -1028,13 +1029,12 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
      */
     public static @Nullable String toShortPreludeTerminal(String qualifiedName) {
         String trimmed = qualifiedName.trim();
-        if (trimmed.startsWith(PRELUDE_META_NAMESPACE_PREFIX)) {
-            String candidate = StvnVocabulary.SIGIL_TYPIC + trimmed.substring(PRELUDE_META_NAMESPACE_PREFIX.length());
-            return EXACT_TERMINAL_TYPE_NAMES.contains(candidate) ? candidate : null;
-        }
         if (trimmed.startsWith(PRELUDE_NAMESPACE_PREFIX)) {
-            String candidate = StvnVocabulary.SIGIL_TYPIC + trimmed.substring(PRELUDE_NAMESPACE_PREFIX.length());
-            return EXACT_TERMINAL_TYPE_NAMES.contains(candidate) ? candidate : null;
+            int lastSlash = trimmed.lastIndexOf('/');
+            if (lastSlash >= 0 && lastSlash + 1 < trimmed.length()) {
+                String candidate = StvnVocabulary.SIGIL_TYPIC + trimmed.substring(lastSlash + 1);
+                return EXACT_TERMINAL_TYPE_NAMES.contains(candidate) ? candidate : null;
+            }
         }
         return EXACT_TERMINAL_TYPE_NAMES.contains(trimmed) ? trimmed : null;
     }
@@ -1235,11 +1235,46 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
         ":PolyglotCodeId",
 
         // Group 3: Meta-Circular Substrate Types (:org/stvnadore/prelude/meta/)
-        ":StvnPosixId64",
-        ":StvnDocumentKind",
-        ":StvnDocumentMeta",
-        ":StvnCatalogMeta"
+        shortPreludeName(StvnVocabulary.META_TYPE_POSIX_ID_64),
+        shortPreludeName(StvnVocabulary.META_TYPE_DOCUMENT_KIND),
+        shortPreludeName(StvnVocabulary.META_TYPE_DOCUMENT_META),
+        shortPreludeName(StvnVocabulary.META_TYPE_CATALOG_META),
+
+        // Group 4: Tier 1 IEEE-754 & RFC 8259 JSON Interchange Types (:org/stvnadore/prelude/ieee754/)
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_FINITE_FLOAT32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_FINITE_FLOAT64),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_ALT),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_NON_FINITE_ALT),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_JSON_RFC8259_ALT),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_FLOAT32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_FLOAT64),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_NON_FINITE_FLOAT32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_NON_FINITE_FLOAT64),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_JSON_RFC8259_FLOAT32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_JSON_RFC8259_FLOAT64),
+
+        // Group 5: Tier 2 Bit-Exact IEEE-754 Bijection & NaN Payload Types (:org/stvnadore/prelude/ieee754/bits/)
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_SIGN),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_NAN_KIND),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_QUIET_NAN_TAG),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_SIGNALING_NAN_TAG),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_NON_NAN_ALT),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_QUIET_NAN_PAYLOAD32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_SIGNALING_NAN_PAYLOAD32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_QUIET_NAN32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_SIGNALING_NAN32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_BIT_EXACT32),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_QUIET_NAN_PAYLOAD64),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_SIGNALING_NAN_PAYLOAD64),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_QUIET_NAN64),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_SIGNALING_NAN64),
+        shortPreludeName(StvnVocabulary.PRELUDE_TYPE_IEEE754_BIT_EXACT64)
     );
+
+    private static String shortPreludeName(String preludeFqni) {
+        int lastSlash = preludeFqni.lastIndexOf('/');
+        return lastSlash >= 0 ? StvnVocabulary.SIGIL_TYPIC + preludeFqni.substring(lastSlash + 1) : preludeFqni;
+    }
 
     private static boolean isPrimitiveTypeName(String name) {
         return EXACT_TERMINAL_TYPE_NAMES.contains(name) || StvnVocabulary.isBaseScalarType(name);

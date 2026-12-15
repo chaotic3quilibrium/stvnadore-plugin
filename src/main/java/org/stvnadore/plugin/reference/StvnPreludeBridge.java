@@ -106,9 +106,9 @@ public final class StvnPreludeBridge {
     public static String getPreludePackagePath(PsiElement element) {
         var pkg = PsiTreeUtil.getParentOfType(element, org.stvnadore.psi.PackageEnclosure.class);
         if (pkg != null && pkg.getPackagePath() != null) {
-            return pkg.getPackagePath().getText();
+            return pkg.getPackagePath().getText().trim();
         }
-        return ":org/stvnadore/prelude";
+        return StvnVocabulary.PRELUDE_PACKAGE;
     }
 
     /**

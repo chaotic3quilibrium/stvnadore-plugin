@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.core.stdlib.StvnPrelude;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.psi.DefsEntry;
 import org.stvnadore.psi.PackageEnclosure;
@@ -39,7 +40,7 @@ public final class StvnImportUseQuickFix extends LocalQuickFixAndIntentionAction
      */
     public StvnImportUseQuickFix(TypeKeyword element, String targetNamespace, String symbolName) {
         this(element, targetNamespace, symbolName,
-            targetNamespace.equals(":org/stvnadore/prelude")
+            targetNamespace.equals(StvnVocabulary.PRELUDE_PACKAGE)
                 ? "Import '" + symbolName + "' from Prelude via :use (preserves type identity)"
                 : "Import '" + symbolName + "' from " + targetNamespace + " via :use (preserves type identity)",
             Priority.NORMAL);
@@ -83,7 +84,7 @@ public final class StvnImportUseQuickFix extends LocalQuickFixAndIntentionAction
     public boolean isAvailable(@NotNull Project project, @NotNull PsiFile file, @NotNull PsiElement startElement, @NotNull PsiElement endElement) {
         // In hermetic flat documents (.stvn, .stvn_d), :use must strictly target prelude or local packages (Spec Invariant 7)
         if (StvnPsiUtils.isHermeticDocument(file)) {
-            boolean isPrelude = targetNamespace.startsWith(":org/stvnadore/prelude");
+            boolean isPrelude = StvnPrelude.isPreludePackageTarget(targetNamespace);
             boolean isLocal = StvnPsiUtils.isPackageDeclaredLocally(file, targetNamespace);
             if (!isPrelude && !isLocal) {
                 return false;

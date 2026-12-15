@@ -176,9 +176,9 @@ public final class StvnNamespaceBrowserEllipsisCompactUseDepthAndWaterFillTest e
             );
             ui.waitForAnalysis(5, TimeUnit.SECONDS);
 
-            // Enable Prelude (Alt+P) -> 38 rows including :SemVer and :org/stvnadore/prelude/meta/StvnDocumentMeta
+            // Enable Prelude (Alt+P) -> 64 rows including :SemVer and :org/stvnadore/prelude/meta/StvnDocumentMeta
             firePopupAction(ui.togglePreludeAction());
-            assertEquals(38, ui.table().getRowCount());
+            assertEquals(64, ui.table().getRowCount());
 
             JTable table = ui.table();
             JTableHeader header = table.getTableHeader();
@@ -262,7 +262,7 @@ public final class StvnNamespaceBrowserEllipsisCompactUseDepthAndWaterFillTest e
             ui.filterField().setText("prelude/meta");
             assertTrue("Filter must match raw untruncated strings even when elided visually", table.getRowCount() >= 2);
             ui.filterField().setText("");
-            assertEquals(38, table.getRowCount());
+            assertEquals(64, table.getRowCount());
 
             // Insert Reference (:use) and Brand Nominal Type on separate scratch copy verify raw symbol strings
             PsiFile actionDoc = myFixture.configureByText("action_invariance_check.stvn", """
@@ -433,7 +433,7 @@ public final class StvnNamespaceBrowserEllipsisCompactUseDepthAndWaterFillTest e
             );
             ui.waitForAnalysis(5, TimeUnit.SECONDS);
             firePopupAction(ui.togglePreludeAction());
-            assertEquals(38, ui.table().getRowCount());
+            assertEquals(64, ui.table().getRowCount());
 
             JPanel outerPopupMock = new JPanel(new BorderLayout());
             outerPopupMock.setBorder(JBUI.Borders.empty(6, 6, 8, 6));

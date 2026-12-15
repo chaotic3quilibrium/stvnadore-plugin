@@ -1,6 +1,6 @@
 # STVN IDE Authoring Guide & Feature Handbook
 
-- **Strongly Typed Value Notation (STVN 2.0.0) for IntelliJ Platform**
+- **Strongly Typed Value Notation (STVN 2.0.1) for IntelliJ Platform**
 - *An Authoritative, Example-Driven Guide for Software Engineers, Data Engineers, and System Architects*
 
 ---
@@ -46,6 +46,7 @@
     * [6.3 Algebraic Sum Constructors: Options, Eithers & Unions](#63-algebraic-sum-constructors-options-eithers--unions)
     * [6.4 Enumerations & Subset Filter Facets (`#filterIncl`, `#filterExcl`)](#64-enumerations--subset-filter-facets-filterincl-filterexcl)
     * [6.5 Temporal Types: `:TimeEpoch` Scales & Tripartite `:DateTime` Modes](#65-temporal-types-timeepoch-scales--tripartite-datetime-modes)
+    * [6.6 Two-Tier IEEE-754 & RFC 8259 JSON Standard Library Prelude](#66-two-tier-ieee-754--rfc-8259-json-standard-library-prelude)
   * [7. Keyboard Shortcut Quick Reference](#7-keyboard-shortcut-quick-reference)
 <!-- TOC -->
 
@@ -526,7 +527,7 @@ The plugin registers **30** real-time local inspections synchronized 1:1 with `s
 
 Press **`Ctrl+Alt+N`** (macOS: **`Cmd+Alt+N`**) or click any section gutter icon (`:defs`, `:type`, `:body`) to launch **STVN Namespace Dependencies**:
 
-* **Static Title, Flush-Left Bold Prefixes, `Alt+P` Prelude Toggle, `Alt+D` Direct `:type` Mode & Type-Anywhere Filter:** Displays a static **STVN Namespace Dependencies** popup title above three flush-left (`x = 0`) rows with bold metadata prefixes (`**File:**`, `**Scope:**`, `**Scope:**`) and regular-weight values: Row 1 (`**File:** <filename>` with a project-relative path tooltip + `Show Standard Library Prelude (Alt+P)` toggled via `Alt+P` / `⌥P` with STE hover tooltip), Row 2 (`**Scope:** <scope> — <title> (<count> symbols)` dynamic summary + right-aligned `Direct :type references only (Alt+D)` checkbox toggling `Scope: :type` between full `Root :type Schema Closure` by default and `Direct :type References Only`, with a persistent default checkbox and configurable `500 ms` `[50..30000 ms]` instantiated `:body` analysis limit under **Settings | Languages & Frameworks | STVN | Namespace Dependencies Browser**), and Row 3 (`**Scope:**` + clean `:defs` / `:type` / `:body` radio buttons via `Alt+1..3` + live `SearchTextField` via `Alt+F` or `Ctrl+F` / `Cmd+F`). `Scope: :body` walks live instantiated sum branches and `#CONST` dependencies without expanding unchosen `:Union`, `:Either`, or `:Option` (`#None`) branches or empty `[]` / `{}` element schemas (for example, omitting `["legacy" #NULL]` from `post_6_json_in_stvn.json.stvn_i` prunes `:JsonNull` from `:body` [`7 symbols`] while keeping `:JsonNull` in `:type` [`8 symbols`]), short-circuits container scans in `O(prefix)` time without pre-scanning `:body`, and falls back cleanly to the conservative `:type` + `:defs` `#CONST` upper bound with a Row 2 STE notice if the configured time limit expires. Typing any unmodified STVN character (`[A-Za-z0-9:#/_.-]`) or `BackSpace` anywhere inside the popup focuses `SearchTextField` directly without opening a competing floating speed-search bubble, ranks matches by `Name -> Upstream Target -> Source -> Resolved Type`, and keeps `Up` / `Down` / `PageUp` / `PageDown` / `Enter` navigating the symbol table seamlessly. On `#DEFS` / `#DEFS_INCLUDE` schemas, `:type`, `:body`, and `Alt+D` remain disabled with explanatory STE tooltips and `Alt+2` / `Alt+3` / `Alt+D` act as strict no-ops.
+* **Static Title, Flush-Left Bold Prefixes, `Alt+P` Prelude Toggle (`55` Symbols), `Alt+D` Direct `:type` Mode & Type-Anywhere Filter:** Displays a static **STVN Namespace Dependencies** popup title above three flush-left (`x = 0`) rows with bold metadata prefixes (`**File:**`, `**Scope:**`, `**Scope:**`) and regular-weight values: Row 1 (`**File:** <filename>` with a project-relative path tooltip + `Show Standard Library Prelude (Alt+P)` toggled via `Alt+P` / `⌥P` with STE hover tooltip across all `4` Prelude packages: `47` nominal types + `8` `#CONST`s = `55` symbols), Row 2 (`**Scope:** <scope> — <title> (<count> symbols)` dynamic summary + right-aligned `Direct :type references only (Alt+D)` checkbox toggling `Scope: :type` between full `Root :type Schema Closure` by default and `Direct :type References Only`, with a persistent default checkbox and configurable `500 ms` `[50..30000 ms]` instantiated `:body` analysis limit under **Settings | Languages & Frameworks | STVN | Namespace Dependencies Browser**), and Row 3 (`**Scope:**` + clean `:defs` / `:type` / `:body` radio buttons via `Alt+1..3` + live `SearchTextField` via `Alt+F` or `Ctrl+F` / `Cmd+F`). `Scope: :body` walks live instantiated sum branches and `#CONST` dependencies without expanding unchosen `:Union`, `:Either`, or `:Option` (`#None`) branches (including discriminated multi-tuple `:Union`s such as `:Ieee754BitExact64`, pruning `:SignalingNan64` when `:body` instantiates only `(#QUIET_NAN #POSITIVE 0)` across both `State A` Pure-IR and `State B` PSI fallback) or empty `[]` / `{}` element schemas (for example, omitting `["legacy" #NULL]` from `post_6_json_in_stvn.json.stvn_i` prunes `:JsonNull` from `:body` [`7 symbols`] while keeping `:JsonNull` in `:type` [`8 symbols`]), short-circuits container scans in `O(prefix)` time without pre-scanning `:body`, and falls back cleanly to the conservative `:type` + `:defs` `#CONST` upper bound with a Row 2 STE notice if the configured time limit expires. Typing any unmodified STVN character (`[A-Za-z0-9:#/_.-]`) or `BackSpace` anywhere inside the popup focuses `SearchTextField` directly without opening a competing floating speed-search bubble, ranks matches by `Name -> Upstream Target -> Source -> Resolved Type`, and keeps `Up` / `Down` / `PageUp` / `PageDown` / `Enter` navigating the symbol table seamlessly. On `#DEFS` / `#DEFS_INCLUDE` schemas, `:type`, `:body`, and `Alt+D` remain disabled with explanatory STE tooltips and `Alt+2` / `Alt+3` / `Alt+D` act as strict no-ops.
 * **Automatic Initial Water-Fill Window Fit, Spreadsheet-Grade Column Sizing & Finder-Style `…` Cell Ellipses:** Automatically runs center-preserving Two-Layer water-filling column and window fitting on initial `Ctrl+Alt+N` open so all 5 columns (`Name`, `Source`, `Upstream Target`, `Resolved Type`, `Use Depth`) appear unclipped with zero horizontal scrollbar out of the box whenever monitor width permits. Supports native left-aligned `JBTableHeader` column headers (`Name` through `Resolved Type`), independent manual column resizing down to `56px` with horizontal scrolling as needed, Unicode-code-point-safe single-glyph `…` (`U+2026`) cell truncation (`Middle — Preserve Prefix & Suffix (Default)` with configurable `[4, 32]` trailing suffix length or `Trailing — Preserve Prefix Only` under **Settings | Languages & Frameworks | STVN | Namespace Dependencies Browser**) paired with full-value hover tooltips on truncated cells, a compact default-locked right-aligned `Use Depth` column with header lock icon and constructive VOP grounding header tooltip, double-click header divider right-sizing without toggling column sort order, a 2-stage progressive `Alt+R` / `Ctrl+Alt+R` (`⌥R` / `⌃⌥R`) shortcut (Press 1 expands unlocked columns to full unconstrained widths with horizontal scrolling; Press 2 water-fills and fits the popup window), a direct 1-step `Alt+Shift+R` (`⌥⇧R`) water-filling window-fit shortcut (keeping narrow columns at `100%` natural width, capping only overflowing wide columns so `Use Depth` remains `100%` visible with zero horizontal scrollbar, and cycling cleanly with `Alt+R` / `Ctrl+Alt+R`), and a 4-item right-click column header context menu (`Lock Column Width`, `Right-Size Column`, `Right-Size All Unlocked Columns (Alt+R)`, `Fit Window to Rows & Columns (Alt+Shift+R)`).
 * **5-Column Closure Schema:**
   1. **`Name`**: In-scope local identifier (`:ValveMode`, `#INIT_VALVE`, `:ManifoldReport`).
@@ -604,7 +605,7 @@ Right-click any textual STVN unit (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`) an
 
 ### 5.6 Package Enclaves (`:package`) & Lexical Imports (`:use`)
 
-Package enclaves declare hierarchical namespace paths directly with `:org/stvnadore/domain` typic path tokens (never bracketed lists), and `:use` imports selected symbols via `{ #strip }` and/or `{ :Remote :Local #REMOTE #LOCAL }` alias maps:
+Package enclaves declare hierarchical namespace paths directly with `:org/stvnadore/domain` typic path tokens (never bracketed lists), and `:use` imports direct members of the target package via `{ #strip }` and/or `{ :Remote :Local #REMOTE #LOCAL }` alias maps across local/included `:package` blocks and all **4** Standard Library Prelude packages (`:org/stvnadore/prelude` [`17` types, `8` `#CONST`s], `:org/stvnadore/prelude/meta` [`4` types], `:org/stvnadore/prelude/ieee754` [`11` types], and `:org/stvnadore/prelude/ieee754/bits` [`15` types], without leaking child sub-package symbols):
 
 ```stvn
 // ledger_entry.finance.stvn_d
@@ -766,6 +767,48 @@ flowchart TD
         ZONED["{ #zoned } :DateTime - Civil Schedule (ISO-8601 with IANA Region/City)"]
         AUDITED["{ #audited } :DateTime - Audited Record (ISO-8601 with matching offset and IANA zone)"]
     end
+```
+
+---
+
+### 6.6 Two-Tier IEEE-754 & RFC 8259 JSON Standard Library Prelude
+
+While built-in `:Float` remains a strictly finite, unsigned-zero continuous or `{ #exact }` decimal domain (`0.0` only; `-0.0`, `NaN`, and `±Infinity` prohibited), STVN `2.0.1` provides **26** opt-in IEEE-754 and RFC 8259 JSON interchange types across two dedicated Standard Library Prelude sub-packages (`55` total Prelude symbols across **4** packages):
+
+| Prelude Package | Symbols | Representative Types & Domain Semantics |
+|:---|:---:|:---|
+| `:org/stvnadore/prelude` | `25` (`17` types, `8` `#CONST`s) | `:Port`, `:IPv4`, `:UuidLowerCase`, `:SemVer`, `:Currency`, `:PosixId`, `#POSIX_ID_REGEX` |
+| `:org/stvnadore/prelude/meta` | `4` (`4` types) | `:StvnPosixId64`, `:StvnDocumentKind`, `:StvnDocumentMeta`, `:StvnCatalogMeta` |
+| `:org/stvnadore/prelude/ieee754` | `11` (`11` types) | Tier 1 practical profiles: `:FiniteFloat32`, `:FiniteFloat64`, `:JsonRfc8259Float32`, `:JsonRfc8259Float64` (`0.0` + `#NEGATIVE_ZERO`), `:Ieee754NonFiniteFloat32`, `:Ieee754NonFiniteFloat64`, `:Ieee754Float32`, `:Ieee754Float64` |
+| `:org/stvnadore/prelude/ieee754/bits` | `15` (`15` types) | Tier 2 bit-exact `2^32` / `2^64` bijection: `:Ieee754Sign`, `:QuietNan32`, `:QuietNan64`, `:SignalingNan32`, `:SignalingNan64` (`#minIncl 1`), `:Ieee754BitExact32`, `:Ieee754BitExact64` |
+
+```stvn
+// ieee754_sensor_sample.telemetry.stvn
+{
+  :meta {
+    #name   "ieee754_sensor_sample"
+    #domain "telemetry"
+    #kind   #BODY
+  }
+  :defs {
+    :use [
+      :org/stvnadore/prelude/ieee754 { #strip }
+      :org/stvnadore/prelude/ieee754/bits { #strip }
+    ]
+
+    :SensorSample :Tuple(
+      :JsonRfc8259Float64
+      :Ieee754Float64
+      :Ieee754BitExact64
+    )
+  }
+  :type :SensorSample
+  :body (
+    #NEGATIVE_ZERO
+    #POSITIVE_INFINITY
+    (#QUIET_NAN #POSITIVE 0)
+  )
+}
 ```
 
 ---

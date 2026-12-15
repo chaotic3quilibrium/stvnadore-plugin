@@ -19,6 +19,7 @@ import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.ir.StvnDefsCatalog;
 import org.stvnadore.core.ir.StvnSchema;
 import org.stvnadore.core.ir.StvnValue;
+import org.stvnadore.core.stdlib.StvnPrelude;
 import org.stvnadore.core.validation.DiagnosticBag;
 import org.stvnadore.plugin.hints.StvnTypeInferenceHelper;
 import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
@@ -252,13 +253,14 @@ public final class StvnTypeResolver {
             return preludeDirect.get();
         }
         if (aliasName.startsWith(StvnVocabulary.SIGIL_TYPIC) && !aliasName.substring(1).contains("/")) {
-            var preludePrefix = StvnVocabulary.PRELUDE_TYPE_POSIX_ID.substring(
-                0,
-                StvnVocabulary.PRELUDE_TYPE_POSIX_ID.lastIndexOf('/') + 1
-            );
-            var preludeFqni = preludePrefix + aliasName.substring(1);
             if (enclosingPkg == null || StvnTypeReference.resolveTypeAtContext(contextSite, aliasName) == null) {
-                return preludeCatalog.findType(preludeFqni).orElse(null);
+                var bare = aliasName.substring(StvnVocabulary.SIGIL_TYPIC.length());
+                for (String preludePkg : StvnPrelude.declaredPreludePackages()) {
+                    var found = preludeCatalog.findType(preludePkg + "/" + bare);
+                    if (found.isPresent()) {
+                        return found.get();
+                    }
+                }
             }
         }
         return null;
@@ -1053,16 +1055,34 @@ public final class StvnTypeResolver {
         final StepType type;
         final int index;
         final boolean unaryTupleParens;
+        final @Nullable Value containerValue;
 
         PathStep(StepType type, int index) {
-            this(type, index, false);
+            this(type, index, false, null);
         }
 
         PathStep(StepType type, int index, boolean unaryTupleParens) {
+            this(type, index, unaryTupleParens, null);
+        }
+
+        PathStep(StepType type, int index, @Nullable Value containerValue) {
+            this(type, index, false, containerValue);
+        }
+
+        PathStep(StepType type, int index, boolean unaryTupleParens, @Nullable Value containerValue) {
             this.type = type;
             this.index = index;
             this.unaryTupleParens = unaryTupleParens;
+            this.containerValue = containerValue;
         }
+    }
+
+    private static @Nullable Value enclosingCollectionContainerValue(PsiElement literal) {
+        var parent = literal.getParent();
+        if (parent instanceof CollectionValue coll && coll.getParent() instanceof Value val) {
+            return val;
+        }
+        return null;
     }
 
     /**
@@ -1105,12 +1125,9 @@ public final class StvnTypeResolver {
     private static String getLabelForSchema(StvnSchema schema, PsiFile containingFile) {
         if (schema.aliasName().isPresent()) {
             var alias = schema.aliasName().get();
-            var preludePrefix = StvnVocabulary.SIGIL_TYPIC + "org/stvnadore/prelude/";
-            var shortAlias = alias.startsWith(preludePrefix)
-                ? StvnVocabulary.SIGIL_TYPIC + alias.substring(preludePrefix.length())
-                : alias;
-            if (StvnTypeReference.EXACT_TERMINAL_TYPE_NAMES.contains(shortAlias)) {
-                return shortAlias;
+            var shortPrelude = StvnTypeReference.toShortPreludeTerminal(alias);
+            if (shortPrelude != null) {
+                return shortPrelude;
             }
             var keywordElement = StvnTypeReference.resolveTypeInFile(containingFile, alias, new HashSet<>());
             var kw = keywordElement instanceof TypeDefinition td ? td.getTypeKeyword()
@@ -2037,8 +2054,17 @@ public final class StvnTypeResolver {
     }
 
     private static int selectBestMatchingPsiUnionBranch(@Nullable Value value, List<SchemaType> branches) {
+        int best = findUniqueBestPsiUnionBranchIndex(value, branches, true);
+        return best >= 0 ? best : 0;
+    }
+
+    private static int findUniqueBestPsiUnionBranchIndex(
+        @Nullable Value value,
+        List<SchemaType> branches,
+        boolean allowExcludedRootEnumFallback
+    ) {
         if (value == null || branches.isEmpty()) {
-            return 0;
+            return -1;
         }
         var valKw = value.getValueKeyword();
         if (valKw != null) {
@@ -2053,12 +2079,91 @@ public final class StvnTypeResolver {
                 }
             }
         }
+        List<Integer> tier1 = new ArrayList<>();
         for (int i = 0; i < branches.size(); i++) {
             if (matchesSchemaPattern(value, branches.get(i))) {
-                return i;
+                tier1.add(i);
             }
         }
-        return 0;
+        if (tier1.size() == 1) {
+            return tier1.get(0);
+        }
+        if (tier1.size() > 1) {
+            return -1;
+        }
+        if (allowExcludedRootEnumFallback) {
+            List<Integer> tier2 = new ArrayList<>();
+            for (int i = 0; i < branches.size(); i++) {
+                if (matchesSchemaPatternAllowingExcludedRootEnum(value, branches.get(i))) {
+                    tier2.add(i);
+                }
+            }
+            if (tier2.size() == 1) {
+                return tier2.get(0);
+            }
+        }
+        // Guard 3: Single-tuple and prefix/discriminator-matched multi-tuple :Union fallback safety
+        if (value.getCollectionValue() != null && value.getCollectionValue().getTupleLiteral() != null) {
+            List<Integer> tupleIndices = new ArrayList<>();
+            for (int i = 0; i < branches.size(); i++) {
+                if (canBranchAcceptPathStep(branches.get(i), StepType.TUPLE, new HashSet<>())) {
+                    tupleIndices.add(i);
+                }
+            }
+            if (tupleIndices.size() == 1) {
+                return tupleIndices.get(0);
+            }
+            if (tupleIndices.size() > 1) {
+                int discIdx = selectUniqueDiscriminatorMatchedTupleBranch(
+                    value.getCollectionValue().getTupleLiteral(),
+                    branches,
+                    tupleIndices
+                );
+                if (discIdx >= 0) {
+                    return discIdx;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int selectUniqueDiscriminatorMatchedTupleBranch(
+        TupleLiteral tuple,
+        List<SchemaType> branches,
+        List<Integer> tupleIndices
+    ) {
+        var elems = tuple.getValueList();
+        int bestIdx = -1;
+        int bestScore = 0;
+        boolean tied = false;
+        for (int idx : tupleIndices) {
+            var unwrapped = unwrapNominalSchemaChain(branches.get(idx));
+            var prod = (unwrapped != null && unwrapped.getSchemaConstructor() != null)
+                ? unwrapped.getSchemaConstructor().getProductType()
+                : null;
+            if (prod == null) {
+                continue;
+            }
+            var fieldSchemas = PsiTreeUtil.getChildrenOfTypeAsList(prod, SchemaType.class);
+            if (!elems.isEmpty() && fieldSchemas.size() != elems.size() && fieldSchemas.size() < elems.size()) {
+                continue;
+            }
+            int score = 0;
+            int limit = Math.min(elems.size(), fieldSchemas.size());
+            for (int k = 0; k < limit; k++) {
+                if (matchesSchemaPattern(elems.get(k), fieldSchemas.get(k))) {
+                    score++;
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestIdx = idx;
+                tied = false;
+            } else if (score > 0 && score == bestScore) {
+                tied = true;
+            }
+        }
+        return (!tied && bestScore > 0) ? bestIdx : -1;
     }
 
     private static String unspoolBranchTrajectory(
@@ -2109,11 +2214,9 @@ public final class StvnTypeResolver {
 
         if (branchSchema.aliasName().isPresent()) {
             var alias = branchSchema.aliasName().get();
-            var shortAlias = alias.startsWith(":org/stvnadore/prelude/")
-                ? StvnVocabulary.SIGIL_TYPIC + alias.substring(":org/stvnadore/prelude/".length())
-                : alias;
-            if (StvnTypeReference.EXACT_TERMINAL_TYPE_NAMES.contains(shortAlias)) {
-                return shortAlias;
+            var shortPrelude = StvnTypeReference.toShortPreludeTerminal(alias);
+            if (shortPrelude != null) {
+                return shortPrelude;
             }
             var keywordElement = StvnTypeReference.resolveTypeInFile(file, alias, new HashSet<>());
             var kw = keywordElement instanceof TypeDefinition td ? td.getTypeKeyword()
@@ -2402,13 +2505,13 @@ public final class StvnTypeResolver {
         var keyword = branchSchema.getTypeKeyword();
         if (keyword != null) {
             var shortKw = StvnTypeReference.toShortPreludeTerminal(keyword.getText());
-            if (shortKw != null) {
-                return shortKw;
-            }
             var kwFile = keyword.getContainingFile() != null ? keyword.getContainingFile() : file;
             var targetDef = kwFile != null
                 ? findTypeDefinition(kwFile, keyword.getText().trim(), keyword)
                 : null;
+            if (targetDef == null && shortKw != null && !project.isDisposed()) {
+                targetDef = StvnPreludeBridge.resolvePreludeTypeDefinition(project, keyword.getText().trim());
+            }
             if (targetDef != null) {
                 var targetSchema = targetDef.getSchemaType();
                 var unwrappedTarget = targetSchema != null ? unwrapNominalSchemaChain(targetSchema) : null;
@@ -2417,16 +2520,18 @@ public final class StvnTypeResolver {
                         && unwrappedTarget.getSchemaConstructor().getSumType() != null
                         && unwrappedTarget.getSchemaConstructor().getSumType().getEnumDef() == null
                         && targetDef.getContainingFile() != null) {
-                    String sumBranchHead = keyword.getText().trim();
+                    String sumBranchHead = shortKw != null ? shortKw : keyword.getText().trim();
                     List<String> branchIntermediateHops = List.of();
-                    var branchHops = StvnTypeReference.extractClickableResolutionHops(keyword, false);
-                    if (!branchHops.isEmpty()) {
-                        sumBranchHead = branchHops.get(0).displayLabel();
-                        if (branchHops.size() > 1) {
-                            branchIntermediateHops = branchHops.subList(1, branchHops.size())
-                                .stream()
-                                .map(StvnTypeReference.TraceHop::displayLabel)
-                                .toList();
+                    if (shortKw == null) {
+                        var branchHops = StvnTypeReference.extractClickableResolutionHops(keyword, false);
+                        if (!branchHops.isEmpty()) {
+                            sumBranchHead = branchHops.get(0).displayLabel();
+                            if (branchHops.size() > 1) {
+                                branchIntermediateHops = branchHops.subList(1, branchHops.size())
+                                    .stream()
+                                    .map(StvnTypeReference.TraceHop::displayLabel)
+                                    .toList();
+                            }
                         }
                     }
                     return formatNominalSumMultiHopTrajectory(
@@ -2442,6 +2547,9 @@ public final class StvnTypeResolver {
                         visitedAliases
                     );
                 }
+            }
+            if (shortKw != null) {
+                return shortKw;
             }
 
             if (innerValue != null && isBodyConstantReference(innerValue)) {
@@ -2680,14 +2788,19 @@ public final class StvnTypeResolver {
      * @return {@code true} if the value matches the schema pattern, {@code false} otherwise
      */
     public static boolean matchesSchemaPattern(@Nullable Value value, SchemaType schema) {
-        return matchesSchemaPattern(value, schema, new HashSet<>(), new HashSet<>());
+        return matchesSchemaPattern(value, schema, new HashSet<>(), new HashSet<>(), false);
+    }
+
+    private static boolean matchesSchemaPatternAllowingExcludedRootEnum(@Nullable Value value, SchemaType schema) {
+        return matchesSchemaPattern(value, schema, new HashSet<>(), new HashSet<>(), true);
     }
 
     private static boolean matchesSchemaPattern(
         @Nullable Value value,
         SchemaType schema,
         Set<SchemaType> visitedSchemas,
-        Set<String> visitedConstants
+        Set<String> visitedConstants,
+        boolean allowExcludedRootEnum
     ) {
         if (value == null) {
             return false;
@@ -2704,7 +2817,7 @@ public final class StvnTypeResolver {
                     return false;
                 }
                 if (constDef.getValue() != null) {
-                    return matchesSchemaPattern(constDef.getValue(), schema, visitedSchemas, visitedConstants);
+                    return matchesSchemaPattern(constDef.getValue(), schema, visitedSchemas, visitedConstants, allowExcludedRootEnum);
                 }
             } else if (!visitedConstants.add(constName)) {
                 return false;
@@ -2712,6 +2825,15 @@ public final class StvnTypeResolver {
         }
         if (!visitedSchemas.add(schema)) {
             return false;
+        }
+        var subset = resolveEnumSubset(schema);
+        if (subset != null) {
+            String tok = value.getValueKeyword() != null
+                ? value.getValueKeyword().getText().trim()
+                : value.getText().trim();
+            return allowExcludedRootEnum
+                ? subset.rootVariants().contains(tok)
+                : subset.allowedVariants().contains(tok);
         }
         var resolved = unwrapNominalSchemaChain(schema);
         var schemaToInspect = (resolved != null) ? resolved : schema;
@@ -2737,7 +2859,30 @@ public final class StvnTypeResolver {
         }
         if (isConstructorMatch(stripped, StvnVocabulary.TYPE_TUPLE)) {
             var collVal = value.getCollectionValue();
-            return collVal != null && collVal.getTupleLiteral() != null;
+            if (collVal == null || collVal.getTupleLiteral() == null) {
+                return false;
+            }
+            var ctor = schemaToInspect.getSchemaConstructor();
+            var prod = ctor != null ? ctor.getProductType() : null;
+            if (prod == null) {
+                return true;
+            }
+            var fieldSchemas = PsiTreeUtil.getChildrenOfTypeAsList(prod, SchemaType.class);
+            var elems = collVal.getTupleLiteral().getValueList();
+            if (elems.size() != fieldSchemas.size()) {
+                return false;
+            }
+            for (int i = 0; i < elems.size(); i++) {
+                if (!matchesSchemaPattern(
+                        elems.get(i),
+                        fieldSchemas.get(i),
+                        new HashSet<>(visitedSchemas),
+                        new HashSet<>(visitedConstants),
+                        allowExcludedRootEnum)) {
+                    return false;
+                }
+            }
+            return true;
         }
         if (isConstructorMatch(stripped, StvnVocabulary.TYPE_SEQ) || isConstructorMatch(stripped, StvnVocabulary.TYPE_SET)) {
             var collVal = value.getCollectionValue();
@@ -2757,7 +2902,7 @@ public final class StvnTypeResolver {
             if (constructor != null && constructor.getSumType() != null) {
                 var innerSchemas = PsiTreeUtil.getChildrenOfTypeAsList(constructor.getSumType(), SchemaType.class);
                 if (!innerSchemas.isEmpty()) {
-                    return matchesSchemaPattern(value, innerSchemas.get(0), visitedSchemas, new HashSet<>(visitedConstants));
+                    return matchesSchemaPattern(value, innerSchemas.get(0), visitedSchemas, new HashSet<>(visitedConstants), allowExcludedRootEnum);
                 }
             }
             return false;
@@ -2770,7 +2915,7 @@ public final class StvnTypeResolver {
             if (constructor != null && constructor.getSumType() != null) {
                 var innerSchemas = PsiTreeUtil.getChildrenOfTypeAsList(constructor.getSumType(), SchemaType.class);
                 if (innerSchemas.size() >= 2) {
-                    return matchesSchemaPattern(value, innerSchemas.get(1), visitedSchemas, new HashSet<>(visitedConstants));
+                    return matchesSchemaPattern(value, innerSchemas.get(1), visitedSchemas, new HashSet<>(visitedConstants), allowExcludedRootEnum);
                 }
             }
             return false;
@@ -2787,7 +2932,7 @@ public final class StvnTypeResolver {
                     if (resolvedIdx.isPresent()) {
                         var innerVal = expUnion.getValue();
                         return innerVal == null
-                            || matchesSchemaPattern(innerVal, innerSchemas.get(resolvedIdx.getAsInt()), visitedSchemas, new HashSet<>(visitedConstants));
+                            || matchesSchemaPattern(innerVal, innerSchemas.get(resolvedIdx.getAsInt()), visitedSchemas, new HashSet<>(visitedConstants), allowExcludedRootEnum);
                     }
                 }
                 return false;
@@ -2814,7 +2959,7 @@ public final class StvnTypeResolver {
                     }
                 }
                 var innerSchemas = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
-                return innerSchemas.stream().anyMatch(s -> matchesSchemaPattern(value, s, visitedSchemas, new HashSet<>(visitedConstants)));
+                return innerSchemas.stream().anyMatch(s -> matchesSchemaPattern(value, s, new HashSet<>(visitedSchemas), new HashSet<>(visitedConstants), allowExcludedRootEnum));
             }
         }
         return false;
@@ -2853,10 +2998,10 @@ public final class StvnTypeResolver {
                     }
                 }
                 if (idx != -1) {
-                    path.push(new PathStep(StepType.TUPLE, idx, values.size() == 1));
+                    path.push(new PathStep(StepType.TUPLE, idx, values.size() == 1, enclosingCollectionContainerValue(tuple)));
                 }
-            } else if (parent instanceof ListLiteral) {
-                path.push(new PathStep(StepType.LIST, -1));
+            } else if (parent instanceof ListLiteral list) {
+                path.push(new PathStep(StepType.LIST, -1, enclosingCollectionContainerValue(list)));
             } else if (parent instanceof org.stvnadore.psi.MapEntry entry && entry.getParent() instanceof MapLiteral map) {
                 var values = entry.getValueList();
                 var idx = values.indexOf(curr);
@@ -2873,7 +3018,7 @@ public final class StvnTypeResolver {
                 }
                 var isKey = (idx == 0);
                 path.push(new PathStep(isKey ? StepType.MAP_KEY : StepType.MAP_VALUE, isKey ? 0 : 1));
-                path.push(new PathStep(StepType.MAP, -1));
+                path.push(new PathStep(StepType.MAP, -1, enclosingCollectionContainerValue(map)));
                 curr = map;
                 continue;
             } else if (parent instanceof ExplicitOptionValue) {
@@ -3464,11 +3609,9 @@ public final class StvnTypeResolver {
         TypeKeyword slotKw = slotSchema.getTypeKeyword();
         if (slotKw != null) {
             String rawAlias = slotKw.getText().trim();
-            String shortAlias = rawAlias.startsWith(":org/stvnadore/prelude/")
-                ? StvnVocabulary.SIGIL_TYPIC + rawAlias.substring(":org/stvnadore/prelude/".length())
-                : rawAlias;
-            if (StvnTypeReference.EXACT_TERMINAL_TYPE_NAMES.contains(shortAlias)) {
-                return ensureDegradedWarningPrefix(shortAlias);
+            var shortPrelude = StvnTypeReference.toShortPreludeTerminal(rawAlias);
+            if (shortPrelude != null) {
+                return ensureDegradedWarningPrefix(shortPrelude);
             }
             if (isCompositeOrCollectionPsiSchema(inspectSchema)) {
                 var hops = StvnTypeReference.extractClickableResolutionHops(slotKw, true);
@@ -4562,6 +4705,12 @@ public final class StvnTypeResolver {
             }
 
             var sum = constructor.getSumType();
+            @Nullable StvnValue stepIrCursor = step.containerValue != null
+                ? resolveCoreValue(step.containerValue)
+                : null;
+            if (stepIrCursor instanceof StvnValue.StvnErrorValue) {
+                stepIrCursor = null;
+            }
             while (sum != null) {
                 SchemaType innerSchema = null;
                 if (step.type != StepType.OPTION && sum.getText().startsWith(StvnVocabulary.TYPE_OPTION)) {
@@ -4569,16 +4718,35 @@ public final class StvnTypeResolver {
                     if (!optBranches.isEmpty()) {
                         innerSchema = optBranches.get(0);
                     }
+                    if (stepIrCursor instanceof StvnValue.StvnOption optIr) {
+                        stepIrCursor = optIr.value().orElse(null);
+                    } else {
+                        stepIrCursor = null;
+                    }
                 } else if (step.type != StepType.EITHER && sum.getText().startsWith(StvnVocabulary.TYPE_EITHER)) {
                     var eitherBranches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
-                    if (eitherBranches.size() >= 2) {
+                    if (stepIrCursor instanceof StvnValue.StvnEither eitherIr && eitherBranches.size() >= 2) {
+                        int branchIdx = eitherIr.branch() == StvnValue.EitherBranch.LEFT ? 0 : 1;
+                        innerSchema = eitherBranches.get(branchIdx);
+                        stepIrCursor = eitherIr.value();
+                    } else if (eitherBranches.size() >= 2) {
                         innerSchema = eitherBranches.get(1);
+                        stepIrCursor = null;
                     }
                 } else if (step.type != StepType.UNION
                         && !step.unaryTupleParens
                         && sum.getText().startsWith(StvnVocabulary.TYPE_UNION)) {
                     var unionBranches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
-                    innerSchema = selectUniqueImplicitUnionBranchForStep(unionBranches, step.type);
+                    if (stepIrCursor instanceof StvnValue.StvnUnion unionIr) {
+                        int zeroIdx = toSafeZeroBasedIndex(unionIr.oneBasedBranchIndex());
+                        if (zeroIdx >= 0 && zeroIdx < unionBranches.size()) {
+                            innerSchema = unionBranches.get(zeroIdx);
+                        }
+                        stepIrCursor = unionIr.value();
+                    } else {
+                        innerSchema = selectImplicitUnionBranchForPathStep(unionBranches, step);
+                        stepIrCursor = null;
+                    }
                 }
                 if (innerSchema == null) {
                     break;
@@ -4671,23 +4839,76 @@ public final class StvnTypeResolver {
         return currentSchema;
     }
 
-    private static @Nullable SchemaType selectUniqueImplicitUnionBranchForStep(
+    private static @Nullable SchemaType selectImplicitUnionBranchForPathStep(
         List<SchemaType> unionBranches,
-        StepType stepType
+        PathStep step
     ) {
         if (unionBranches.size() < 2) {
             return null;
         }
-        SchemaType uniqueMatch = null;
-        for (SchemaType branch : unionBranches) {
-            if (canBranchAcceptPathStep(branch, stepType, new HashSet<>())) {
-                if (uniqueMatch != null) {
-                    return null;
-                }
-                uniqueMatch = branch;
+        List<Integer> structuralIndices = new ArrayList<>();
+        for (int i = 0; i < unionBranches.size(); i++) {
+            if (canBranchAcceptPathStep(unionBranches.get(i), step.type, new HashSet<>())) {
+                structuralIndices.add(i);
             }
         }
-        return uniqueMatch;
+        if (structuralIndices.isEmpty()) {
+            return null;
+        }
+        if (structuralIndices.size() == 1) {
+            return unionBranches.get(structuralIndices.get(0));
+        }
+        if (step.containerValue == null) {
+            return null;
+        }
+        int uniqueBest = findUniqueBestPsiUnionBranchIndex(step.containerValue, unionBranches, true);
+        if (uniqueBest >= 0 && structuralIndices.contains(uniqueBest)) {
+            return unionBranches.get(uniqueBest);
+        }
+        if (step.type == StepType.TUPLE
+                && step.containerValue.getCollectionValue() != null
+                && step.containerValue.getCollectionValue().getTupleLiteral() != null) {
+            var elems = step.containerValue.getCollectionValue().getTupleLiteral().getValueList();
+            SchemaType uniquePrefixMatch = null;
+            for (int idx : structuralIndices) {
+                var unwrapped = unwrapNominalSchemaChain(unionBranches.get(idx));
+                var prod = (unwrapped != null && unwrapped.getSchemaConstructor() != null)
+                    ? unwrapped.getSchemaConstructor().getProductType()
+                    : null;
+                if (prod == null) {
+                    continue;
+                }
+                var fieldSchemas = PsiTreeUtil.getChildrenOfTypeAsList(prod, SchemaType.class);
+                if (step.index < 0 || step.index >= fieldSchemas.size()) {
+                    continue;
+                }
+                boolean prefixCompatible = true;
+                int matchedNonDummy = 0;
+                int limit = Math.min(elems.size(), fieldSchemas.size());
+                for (int k = 0; k < limit; k++) {
+                    String elemText = elems.get(k).getText();
+                    if (elemText.contains("IntellijIdeaRulezzz") || elemText.contains("DummyIdentifier")) {
+                        continue;
+                    }
+                    if (!matchesSchemaPattern(elems.get(k), fieldSchemas.get(k))) {
+                        prefixCompatible = false;
+                        break;
+                    }
+                    matchedNonDummy++;
+                }
+                if (prefixCompatible && matchedNonDummy > 0) {
+                    if (uniquePrefixMatch != null) {
+                        uniquePrefixMatch = null;
+                        break;
+                    }
+                    uniquePrefixMatch = unionBranches.get(idx);
+                }
+            }
+            if (uniquePrefixMatch != null) {
+                return uniquePrefixMatch;
+            }
+        }
+        return null;
     }
 
     private static boolean canBranchAcceptPathStep(
@@ -4733,7 +4954,8 @@ public final class StvnTypeResolver {
                     || (branches.size() >= 2 && canBranchAcceptPathStep(branches.get(1), stepType, new HashSet<>(visited)));
             }
             if (sumText.startsWith(StvnVocabulary.TYPE_UNION)) {
-                return selectUniqueImplicitUnionBranchForStep(branches, stepType) != null;
+                return stepType == StepType.UNION
+                    || branches.stream().anyMatch(b -> canBranchAcceptPathStep(b, stepType, new HashSet<>(visited)));
             }
         }
         return false;
@@ -4904,14 +5126,8 @@ public final class StvnTypeResolver {
                         break;
                     }
                 } else {
-                    SchemaType matched = null;
-                    for (var b : branches) {
-                        if (matchesSchemaPattern(value, b)) {
-                            matched = b;
-                            break;
-                        }
-                    }
-                    current = matched;
+                    int matchedIdx = findUniqueBestPsiUnionBranchIndex(value, branches, true);
+                    current = matchedIdx >= 0 ? branches.get(matchedIdx) : null;
                 }
             } else {
                 break;
@@ -4953,8 +5169,7 @@ public final class StvnTypeResolver {
                 var info = resolveBaseTypeInfo(enclosingValue);
                 if (info != null) {
                     startSchema = info.getSchema();
-                    if (startSchema.getTypeKeyword() == null
-                            && enclosingValue.getExplicitOptionValue() == null
+                    if (enclosingValue.getExplicitOptionValue() == null
                             && enclosingValue.getExplicitEitherValue() == null
                             && enclosingValue.getExplicitUnionValue() == null) {
                         var unwrapped = unwrapImplicitSumBranchSchema(startSchema, enclosingValue);
@@ -5447,10 +5662,8 @@ public final class StvnTypeResolver {
             return "";
         }
         var first = trace.get(0);
-        var shortFirst = first.startsWith(":org/stvnadore/prelude/")
-            ? StvnVocabulary.SIGIL_TYPIC + first.substring(":org/stvnadore/prelude/".length())
-            : first;
-        if (StvnTypeReference.EXACT_TERMINAL_TYPE_NAMES.contains(shortFirst)) {
+        var shortFirst = StvnTypeReference.toShortPreludeTerminal(first);
+        if (shortFirst != null) {
             return shortFirst;
         }
         if (trace.size() == 1) {
@@ -5851,9 +6064,9 @@ public final class StvnTypeResolver {
                     }
                     idx = count;
                 }
-                path.push(new PathStep(StepType.TUPLE, idx, values.size() == 1));
-            } else if (parent instanceof ListLiteral) {
-                path.push(new PathStep(StepType.LIST, -1));
+                path.push(new PathStep(StepType.TUPLE, idx, values.size() == 1, enclosingCollectionContainerValue(tuple)));
+            } else if (parent instanceof ListLiteral list) {
+                path.push(new PathStep(StepType.LIST, -1, enclosingCollectionContainerValue(list)));
             } else if (parent instanceof org.stvnadore.psi.MapEntry entry && entry.getParent() instanceof MapLiteral map) {
                 var values = entry.getValueList();
                 var idx = values.indexOf(curr);
@@ -5879,13 +6092,13 @@ public final class StvnTypeResolver {
                 }
                 var isKey = (idx == 0);
                 path.push(new PathStep(isKey ? StepType.MAP_KEY : StepType.MAP_VALUE, isKey ? 0 : 1));
-                path.push(new PathStep(StepType.MAP, -1));
+                path.push(new PathStep(StepType.MAP, -1, enclosingCollectionContainerValue(map)));
                 curr = map;
                 continue;
             } else if (parent instanceof MapLiteral map) {
                 // Direct token inside MapLiteral outside any MapEntry (e.g., before '['): expect MAP_KEY
                 path.push(new PathStep(StepType.MAP_KEY, 0));
-                path.push(new PathStep(StepType.MAP, -1));
+                path.push(new PathStep(StepType.MAP, -1, enclosingCollectionContainerValue(map)));
             } else if (parent instanceof ExplicitOptionValue) {
                 if (isBinaryPrefixKeyMapEntryWrapper(parent)) {
                     path.push(new PathStep(StepType.MAP_VALUE, 1));
@@ -6433,13 +6646,7 @@ public final class StvnTypeResolver {
                 var sumType = ctor.getSumType();
                 if (sumType.getText().startsWith(StvnVocabulary.TYPE_UNION)) {
                     var inner = PsiTreeUtil.getChildrenOfTypeAsList(sumType, SchemaType.class);
-                    int matchCount = 0;
-                    for (var branch : inner) {
-                        if (matchesSchemaPattern(value, branch)) {
-                            matchCount++;
-                        }
-                    }
-                    if (matchCount == 1) {
+                    if (findUniqueBestPsiUnionBranchIndex(value, inner, false) >= 0) {
                         return true;
                     }
                 }
