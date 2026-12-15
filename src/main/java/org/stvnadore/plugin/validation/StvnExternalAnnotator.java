@@ -676,7 +676,7 @@ public final class StvnExternalAnnotator
                         var isLocalPkg = StvnPsiUtils.isTypeDeclaredInLocalPackage(file, kwText);
                         var isPrelude = !isLocalPkg
                             && StvnPreludeBridge.resolvePreludeTypeDefinition(file.getProject(), kwText) != null;
-                        if (!isPrelude) {
+                        if (!isPrelude || !StvnDiagnosticAnnotatorMapping.isInspectionActive(file, "StvnUnresolvedType")) {
                             annotationBuilder = StvnUnresolvedTypeQuickFixProvider.registerFixes(
                                 annotationBuilder,
                                 offendingTypeKw

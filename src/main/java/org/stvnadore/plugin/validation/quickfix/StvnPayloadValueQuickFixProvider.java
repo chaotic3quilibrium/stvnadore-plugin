@@ -443,7 +443,10 @@ public final class StvnPayloadValueQuickFixProvider {
     ) {
         SchemaType rawSchema = resolveGoverningSchemaForValue(value);
         StvnSchema irSchema = rawSchema != null ? resolveLeafIrSchema(rawSchema) : null;
-        if (rawSchema != null && (value.getFloatLiteral() != null || value.getIntegerLiteral() != null)) {
+        if (rawSchema != null
+                && (value.getFloatLiteral() != null
+                    || value.getIntegerLiteral() != null
+                    || isUnwrappableEnumVariantValue(value))) {
             ContainerTargetPair scalarTarget = unwrapImplicitScalarTargetSchema(value, rawSchema, irSchema);
             if (scalarTarget.schemaType() != null) {
                 rawSchema = scalarTarget.schemaType();
@@ -1361,6 +1364,42 @@ public final class StvnPayloadValueQuickFixProvider {
 
     private record ContainerTargetPair(@Nullable SchemaType schemaType, @Nullable StvnSchema irSchema) {}
 
+    private static boolean isUnwrappableEnumVariantValue(Value value) {
+        if (value.getValueKeyword() == null
+                || value.getExplicitOptionValue() != null
+                || value.getExplicitEitherValue() != null
+                || value.getExplicitUnionValue() != null) {
+            return false;
+        }
+        var vkw = value.getValueKeyword();
+        String tok = vkw.getText().trim();
+        if (StvnVocabulary.BOOLEAN_KEYWORDS.contains(tok)
+                || StvnVocabulary.VAL_NONE.equals(tok)
+                || StvnVocabulary.VAL_NONE_SHORT.equals(tok)) {
+            return false;
+        }
+        var resolvedConst = StvnConstantReference.resolveConstantWithContext(vkw);
+        return !StvnPsiUtils.isConstantDefinitionTarget(resolvedConst)
+            && StvnPsiUtils.resolveTargetConstantDefinition(resolvedConst) == null;
+    }
+
+    private static boolean enumBranchRootContainsVariant(SchemaType branchPsi, String variantTok) {
+        var subset = StvnTypeResolver.resolveEnumSubset(branchPsi);
+        if (subset != null) {
+            return subset.rootVariants().contains(variantTok);
+        }
+        var rootEnum = StvnTypeResolver.resolveRootEnumDef(branchPsi);
+        if (rootEnum == null) {
+            return false;
+        }
+        for (var kw : rootEnum.getValueKeywordList()) {
+            if (variantTok.equals(kw.getText().trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static ContainerTargetPair unwrapImplicitScalarTargetSchema(
         Value value,
         SchemaType rawSchema,
@@ -1368,6 +1407,10 @@ public final class StvnPayloadValueQuickFixProvider {
     ) {
         boolean wantFloat = value.getFloatLiteral() != null;
         boolean wantInteger = value.getIntegerLiteral() != null;
+        boolean wantEnumVariant = !wantFloat && !wantInteger && isUnwrappableEnumVariantValue(value);
+        String enumTok = (wantEnumVariant && value.getValueKeyword() != null)
+            ? value.getValueKeyword().getText().trim()
+            : "";
         SchemaType curPsi = rawSchema;
         StvnSchema curIr = irSchema;
         Set<PsiElement> visited = new HashSet<>();
@@ -1400,15 +1443,19 @@ public final class StvnPayloadValueQuickFixProvider {
                         ? unwrapPoison(un.branchSchemas().get(i))
                         : resolveLeafIrSchema(bPsi);
                     ContainerTargetPair unwrappedBranch = unwrapImplicitScalarTargetSchema(value, bPsi, bIr);
-                    SchemaType leafTerm = unwrappedBranch.schemaType() != null
-                        ? StvnExemplarValueGenerator.resolveTerminalSchemaType(unwrappedBranch.schemaType())
-                        : StvnExemplarValueGenerator.resolveTerminalSchemaType(bPsi);
+                    SchemaType candidateLeafPsi = unwrappedBranch.schemaType() != null
+                        ? unwrappedBranch.schemaType()
+                        : bPsi;
+                    SchemaType leafTerm = StvnExemplarValueGenerator.resolveTerminalSchemaType(candidateLeafPsi);
                     String branchBase = extractBaseType(leafTerm, unwrappedBranch.irSchema());
                     boolean matches = (wantFloat && StvnVocabulary.TYPE_FLOAT.equals(branchBase))
                         || (wantInteger && (StvnVocabulary.TYPE_INT.equals(branchBase)
-                            || StvnVocabulary.TYPE_TIME_EPOCH.equals(branchBase)));
+                            || StvnVocabulary.TYPE_TIME_EPOCH.equals(branchBase)))
+                        || (wantEnumVariant
+                            && StvnVocabulary.TYPE_ENUM.equals(branchBase)
+                            && enumBranchRootContainsVariant(candidateLeafPsi, enumTok));
                     if (matches) {
-                        matchedPsi = unwrappedBranch.schemaType() != null ? unwrappedBranch.schemaType() : bPsi;
+                        matchedPsi = candidateLeafPsi;
                         matchedIr = unwrappedBranch.irSchema();
                         matchCount++;
                     }
@@ -1428,7 +1475,10 @@ public final class StvnPayloadValueQuickFixProvider {
             String unwrappedBase = extractBaseType(leafTerm, curIr);
             boolean domainMatches = (wantFloat && StvnVocabulary.TYPE_FLOAT.equals(unwrappedBase))
                 || (wantInteger && (StvnVocabulary.TYPE_INT.equals(unwrappedBase)
-                    || StvnVocabulary.TYPE_TIME_EPOCH.equals(unwrappedBase)));
+                    || StvnVocabulary.TYPE_TIME_EPOCH.equals(unwrappedBase)))
+                || (wantEnumVariant
+                    && StvnVocabulary.TYPE_ENUM.equals(unwrappedBase)
+                    && enumBranchRootContainsVariant(curPsi, enumTok));
             if (!domainMatches) {
                 return new ContainerTargetPair(rawSchema, irSchema);
             }

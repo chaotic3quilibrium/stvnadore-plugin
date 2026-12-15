@@ -711,6 +711,7 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnGauntletV14PluginRemediationTest*.class")
     exclude("**/StvnExplicitSumContainerInlayAndLexicalModeTest*.class")
     exclude("**/StvnUniversalUnsignedZeroPluginAlignmentTest*.class")
+    exclude("**/StvnIeee754AndJsonPreludePluginAlignmentTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

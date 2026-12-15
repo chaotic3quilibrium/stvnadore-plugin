@@ -178,7 +178,7 @@ public final class StvnNamespaceBrowserWindowFitPreludeShortcutAndEnumSortPolish
             outerPopupMock.add(ui.panel(), BorderLayout.CENTER);
 
             AtomicReference<Rectangle> windowBoundsRef = new AtomicReference<>(new Rectangle(300, 120, 920, 440));
-            AtomicReference<Rectangle> usableScreenRef = new AtomicReference<>(new Rectangle(0, 0, 2560, 1600));
+            AtomicReference<Rectangle> usableScreenRef = new AtomicReference<>(new Rectangle(0, 0, 3840, 2400));
             AtomicInteger applyCalls = new AtomicInteger();
             AtomicInteger hiddenExtraHeaderStealPx = new AtomicInteger(0);
 
@@ -244,9 +244,9 @@ public final class StvnNamespaceBrowserWindowFitPreludeShortcutAndEnumSortPolish
                 extent9.height >= ui.computeRequiredRowsHeight()
             );
 
-            // Toggle Prelude ON -> 38 rows (9 local + 29 Prelude) on 2560x1600 monitor -> Alt+Shift+R fits all 38 rows!
+            // Toggle Prelude ON -> 64 rows (9 local + 55 Prelude) on unconstrained monitor -> Alt+Shift+R fits all 64 rows!
             firePopupAction(ui.togglePreludeAction());
-            assertEquals("Expected 38 total rows with Prelude enabled", 38, ui.table().getRowCount());
+            assertEquals("Expected 64 total rows with Prelude enabled", 64, ui.table().getRowCount());
             firePopupAction(ui.fitWindowToContentAction());
 
             Dimension extent38 = viewport.getExtentSize();
@@ -366,11 +366,11 @@ public final class StvnNamespaceBrowserWindowFitPreludeShortcutAndEnumSortPolish
             assertFalse(ui.showPreludeCheckBox().isSelected());
             ui.showPreludeCheckBox().setEnabled(true);
 
-            // Toggle ON via DumbAwareAction (9 -> 38 rows) and OFF via InputMap/ActionMap (38 -> 9 rows)
+            // Toggle ON via DumbAwareAction (9 -> 64 rows) and OFF via InputMap/ActionMap (64 -> 9 rows)
             assertEquals(9, ui.tableModel().getRowCount());
             firePopupAction(ui.togglePreludeAction());
             assertTrue(ui.showPreludeCheckBox().isSelected());
-            assertEquals(38, ui.tableModel().getRowCount());
+            assertEquals(64, ui.tableModel().getRowCount());
             assertTrue(ui.fullScopeSummaryText().contains(", Prelude shown"));
 
             Object actionKey = ui.panel()

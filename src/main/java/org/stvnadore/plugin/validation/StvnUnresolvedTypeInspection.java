@@ -15,6 +15,7 @@ import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
 import org.stvnadore.plugin.validation.quickfix.StvnBrandNominalTypeQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnImportUseQuickFix;
 import org.stvnadore.plugin.validation.quickfix.StvnQualifyTypeQuickFix;
+import org.stvnadore.psi.PackageEnclosure;
 import org.stvnadore.psi.PackagePath;
 import org.stvnadore.psi.TypeDefinition;
 import org.stvnadore.psi.TypeKeyword;
@@ -23,6 +24,8 @@ import org.stvnadore.psi.UseMapAlias;
 import org.stvnadore.psi.UseStmt;
 import org.stvnadore.psi.UseTarget;
 import org.stvnadore.psi.Visitor;
+
+import java.util.Objects;
 
 /**
  * Local inspection identifying unresolved Standard Library Prelude type references
@@ -102,10 +105,14 @@ public final class StvnUnresolvedTypeInspection extends LocalInspectionTool {
             return;
         }
 
-        // Check whether the type is locally shadowed or defined in :defs
+        // Check whether the type is locally shadowed or defined in the active lexical scope (:defs or enclosing :package)
+        var activePkg = PsiTreeUtil.getParentOfType(typeKw, PackageEnclosure.class);
         var localDefs = PsiTreeUtil.findChildrenOfType(file, TypeDefinition.class);
         for (var def : localDefs) {
             if (StvnMetaTemplateUtil.isInSecondaryRootSection(def)) {
+                continue;
+            }
+            if (!Objects.equals(activePkg, PsiTreeUtil.getParentOfType(def, PackageEnclosure.class))) {
                 continue;
             }
             var kw = def.getTypeKeyword();
@@ -114,10 +121,14 @@ public final class StvnUnresolvedTypeInspection extends LocalInspectionTool {
             }
         }
 
-        // Check whether the type is imported via :use
+        // Check whether the type is imported via an in-scope :use directive targeting its exact owning package
+        var pkgPath = StvnPreludeBridge.getPreludePackagePath(preludeDef);
         var useStmts = PsiTreeUtil.findChildrenOfType(file, UseStmt.class);
         for (var use : useStmts) {
             if (StvnMetaTemplateUtil.isInSecondaryRootSection(use)) {
+                continue;
+            }
+            if (!Objects.equals(activePkg, PsiTreeUtil.getParentOfType(use, PackageEnclosure.class))) {
                 continue;
             }
             for (var useElem : use.getUseElementList()) {
@@ -135,8 +146,7 @@ public final class StvnUnresolvedTypeInspection extends LocalInspectionTool {
                 }
                 if (StvnPsiUtils.hasValidStripOption(useElem.getUseOptionsBlock())) {
                     var useTarget = useElem.getUseTarget();
-                    var pkgPath = StvnPreludeBridge.getPreludePackagePath(preludeDef);
-                    if (useTarget != null && (useTarget.getText().equals(":org/stvnadore/prelude") || useTarget.getText().equals(pkgPath))) {
+                    if (useTarget != null && pkgPath.equals(useTarget.getText().trim())) {
                         return;
                     }
                 }
@@ -144,7 +154,6 @@ public final class StvnUnresolvedTypeInspection extends LocalInspectionTool {
         }
 
         var bareName = text;
-        var pkgPath = StvnPreludeBridge.getPreludePackagePath(preludeDef);
         var fqni = pkgPath + "/" + text.substring(1);
         var message = StvnDiagnosticFormatter.formatPlugin("Unresolved Prelude type reference '" + text + "'. Available as '" + fqni + "'", StvnDiagnosticCodes.ERR_UNRESOLVED_TYPE);
 

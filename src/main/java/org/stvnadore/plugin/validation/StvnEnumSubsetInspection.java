@@ -15,6 +15,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.plugin.ir.StvnEnumSubsetInfo;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.reference.StvnConstantReference;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
@@ -140,8 +141,23 @@ public final class StvnEnumSubsetInspection extends LocalInspectionTool {
                     return;
                 }
 
-                var subset = StvnTypeResolver.resolveEnumSubset(governingSchema);
-                if (subset != null) {
+                var directSubset = StvnTypeResolver.resolveEnumSubset(governingSchema);
+                ResolvedSubsetSlot resolvedSlot = directSubset != null
+                    ? new ResolvedSubsetSlot(governingSchema, directSubset)
+                    : null;
+                if (resolvedSlot == null
+                        && value.getExplicitOptionValue() == null
+                        && value.getExplicitEitherValue() == null
+                        && value.getExplicitUnionValue() == null) {
+                    resolvedSlot = resolveUniqueImplicitSumEnumSubset(
+                        governingSchema,
+                        vkw.getText().trim(),
+                        new HashSet<>()
+                    );
+                }
+                if (resolvedSlot != null) {
+                    var subset = resolvedSlot.subset();
+                    var subsetLabel = formatCanonicalSubsetIdentifier(resolvedSlot.subsetSchema(), subset);
                     var text = vkw.getText();
                     if (subset.containsVariant(text)) {
                         return;
@@ -149,7 +165,7 @@ public final class StvnEnumSubsetInspection extends LocalInspectionTool {
                     if (subset.rootVariants().contains(text)) {
                         var msg = StvnDiagnosticFormatter.formatPlugin(
                             "Invalid enum value: variant '" + text + "' is not permitted in enum subset '"
-                                + subset.name() + "'; allowed variants: " + subset.allowedVariants(),
+                                + subsetLabel + "'; allowed variants: " + subset.allowedVariants(),
                             StvnDiagnosticCodes.ERR_CONSTRAINT_VIOLATION
                         );
                         var fixes = StvnPayloadValueQuickFixProvider.computeFixesForValue(
@@ -158,7 +174,7 @@ public final class StvnEnumSubsetInspection extends LocalInspectionTool {
                         holder.registerProblem(vkw, msg, ProblemHighlightType.GENERIC_ERROR, fixes);
                     } else {
                         var msg = StvnDiagnosticFormatter.formatPlugin(
-                            "Invalid enum value for '" + subset.name() + "': variant '" + text
+                            "Invalid enum value for '" + subsetLabel + "': variant '" + text
                                 + "' is not declared; allowed variants: " + subset.allowedVariants(),
                             StvnDiagnosticCodes.ERR_TYPE_MISMATCH
                         );
@@ -185,6 +201,101 @@ public final class StvnEnumSubsetInspection extends LocalInspectionTool {
                 }
             }
         };
+    }
+
+    private record ResolvedSubsetSlot(SchemaType subsetSchema, StvnEnumSubsetInfo subset) {}
+
+    private static @Nullable ResolvedSubsetSlot resolveUniqueImplicitSumEnumSubset(
+        @Nullable SchemaType schema,
+        String variantText,
+        Set<PsiElement> visited
+    ) {
+        if (schema == null || !visited.add(schema)) {
+            return null;
+        }
+        var subset = StvnTypeResolver.resolveEnumSubset(schema);
+        if (subset != null) {
+            return subset.rootVariants().contains(variantText)
+                ? new ResolvedSubsetSlot(schema, subset)
+                : null;
+        }
+        var unwrapped = StvnTypeResolver.unwrapNominalSchemaChain(schema);
+        var ctor = unwrapped != null ? unwrapped.getSchemaConstructor() : null;
+        var sum = ctor != null ? ctor.getSumType() : null;
+        if (sum == null) {
+            return null;
+        }
+        if (sum.getEnumDef() != null) {
+            return null;
+        }
+        var branches = PsiTreeUtil.getChildrenOfTypeAsList(sum, SchemaType.class);
+        if (branches.isEmpty()) {
+            return null;
+        }
+        for (SchemaType branch : branches) {
+            if (directUnfilteredEnumAcceptsVariant(branch, variantText)) {
+                return null;
+            }
+        }
+        ResolvedSubsetSlot uniqueMatch = null;
+        for (SchemaType branch : branches) {
+            ResolvedSubsetSlot branchMatch = resolveUniqueImplicitSumEnumSubset(
+                branch,
+                variantText,
+                new HashSet<>(visited)
+            );
+            if (branchMatch != null) {
+                if (uniqueMatch != null) {
+                    return null;
+                }
+                uniqueMatch = branchMatch;
+            }
+        }
+        return uniqueMatch;
+    }
+
+    private static boolean directUnfilteredEnumAcceptsVariant(SchemaType branch, String variantText) {
+        if (StvnTypeResolver.resolveEnumSubset(branch) != null) {
+            return false;
+        }
+        var unwrapped = StvnTypeResolver.unwrapNominalSchemaChain(branch);
+        var ctor = unwrapped != null ? unwrapped.getSchemaConstructor() : null;
+        var enumDef = (ctor != null && ctor.getSumType() != null) ? ctor.getSumType().getEnumDef() : null;
+        if (enumDef == null) {
+            return false;
+        }
+        for (var kw : enumDef.getValueKeywordList()) {
+            if (variantText.equals(kw.getText().trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String formatCanonicalSubsetIdentifier(
+        SchemaType subsetSchema,
+        StvnEnumSubsetInfo subset
+    ) {
+        var kw = subsetSchema.getTypeKeyword();
+        if (kw != null) {
+            var kwText = kw.getText().trim();
+            var targetDef = StvnTypeReference.resolveTypeDefinitionAtContext(kw, kwText);
+            if (targetDef == null) {
+                targetDef = StvnPreludeBridge.resolvePreludeTypeDefinition(kw.getProject(), kwText);
+            }
+            if (targetDef != null && targetDef.getTypeKeyword() != null) {
+                var defName = targetDef.getTypeKeyword().getText().trim();
+                var bare = defName.startsWith(StvnVocabulary.SIGIL_TYPIC)
+                    ? defName.substring(StvnVocabulary.SIGIL_TYPIC.length())
+                    : defName;
+                var pkg = PsiTreeUtil.getParentOfType(targetDef, PackageEnclosure.class);
+                if (pkg != null && !StvnPsiUtils.hasIllegalTrailingSlash(pkg) && pkg.getPackagePath() != null) {
+                    return pkg.getPackagePath().getText().trim() + "/" + bare;
+                }
+                return StvnVocabulary.SIGIL_TYPIC + bare;
+            }
+        }
+        return subset.name();
     }
 
     private static void validateFilterMetadata(

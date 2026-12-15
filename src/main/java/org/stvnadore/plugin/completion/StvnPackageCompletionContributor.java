@@ -57,9 +57,6 @@ import java.util.Set;
 @NullMarked
 public final class StvnPackageCompletionContributor extends CompletionContributor {
 
-    private static final String PRELUDE_ROOT_PKG = ":org/stvnadore/prelude";
-    private static final String PRELUDE_META_PKG = ":org/stvnadore/prelude/meta";
-
     /**
      * Constructs and registers the STVN package and {@code :use} element completion contributor.
      */
@@ -118,12 +115,11 @@ public final class StvnPackageCompletionContributor extends CompletionContributo
                     }
 
                     // 3. Caret at any UseElement target slot inside :use [ elem1 elem2 :<caret> ]
-                    targetResult.addElement(LookupElementBuilder.create(PRELUDE_ROOT_PKG)
-                        .withIcon(AllIcons.Nodes.PpLib)
-                        .withTypeText("Standard Library Prelude", true));
-                    targetResult.addElement(LookupElementBuilder.create(PRELUDE_META_PKG)
-                        .withIcon(AllIcons.Nodes.PpLib)
-                        .withTypeText("Standard Library Metadata", true));
+                    for (String preludePkg : StvnPrelude.declaredPreludePackages()) {
+                        targetResult.addElement(LookupElementBuilder.create(preludePkg)
+                            .withIcon(AllIcons.Nodes.PpLib)
+                            .withTypeText(formatPreludePackageTypeText(preludePkg), true));
+                    }
 
                     var candidatePackages = StvnFlatDocumentIncludeInspection.isHermeticCompilationUnit(file)
                         ? StvnFlatDocumentIncludeInspection.collectLocalNonReservedPackages(file)
@@ -138,6 +134,25 @@ public final class StvnPackageCompletionContributor extends CompletionContributo
                 }
             }
         );
+    }
+
+    private static String formatPreludePackageTypeText(String preludePkg) {
+        String typePrefix = preludePkg + "/";
+        String barePkg = preludePkg.startsWith(StvnVocabulary.SIGIL_TYPIC)
+            ? preludePkg.substring(StvnVocabulary.SIGIL_TYPIC.length())
+            : preludePkg;
+        String constPrefix = StvnVocabulary.SIGIL_VALUE + barePkg + "/";
+        var catalog = StvnPrelude.preludeCatalog();
+        long typeCount = catalog.nominalTypes().keySet().stream()
+            .filter(k -> k.startsWith(typePrefix) && k.indexOf('/', typePrefix.length()) < 0)
+            .count();
+        long constCount = catalog.constants().keySet().stream()
+            .filter(k -> k.startsWith(constPrefix) && k.indexOf('/', constPrefix.length()) < 0)
+            .count();
+        if (constCount > 0) {
+            return "Standard Library Prelude (" + typeCount + " types, " + constCount + " constants)";
+        }
+        return "Standard Library Prelude (" + typeCount + " types)";
     }
 
     private static void addUseElementBlockCompletions(

@@ -2,9 +2,9 @@
 
 **Document ID:** `STVN-SPEC-PLUGIN-01`  
 **Status:** Canonical Architecture Specification  
-**Version:** `2.0.0`  
+**Version:** `2.0.1`  
 **Target Repository:** `stvnadore-plugin` (`ij_stvnadore_plugin`)  
-**Target Version Baseline:** `2.0.0`  
+**Target Version Baseline:** `2.0.1`  
 **Governing Standard:** Simplified Technical English (STE-01 through STE-07)  
 **Foundational Baselines:**  
 - `STVN_LANGUAGE_SPEC.md` (STVN 2.0.0 baseline)  
@@ -976,6 +976,24 @@ flowchart LR
     ExtAnn --> QFix["StvnPayloadValueQuickFixProvider: 3-Locus Alt+Enter + Bound & Floor Suppression"]
     PsiEval --> QFix
     PsiEval --> HoverInlay["StvnDocumentationProvider In Violation Cards + StvnTypeResolver 0-Inlay E009 Isolation"]
+```
+
+### 4.55 Two-Tier IEEE-754 & RFC 8259 JSON Standard Library Prelude Alignment (`stvnadore-core` `2.0.1`)
+- **4-Package Standard Library Prelude Completion, Short-Name Terminal Slicing & Direct `:use` Isolation:** `StvnPackageCompletionContributor` iterates `StvnPrelude.declaredPreludePackages()` dynamically across all `4` Standard Library Prelude packages (`:org/stvnadore/prelude` [`17` types, `8` `#CONST`s], `:org/stvnadore/prelude/meta` [`4` types], `:org/stvnadore/prelude/ieee754` [`11` types], and `:org/stvnadore/prelude/ieee754/bits` [`15` types] = `55` symbols). `StvnTypeReference.EXACT_TERMINAL_TYPE_NAMES` registers all `47` Prelude nominal terminals derived from `StvnVocabulary.PRELUDE_TYPE_*` and `META_TYPE_*`, `toShortPreludeTerminal` slices multi-segment `:org/stvnadore/prelude/...` FQNIs at `lastIndexOf('/')`, `multiResolve` enforces direct-package `:use` membership with zero child `:org/stvnadore/prelude/ieee754/bits` leakage, and `StvnUnresolvedTypeInspection` + `StvnExternalAnnotator` + `StvnImportUseQuickFix` offer exact owning-sub-package `Alt+Enter` `:use` imports across `Pass A` and `Pass B`.
+- **Hybrid Pure-IR + Subset/Tuple-Aware PSI Multi-Tuple `:Union` Descent, Hover & Navigation:** `StvnTypeResolver` carries `@Nullable Value containerValue` on `PathStep`, advances a synchronized `stepIrCursor` (`StvnUnion.oneBasedBranchIndex()`) in `descendSchemaPath`, and falls back in PSI to `:EnumSubset`- and element-wise `:Tuple`-aware `matchesSchemaPattern` plus Guard 3 single-tuple and discriminator/prefix-matched multi-tuple `:Union` recovery. Untagged `(#QUIET_NAN #POSITIVE 0)` on `:Ieee754BitExact64` and `#NEGATIVE_ZERO` on RFC 8259 `:JsonValue` render clickable `[#3]` / `[#4]` / `[#2]` materialization trajectories, interior tuple inlays, in-flight completion, 3-Zone sub-package `StvnDocumentationProvider` hover cards, and multi-hop `#VARIANT` `Ctrl+Click` navigation halting safely at `#filterExcl` boundaries.
+- **`1:1` `Pass A` <-> `Pass B` `12`-Row Diagnostic Parity, Quick-Fixes & `Ctrl+Alt+N` `State B` `:body` Pruning:** `StvnEnumSubsetInspection` unwraps implicit sum layers onto unique `:EnumSubset` branches matching `rootVariants()` and formats canonical packaged subset FQNIs (`Guard 2`) across direct, explicit `#k`, and implicit sum slots (`0` stacked duplicates across `ieee754_and_json_prelude_bridge_violations.contract.stvn_i`); `StvnPayloadValueQuickFixProvider` unwraps implicit `:Union` enum variants to offer `Replace with '#NEGATIVE_ZERO'` alongside `'1'` sNaN payload clamping; `StvnVariantStyleInspection` flags explicit `#3 (#QUIET_NAN #POSITIVE 0)` as `PW006` redundant; and `StvnNamespaceSymbolCollector.doesPsiBranchAcceptImplicitValue` enforces `:EnumSubset` and recursive tuple element matching so `Ctrl+Alt+N` `Scope: :body` prunes uninstantiated `:SignalingNan64` subtrees identically across `State A` and `State B`.
+
+```mermaid
+flowchart TD
+    CorePrelude["stvnadore-core 2.0.1 StvnPrelude (4 Packages, 47 Types, 8 Constants)"] --> Bridge["StvnPreludeBridge Virtual File & Exact Sub-Package Resolver"]
+    Bridge --> Completion["StvnPackageCompletionContributor (4 Prelude Packages + Direct Member Counts)"]
+    Bridge --> TypeRef["StvnTypeReference (47 Terminal Short Names, lastIndexOf Slash Slicing, Direct :use Guard)"]
+    Bridge --> QuickFix["StvnUnresolvedTypeInspection + StvnImportUseQuickFix (Exact Sub-Package Alt+Enter :use)"]
+    TypeRef --> Resolver["StvnTypeResolver (Pure-IR + Subset/Tuple-Aware PSI Union Descent & Guard 3)"]
+    Resolver --> Inlays["StvnInlayHintsCollector (:Ieee754BitExact64 [#3] & :JsonValue [#4] [#2] Trajectories)"]
+    Resolver --> HoverNav["StvnDocumentationProvider 3-Zone Sub-Package Cards & Multi-Hop #VARIANT Navigation"]
+    Resolver --> PassB["StvnEnumSubsetInspection + StvnPayloadValueQuickFixProvider (1:1 Pass A == Pass B Parity)"]
+    Resolver --> Browser["StvnNamespaceSymbolCollector (55 Prelude Symbols & State A/B :body Union Pruning)"]
 ```
 
 ---
