@@ -10,7 +10,7 @@ Provides clean-sheet **STVN 2.0.1** language support, pure-IR compiler diagnosti
 
 ---
 
-- Version: 2.0.1 - 2026.12.15
+- Version: 2.0.1 - 2026.12.18
 
 ---
 
@@ -382,7 +382,7 @@ Please email: <jim.oflaherty.jr+sprml@gmail.com>, letting us know what license y
 
 ### 2.0.1
 
-- 2026.12.15
+- 2026.12.18
 - **Two-Tier IEEE-754 & RFC 8259 JSON Standard Library Prelude Alignment (`stvnadore-core` `2.0.1`):** Aligns `:use` package completion, multi-segment terminal short-name slicing (`lastIndexOf('/')`), direct-package `:use` membership isolation (`0` child `:org/stvnadore/prelude/ieee754/bits` symbol leakage into `:org/stvnadore/prelude/ieee754`), and `Pass A` / `Pass B` `Alt+Enter` `:use` quick-fixes across all `4` Standard Library Prelude packages (`55` authoritative symbols = `47` nominal `:Type`s + `8` regex `#CONST`s); upgrades `StvnTypeResolver` (`descendSchemaPath`, `matchesSchemaPattern`, and `resolvePsiBranchTraceWithIr`) with hybrid Pure-IR + `:EnumSubset`- and tuple-element-aware PSI `:Union` descent (including Guard 3 single-tuple and prefix/discriminator-matched multi-tuple fallback safety) so untagged `(#QUIET_NAN #POSITIVE 0)` on `:Ieee754BitExact64` and `#NEGATIVE_ZERO` on RFC 8259 `:JsonValue` render full clickable `[#3]` / `[#4]` / `[#2]` trajectories, interior element inlays, in-flight completion, 3-Zone sub-package hover cards, and multi-hop `#VARIANT` `Ctrl+Click` navigation (halting safely at `#filterExcl` boundaries); synchronizes `Pass A` (`0` inspections) and `Pass B` (`30` active inspections) `1:1` across all `12` contract rows of `ieee754_and_json_prelude_bridge_violations.contract.stvn_i` (`0` stacked duplicates, canonical packaged `:EnumSubset` FQNIs across direct, explicit `#k`, and implicit sum slots, `PW006` redundant tag detection on `#3 (#QUIET_NAN #POSITIVE 0)`, `Replace with '#NEGATIVE_ZERO'`, and `'1'` sNaN payload clamping); and aligns `Ctrl+Alt+N` `State B` PSI `:body` union pruning with `State A` across the `55`-symbol `Alt+P` Prelude catalog.
 - 2026.12.13
 - **Universal Unsigned Zero & Finite Numeric Domain Alignment (`stvnadore-core` `2.0.1`):** Synchronizes `Pass A` (`StvnExternalAnnotator`) and `Pass B` (`30` local PSI inspections) `1:1` on `E009-ERR_INVALID_NUMERIC_LITERAL` across all `4` new `shared-fixtures/syntax/invalid/bounds/` contracts (`53` `E009` rows, including astral USV-to-UTF-16 offset projection and IEEE-754 `2^-150` / `2^-1075` subnormal zero-tie boundaries) with zero secondary `WARN_FLOAT_PRECISION_LOSS`, `E011`, `E012`, `E010`, `WARN_SUSPICIOUS_EPOCH_MAGNITUDE`, or `W003` stacking; attaches `Priority.TOP` `IntentionPreviewInfo.DIFF` quick-fixes (**`Replace negative zero with '0.0'`** / **`'0.00'`**, **`Replace underflowing literal with '0.0'`**, and **`Replace negative zero with '0'`**) across metadata facets, `#CONST` declarations, and `:body` values (including implicit `:Option`/`:Either`/`:Union` unwrapping) while suppressing `'0'`/`'0.0'` on `#size`, `#maxSize`, unsigned `#maxExcl`, and `#maxExcl 0.0`; hardens `isValidFloatCandidateLiteral` against synthesizing negative zero or subnormal zero-ties; reports `In Violation` `E009` cards across `:body`, `#CONST`, and `MetadataValue` facet hovers while preserving Case B `Suspended (Degraded Schema)` `PW006` hover cards; and suppresses scalar inlays on `E009` literals while retaining `100%` of valid container sibling inlays.

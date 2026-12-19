@@ -56,7 +56,7 @@
 
 ### 1.1 Mathematical Typing Meets IDE Ergonomics
 
-Strongly Typed Value Notation (STVN 2.0.0) is a deterministic, human-readable data serialization language and algebraic type system governed by Value-Oriented Programming (VOP). Every payload compilation unit (`.stvn` or `.stvn_i`) establishes a single-pass verified contract between its root metadata (`:meta`), optional definitions (`:defs`), root schema (`:type`), and data payload (`:body`).
+Strongly Typed Value Notation (STVN 2.0.1) is a deterministic, human-readable data serialization language and algebraic type system governed by Value-Oriented Programming (VOP). Every payload compilation unit (`.stvn` or `.stvn_i`) establishes a single-pass verified contract between its root metadata (`:meta`), optional definitions (`:defs`), root schema (`:type`), and data payload (`:body`).
 
 The STVN IntelliJ Platform Plugin (`ij_stvnadore_plugin`) couples directly to the immutable `org.stvnadore.core.ir` model to provide real-time authoring assistance:
 * **Generates complete data skeletons** matching nominal and composite `:type` schemas with interactive tab-stops.
