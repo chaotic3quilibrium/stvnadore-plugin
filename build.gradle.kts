@@ -25,7 +25,7 @@ plugins {
 }
 
 group = "io.github.chaotic3quilibrium"
-version = "2.0.1-SNAPSHOT"
+version = "2.0.1"
 
 repositories {
     mavenLocal() // Prioritize local Maven repository for stvnadore-core SDK
@@ -53,10 +53,10 @@ dependencies {
     if (siblingCoreClasses.exists() && siblingCoreClasses.isDirectory) {
         implementation(files(siblingCoreClasses))
     }
-    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.0.1-SNAPSHOT")
+    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.0.1")
     
     // 2. Local Maven dependency for zip classifier fixtures
-    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.0.1-SNAPSHOT:fixtures@zip")
+    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.0.1:fixtures@zip")
 
     // 3. Modern IntelliJ Platform SDK (2025.3) and Testing Frameworks
     intellijPlatform {
@@ -128,6 +128,24 @@ intellijPlatform {
             </ul>
         """.trimIndent())
         changeNotes.set("""
+            <h3>2.0.1 - 2026.12.18</h3>
+            <p>Patch release aligning <b>STVN Language Support</b> with <b>STVN 2.0.1</b> (<code>stvnadore-core:2.0.1</code>), adding full IDE tooling for the 4-package Two-Tier IEEE-754 &amp; RFC 8259 JSON Standard Library Prelude Bridge and enforcing the Universal Unsigned Zero &amp; Finite Numeric Domain Invariant.</p>
+            <ul>
+              <li><b>Two-Tier IEEE-754 &amp; RFC 8259 JSON Standard Library Prelude (4 Packages, 55 Symbols):</b>
+                <ul>
+                  <li>Full <code>:use</code> package completion, multi-segment short-name slicing, direct-package <code>:use</code> membership isolation (preventing child <code>:org/stvnadore/prelude/ieee754/bits</code> symbol leakage into <code>:org/stvnadore/prelude/ieee754</code>), and <code>Alt+Enter</code> <code>:use</code> import quick-fixes across all 4 Standard Library Prelude packages (<code>:org/stvnadore/prelude</code>, <code>:org/stvnadore/prelude/meta</code>, <code>:org/stvnadore/prelude/ieee754</code>, and <code>:org/stvnadore/prelude/ieee754/bits</code> — 47 nominal <code>:Type</code>s and 8 regex <code>#CONST</code>s).</li>
+                  <li><code>:Enum</code>-subset- and tuple-element-aware <code>:Union</code> type resolution so untagged bit-exact NaN tuples such as <code>(#QUIET_NAN #POSITIVE 0)</code> on <code>:Ieee754BitExact64</code> and <code>#NEGATIVE_ZERO</code> on RFC 8259 <code>:JsonValue</code> render clickable <code>[#3]</code> / <code>[#4]</code> / <code>[#2]</code> sum-tag trajectories, interior element inlays, in-flight completion, sub-package hover cards, and multi-hop <code>#VARIANT</code> <code>Ctrl+Click</code> navigation (halting safely at <code>#filterExcl</code> boundaries).</li>
+                  <li>Synchronized compiler and local inspection validation across packaged and implicit-sum <code>:Enum</code> subsets (<code>E012</code>), redundant union-tag detection (<code>PW006</code> on <code>#3 (#QUIET_NAN #POSITIVE 0)</code>), context-aware payload quick-fixes (<b>Replace with '#NEGATIVE_ZERO'</b> and minimum <code>'1'</code> signaling-NaN payload clamping), and <b>STVN Namespace Dependencies</b> (<code>Ctrl+Alt+N</code>) <code>:body</code> union-branch pruning across the 55-symbol <code>Alt+P</code> Prelude catalog.</li>
+                </ul>
+              </li>
+              <li><b>Universal Unsigned Zero &amp; Finite Numeric Domain Alignment (<code>E009</code>):</b>
+                <ul>
+                  <li>Real-time <code>E009</code> (<code>ERR_INVALID_NUMERIC_LITERAL</code>) validation rejecting signed negative zero across all integer radices and floating-point modes (<code>-0</code>, <code>-0x0</code>, <code>-0b0</code>, <code>-0o0</code>, <code>-0.0</code>) as well as continuous IEEE-754 subnormal underflow-to-zero literals (<code>&lt;= 2^-150</code> for 32-bit and <code>&lt;= 2^-1075</code> for 64-bit <code>:Float</code>), with accurate astral Unicode UTF-16 highlighting and zero duplicate inspection stacking.</li>
+                  <li>Top-priority diff-preview <code>Alt+Enter</code> quick-fixes (<b>Replace negative zero with '0.0'</b> / <b>'0.00'</b>, <b>Replace underflowing literal with '0.0'</b>, and <b>Replace negative zero with '0'</b>) across metadata facets, <code>#CONST</code> definitions, and <code>:body</code> values (including implicit <code>:Option</code>, <code>:Either</code>, and <code>:Union</code> slots), with smart suppression where unsigned zero is invalid (<code>#size</code>, <code>#maxSize</code>, unsigned <code>#maxExcl</code>, and <code>#maxExcl 0.0</code>).</li>
+                  <li>Dedicated <code>In Violation</code> <code>E009</code> hover diagnostics across <code>:body</code> values, <code>#CONST</code> declarations, and metadata facets (while preserving <code>Suspended (Degraded Schema)</code> <code>PW006</code> cards), paired with targeted scalar inlay suppression on invalid literals that keeps valid sibling container inlays intact.</li>
+                </ul>
+              </li>
+            </ul>
             <h3>2.0.0 - 2026.12.06</h3>
             <p>Major General Availability release delivering ground-up support for the <b>STVN 2.0.0</b> specification, Value-Oriented Programming (VOP) nominal type discipline, and hermetic schema tooling.</p>
             <ul>
