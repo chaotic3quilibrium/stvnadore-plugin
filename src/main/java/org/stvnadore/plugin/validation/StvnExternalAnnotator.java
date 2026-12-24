@@ -189,8 +189,8 @@ public final class StvnExternalAnnotator
         if (app != null && app.isDispatchThread()) {
             FileDocumentManager.getInstance().saveAllDocuments();
         }
-        boolean isSystemPrelude = isGenuineSyntheticPrelude(file, virtualFile, file.getProject());
-        return new CollectedInfo(file.getText(), virtualFile.getPath(), virtualFile, file.getProject(), isSystemPrelude);
+        boolean isSystemSchema = isGenuineSyntheticSystemSchema(file, virtualFile, file.getProject());
+        return new CollectedInfo(file.getText(), virtualFile.getPath(), virtualFile, file.getProject(), isSystemSchema);
     }
 
     @Override
@@ -334,7 +334,11 @@ public final class StvnExternalAnnotator
         return null;
     }
 
-    private static boolean isGenuineSyntheticPrelude(PsiFile file, VirtualFile virtualFile, @Nullable Project project) {
+    private static boolean isGenuineSyntheticSystemSchema(
+            PsiFile file,
+            VirtualFile virtualFile,
+            @Nullable Project project
+    ) {
         if (project != null && !project.isDisposed()) {
             try {
                 if (ProjectFileIndex.getInstance(project).isInContent(virtualFile)) {
@@ -346,10 +350,11 @@ public final class StvnExternalAnnotator
         if (file.isPhysical() || virtualFile.isWritable()) {
             return false;
         }
-        if (project != null && file == StvnPreludeBridge.getPreludeFile(project)) {
+        if (project != null && (file == StvnPreludeBridge.getPreludeFile(project)
+                || file == StvnPreludeBridge.getRepoApiFile(project))) {
             return true;
         }
-        return StvnPreludeBridge.isPreludeFile(file);
+        return StvnPreludeBridge.isSystemReadOnlySchemaFile(file);
     }
 
     @Override

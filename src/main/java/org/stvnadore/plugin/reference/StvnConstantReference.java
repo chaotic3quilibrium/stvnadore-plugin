@@ -85,8 +85,10 @@ public final class StvnConstantReference extends PsiReferenceBase<ValueKeyword> 
             return manager.areElementsEquivalent(resolved, alias.getNameIdentifier());
         }
         if (resolved.getContainingFile() != null && element.getContainingFile() != null
-            && StvnPreludeBridge.isPreludeFile(resolved.getContainingFile())
-            && StvnPreludeBridge.isPreludeFile(element.getContainingFile())) {
+            && ((StvnPreludeBridge.isPreludeFile(resolved.getContainingFile())
+                && StvnPreludeBridge.isPreludeFile(element.getContainingFile()))
+                || (StvnPreludeBridge.isRepoApiFile(resolved.getContainingFile())
+                && StvnPreludeBridge.isRepoApiFile(element.getContainingFile())))) {
             String resolvedText = (resolved instanceof ValueKeyword vk) ? vk.getText()
                 : (resolved instanceof ConstantDefinition cd && cd.getValueKeyword() != null ? cd.getValueKeyword().getText() : null);
             String elemText = (element instanceof ValueKeyword vk) ? vk.getText()

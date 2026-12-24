@@ -12,7 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
-import org.stvnadore.core.stdlib.StvnPrelude;
+import org.stvnadore.core.stdlib.StvnRepoApi;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.psi.DefsEntry;
 import org.stvnadore.psi.PackageEnclosure;
@@ -82,11 +82,11 @@ public final class StvnImportUseQuickFix extends LocalQuickFixAndIntentionAction
 
     @Override
     public boolean isAvailable(@NotNull Project project, @NotNull PsiFile file, @NotNull PsiElement startElement, @NotNull PsiElement endElement) {
-        // In hermetic flat documents (.stvn, .stvn_d), :use must strictly target prelude or local packages (Spec Invariant 7)
+        // In hermetic flat documents (.stvn, .stvn_d), :use must target bundled system packages or local packages
         if (StvnPsiUtils.isHermeticDocument(file)) {
-            boolean isPrelude = StvnPrelude.isPreludePackageTarget(targetNamespace);
+            boolean isBundledSystem = StvnRepoApi.isBundledSystemUsePackageTarget(targetNamespace);
             boolean isLocal = StvnPsiUtils.isPackageDeclaredLocally(file, targetNamespace);
-            if (!isPrelude && !isLocal) {
+            if (!isBundledSystem && !isLocal) {
                 return false;
             }
         }

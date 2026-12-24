@@ -100,8 +100,10 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
         if (element instanceof org.stvnadore.psi.UseMapAlias alias) {
             return manager.areElementsEquivalent(resolved, alias.getNameIdentifier());
         }
-        if (StvnPreludeBridge.isPreludeFile(resolved.getContainingFile())
-            && StvnPreludeBridge.isPreludeFile(element.getContainingFile())) {
+        if ((StvnPreludeBridge.isPreludeFile(resolved.getContainingFile())
+                && StvnPreludeBridge.isPreludeFile(element.getContainingFile()))
+            || (StvnPreludeBridge.isRepoApiFile(resolved.getContainingFile())
+                && StvnPreludeBridge.isRepoApiFile(element.getContainingFile()))) {
             String resolvedText = (resolved instanceof TypeKeyword tk) ? tk.getText()
                 : (resolved instanceof TypeDefinition td && td.getTypeKeyword() != null ? td.getTypeKeyword().getText() : null);
             String elemText = (element instanceof TypeKeyword tk) ? tk.getText()
@@ -151,6 +153,14 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
                             var preludeDef = StvnPreludeBridge.resolvePreludeTypeDefinition(keyword.getProject(), fqni);
                             if (preludeDef != null && preludeDef.getTypeKeyword() != null) {
                                 return new ResolveResult[]{new PsiElementResolveResult(preludeDef.getTypeKeyword())};
+                            }
+                        } else if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiPackageTarget(targetPackage)) {
+                            if (targetTypeName.indexOf('/') >= 0) {
+                                return ResolveResult.EMPTY_ARRAY;
+                            }
+                            var repoDef = StvnPreludeBridge.resolveRepoApiTypeDefinition(keyword.getProject(), fqni);
+                            if (repoDef != null && repoDef.getTypeKeyword() != null) {
+                                return new ResolveResult[]{new PsiElementResolveResult(repoDef.getTypeKeyword())};
                             }
                         }
                         var containingFile = keyword.getContainingFile();
@@ -591,11 +601,16 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
             return null;
         }
 
-        // Local prelude file short-circuit: resolve directly within local file AST
+        // Local bundled system schema file short-circuit: resolve directly within local file AST
         if (StvnPreludeBridge.isPreludeFile(file)) {
             var localDef = StvnPreludeBridge.resolvePreludeTypeDefinition(file, targetName);
             if (localDef != null && localDef.getTypeKeyword() != null) {
                 return localDef.getTypeKeyword();
+            }
+        } else if (StvnPreludeBridge.isRepoApiFile(file)) {
+            var localRepoDef = StvnPreludeBridge.resolveRepoApiTypeDefinition(file, targetName);
+            if (localRepoDef != null && localRepoDef.getTypeKeyword() != null) {
+                return localRepoDef.getTypeKeyword();
             }
         }
 
@@ -651,11 +666,16 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
             return rootUseResult.resolved();
         }
 
-        // 1d. Explicit Standard Library Prelude FQNI resolution (:org/stvnadore/prelude/*)
+        // 1d. Explicit bundled system FQNI resolution (:org/stvnadore/prelude/* and :org/stvnadore/repo/v1/*)
         if (targetName.startsWith(StvnVocabulary.SIGIL_TYPIC + "org/stvnadore/prelude/")) {
             var explicitPrelude = StvnPreludeBridge.resolvePreludeType(file.getProject(), targetName);
             if (explicitPrelude != null) {
                 return explicitPrelude;
+            }
+        } else if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiSymbolFqni(targetName)) {
+            var explicitRepoApi = StvnPreludeBridge.resolveRepoApiType(file.getProject(), targetName);
+            if (explicitRepoApi != null) {
+                return explicitRepoApi;
             }
         }
 
@@ -1119,7 +1139,7 @@ public final class StvnTypeReference extends PsiReferenceBase<TypeKeyword> imple
             String bare = text.startsWith(StvnVocabulary.SIGIL_TYPIC) ? text.substring(1) : text;
             return pkg.getPackagePath().getText().trim() + "/" + bare;
         }
-        if (defKw.getContainingFile() != null && StvnPreludeBridge.isPreludeFile(defKw.getContainingFile())) {
+        if (defKw.getContainingFile() != null && StvnPreludeBridge.isSystemReadOnlySchemaFile(defKw.getContainingFile())) {
             var typeDef = PsiTreeUtil.getParentOfType(defKw, TypeDefinition.class);
             if (typeDef != null) {
                 String preludePkg = StvnPreludeBridge.getPreludePackagePath(typeDef);

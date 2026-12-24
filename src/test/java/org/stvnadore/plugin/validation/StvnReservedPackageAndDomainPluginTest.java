@@ -212,6 +212,41 @@ public final class StvnReservedPackageAndDomainPluginTest extends BasePlatformTe
 
     assertTrue("Must propose :org/stvnadore/prelude in :use", strings.contains(":org/stvnadore/prelude"));
     assertTrue("Must propose :org/stvnadore/prelude/meta in :use", strings.contains(":org/stvnadore/prelude/meta"));
+    assertTrue("Must propose :org/stvnadore/repo/v1 in :use", strings.contains(":org/stvnadore/repo/v1"));
+  }
+
+  /**
+   * Verifies that declaring reserved system domain "stvn_repo" or package ":org/stvnadore/repo/v1"
+   * in user documents emits E038 and E037 respectively.
+   */
+  public void testReservedRepoDomainAndPackageAnnotations() {
+    myFixture.configureByText("spoofed_repo.stvn_d", """
+        {
+          :meta {
+            #name "spoofed_repo"
+            #domain "stvn_repo"
+            #kind #DEFS
+          }
+          :defs {
+            :package :org/stvnadore/repo/v1 {
+              :FakeHealth :Int
+            }
+          }
+        }
+        """);
+    var highlights = myFixture.doHighlighting();
+    assertTrue(
+        "Must emit E038 on stvn_repo domain",
+        highlights.stream().anyMatch(h -> h.getSeverity() == HighlightSeverity.ERROR
+            && h.getDescription() != null
+            && h.getDescription().contains(DiagnosticBag.ERR_RESERVED_DOMAIN_PROHIBITED))
+    );
+    assertTrue(
+        "Must emit E037 on :org/stvnadore/repo/v1 package declaration",
+        highlights.stream().anyMatch(h -> h.getSeverity() == HighlightSeverity.ERROR
+            && h.getDescription() != null
+            && h.getDescription().contains(DiagnosticBag.ERR_RESERVED_PACKAGE_PROHIBITED))
+    );
   }
 
   /**
@@ -232,6 +267,7 @@ public final class StvnReservedPackageAndDomainPluginTest extends BasePlatformTe
     assertFalse("Must suppress 'stvn_core'", strings.contains("stvn_core"));
     assertFalse("Must suppress 'stvn_ir'", strings.contains("stvn_ir"));
     assertFalse("Must suppress 'stvn_cas'", strings.contains("stvn_cas"));
+    assertFalse("Must suppress 'stvn_repo'", strings.contains("stvn_repo"));
   }
 
   /**

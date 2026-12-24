@@ -186,7 +186,9 @@ public final class StvnTypeResolver {
 
         StvnDefsCatalog catalog = StvnPreludeBridge.isPreludeFile(file)
             ? StvnPreludeBridge.getPreludeCatalog()
-            : StvnCompiledDocumentCache.getSnapshot(file).catalog();
+            : (StvnPreludeBridge.isRepoApiFile(file)
+                ? StvnPreludeBridge.getRepoApiCatalog()
+                : StvnCompiledDocumentCache.getSnapshot(file).catalog());
 
         var found = catalog.findType(fqniKey);
         return found.orElse(null);
@@ -251,6 +253,12 @@ public final class StvnTypeResolver {
         var preludeDirect = preludeCatalog.findType(aliasName);
         if (preludeDirect.isPresent()) {
             return preludeDirect.get();
+        }
+        if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiSymbolFqni(aliasName)) {
+            var repoDirect = StvnPreludeBridge.getRepoApiCatalog().findType(aliasName);
+            if (repoDirect.isPresent()) {
+                return repoDirect.get();
+            }
         }
         if (aliasName.startsWith(StvnVocabulary.SIGIL_TYPIC) && !aliasName.substring(1).contains("/")) {
             if (enclosingPkg == null || StvnTypeReference.resolveTypeAtContext(contextSite, aliasName) == null) {

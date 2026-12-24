@@ -1,6 +1,6 @@
 # STVN IDE Authoring Guide & Feature Handbook
 
-- **Strongly Typed Value Notation (STVN 2.0.1) for IntelliJ Platform**
+- **Strongly Typed Value Notation (STVN 2.1.0) for IntelliJ Platform**
 - *An Authoritative, Example-Driven Guide for Software Engineers, Data Engineers, and System Architects*
 
 ---
@@ -47,6 +47,7 @@
     * [6.4 Enumerations & Subset Filter Facets (`#filterIncl`, `#filterExcl`)](#64-enumerations--subset-filter-facets-filterincl-filterexcl)
     * [6.5 Temporal Types: `:TimeEpoch` Scales & Tripartite `:DateTime` Modes](#65-temporal-types-timeepoch-scales--tripartite-datetime-modes)
     * [6.6 Two-Tier IEEE-754 & RFC 8259 JSON Standard Library Prelude](#66-two-tier-ieee-754--rfc-8259-json-standard-library-prelude)
+    * [6.7 Bundled `:org/stvnadore/repo/v1` Control-Plane Schema, Three-Tier Registry Settings & Gate 1/2 Pre-Flight](#67-bundled-orgstvnadorerepov1-control-plane-schema-three-tier-registry-settings--gate-12-pre-flight)
   * [7. Keyboard Shortcut Quick Reference](#7-keyboard-shortcut-quick-reference)
 <!-- TOC -->
 
@@ -56,7 +57,7 @@
 
 ### 1.1 Mathematical Typing Meets IDE Ergonomics
 
-Strongly Typed Value Notation (STVN 2.0.1) is a deterministic, human-readable data serialization language and algebraic type system governed by Value-Oriented Programming (VOP). Every payload compilation unit (`.stvn` or `.stvn_i`) establishes a single-pass verified contract between its root metadata (`:meta`), optional definitions (`:defs`), root schema (`:type`), and data payload (`:body`).
+Strongly Typed Value Notation (STVN 2.1.0) is a deterministic, human-readable data serialization language and algebraic type system governed by Value-Oriented Programming (VOP). Every payload compilation unit (`.stvn` or `.stvn_i`) establishes a single-pass verified contract between its root metadata (`:meta`), optional definitions (`:defs`), root schema (`:type`), and data payload (`:body`).
 
 The STVN IntelliJ Platform Plugin (`ij_stvnadore_plugin`) couples directly to the immutable `org.stvnadore.core.ir` model to provide real-time authoring assistance:
 * **Generates complete data skeletons** matching nominal and composite `:type` schemas with interactive tab-stops.
@@ -807,6 +808,49 @@ While built-in `:Float` remains a strictly finite, unsigned-zero continuous or `
     #NEGATIVE_ZERO
     #POSITIVE_INFINITY
     (#QUIET_NAN #POSITIVE 0)
+  )
+}
+```
+
+---
+
+### 6.7 Bundled `:org/stvnadore/repo/v1` Control-Plane Schema, Three-Tier Registry Settings & Gate 1/2 Pre-Flight
+
+STVN `2.1.0` bundles the immutable repository control-plane schema (`repo_api_v1.stvn_repo.stvn_d`, package `:org/stvnadore/repo/v1`, `36` nominal types) directly inside `StvnPreludeBridge` as a read-only `LightVirtualFile` alongside three-tier registry settings and offline Gate 1/2 pre-flight validation:
+
+1. **Configure Registry Profiles (`Settings | Tools | STVN Schema Registries`)**:
+   * **IDE Scope (`stvnadore-registries.xml`)**: Pre-seeded with `Local Sandbox` (`http://127.0.0.1:8080`, `AuthMode.NONE`, `3000 ms` connect / `10000 ms` read timeout).
+   * **Project Scope (`.idea/stvnadore-registries.xml`)**: Commit team-shared `Staging` and `Production` HTTPS endpoints (`schemaVersion = 1`) to Git with zero secret fields; each engineer stores personal Bearer tokens in OS `PasswordSafe`.
+   * **Workspace Scope (`.idea/workspace.xml`)**: Tracks your active registry profile locally without Git churn. Click **Test Connection** to probe `GET /api/v1/health` over `application/stvn-bin; proto=1` and verify `#IMMUTABLE` vs. `#LOCAL_SANDBOX` governance before saving.
+2. **Run Client-Side Gate 1/2 Pre-Flight (`STVN > Publish Schema to Repository...` or `Build | Publish Schema to Repository...`)**:
+   * Enabled strictly on non-system `.stvn_d` and `.stvn_di` schema files.
+   * Validates live unsaved editor buffers offline via `StvnCatalogSchemaValidator.prepareForPublication` (enforcing explicit `#name` and `#domain`, promoting filename stem mismatches to `E031`/`E033`, and projecting modular `.stvn_di` units to 2-space hermetic `.stvn_d` with identical 64-hex `casHash`).
+   * On failure, opens zero network sockets and presents an XML-escaped **STVN Schema Pre-Flight Failed** balloon with clickable `[Open <file> at Line L:C]` links projected from `0`-based USV spans to exact UTF-16 editor offsets via `StvnSourceOffsets`.
+
+```stvn
+// registry_health_check.ops.stvn
+{
+  :meta {
+    #name   "registry_health_check"
+    #domain "ops"
+    #kind   #BODY
+  }
+  :defs {
+    :use [
+      :org/stvnadore/repo/v1 { #strip }
+    ]
+  }
+  :type :ServerHealth
+  :body (
+    "2.1.0"
+    "2.1.0"
+    #IMMUTABLE
+    #API_TOKEN
+    #FALSE
+    #TRUE
+    #TRUE
+    "ci_publisher"
+    ["commerce" "telemetry"]
   )
 }
 ```

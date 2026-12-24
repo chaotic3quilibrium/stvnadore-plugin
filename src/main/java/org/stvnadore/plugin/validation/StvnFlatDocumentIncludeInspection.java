@@ -28,7 +28,7 @@ import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnDiagnostic;
 import org.stvnadore.core.StvnVocabulary;
-import org.stvnadore.core.stdlib.StvnPrelude;
+import org.stvnadore.core.stdlib.StvnRepoApi;
 import org.stvnadore.core.validation.DiagnosticBag;
 import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
 import org.stvnadore.plugin.psi.StvnNamespaceRules;
@@ -103,7 +103,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                     return;
                 }
                 PsiFile file = stmt.getContainingFile();
-                if (file == null || StvnPreludeBridge.isPreludeFile(file)) {
+                if (file == null || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
                     return;
                 }
 
@@ -193,7 +193,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                     return;
                 }
                 PsiFile file = defsEntry.getContainingFile();
-                if (file == null || StvnPreludeBridge.isPreludeFile(file)) {
+                if (file == null || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
                     return;
                 }
                 validateRootDefsScope(file, defsEntry, holder);
@@ -205,7 +205,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                     return;
                 }
                 PsiFile file = pkgEnclosure.getContainingFile();
-                if (file == null || StvnPreludeBridge.isPreludeFile(file)) {
+                if (file == null || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
                     return;
                 }
                 validatePackageScope(file, pkgEnclosure, holder);
@@ -217,7 +217,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                     return;
                 }
                 PsiFile file = element.getContainingFile();
-                if (file == null || StvnPreludeBridge.isPreludeFile(file) || !isHermeticCompilationUnit(file)) {
+                if (file == null || StvnPreludeBridge.isSystemReadOnlySchemaFile(file) || !isHermeticCompilationUnit(file)) {
                     return;
                 }
                 UseTarget useTarget = element.getUseTarget();
@@ -231,7 +231,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
                 if (isDuplicateValidUseElementInScope(element, target)) {
                     return;
                 }
-                if (StvnPrelude.isPreludePackageTarget(target)) {
+                if (StvnRepoApi.isBundledSystemUsePackageTarget(target)) {
                     return;
                 }
                 Set<String> localPackages = collectLocalNonReservedPackages(file);
@@ -343,7 +343,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
      * @return {@code true} if governed
      */
     public static boolean isGovernedIllegalIncludeModifierOffset(PsiFile file, int offset) {
-        if (offset < 0 || offset >= file.getTextLength() || StvnPreludeBridge.isPreludeFile(file)) {
+        if (offset < 0 || offset >= file.getTextLength() || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
             return false;
         }
         PsiElement leaf = file.findElementAt(offset);
@@ -371,7 +371,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
      * @return {@code true} if governed
      */
     public static boolean isGovernedDuplicateModuleImportOffset(PsiFile file, int offset) {
-        if (offset < 0 || offset >= file.getTextLength() || StvnPreludeBridge.isPreludeFile(file)) {
+        if (offset < 0 || offset >= file.getTextLength() || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
             return false;
         }
         PsiElement leaf = file.findElementAt(offset);
@@ -402,7 +402,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
      * @return {@code true} if governed with exact 1:1 prose and span parity; {@code false} otherwise
      */
     public static boolean isGovernedModuleImportFailedDiagnostic(PsiFile file, StvnDiagnostic diag) {
-        if (StvnPreludeBridge.isPreludeFile(file)
+        if (StvnPreludeBridge.isSystemReadOnlySchemaFile(file)
                 || StvnCompiledDocumentCache.isDiagnosticFromIncludedFile(file, diag, null)) {
             return false;
         }
@@ -440,7 +440,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
      * @return {@code true} if governed
      */
     public static boolean isGovernedNamespaceCollisionOffset(PsiFile file, int offset) {
-        if (offset < 0 || offset >= file.getTextLength() || StvnPreludeBridge.isPreludeFile(file)) {
+        if (offset < 0 || offset >= file.getTextLength() || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
             return false;
         }
         PsiElement leaf = file.findElementAt(offset);
@@ -1011,7 +1011,7 @@ public final class StvnFlatDocumentIncludeInspection extends LocalInspectionTool
      * @return {@code true} when {@code :include} statements are prohibited in {@code file}
      */
     public static boolean prohibitsIncludeStatements(@Nullable PsiFile file) {
-        if (file == null || StvnPreludeBridge.isPreludeFile(file)) {
+        if (file == null || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
             return false;
         }
         String name = file.getName();

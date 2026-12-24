@@ -10,9 +10,9 @@ import com.intellij.openapi.options.ConfigurableEP;
 import com.intellij.testFramework.TestActionEvent;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import org.jspecify.annotations.NullMarked;
+import org.stvnadore.plugin.repository.StvnRepositoryNotificationHelper;
 import org.stvnadore.plugin.settings.StvnConfigurable;
-import org.stvnadore.plugin.settings.StvnRepositorySettings;
-import org.stvnadore.plugin.settings.StvnRepositorySettingsConfigurable;
+import org.stvnadore.plugin.settings.StvnRegistrySettingsConfigurable;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -25,21 +25,26 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Platform test suite verifying that all 16 active 2.0.0 GA STVN plugin popup groups and actions
- * declare {@link ActionUpdateThread#BGT} and that tucked prototype repository extensions remain
- * unregistered from the 2.0.0 GA runtime surface ({@code US-PUB-00} / {@code D0-A}).
+ * Platform test suite verifying that all 17 active STVN 2.1.0 plugin popup groups and actions
+ * declare {@link ActionUpdateThread#BGT}, that {@code PublishSchemaAction} and Three-Tier
+ * {@code STVN Schema Registries} extensions are cleanly registered, and that retired pre-GA
+ * {@code .idea/stvn_repository.xml} prototype extensions remain permanently absent.
  */
 @NullMarked
 public final class StvnActionThreadingTest extends BasePlatformTestCase {
 
-    private static final String TUCKED_PUBLISH_ACTION_ID = "org.stvnadore.plugin.actions.PublishSchemaAction";
-    private static final String TUCKED_REPO_SETTINGS_CLASS = StvnRepositorySettings.class.getName();
-    private static final String TUCKED_REPO_CONFIGURABLE_CLASS = StvnRepositorySettingsConfigurable.class.getName();
-    private static final String TUCKED_REPO_DISPLAY_NAME = "STVN Schema Repository";
-    private static final String TUCKED_REPO_NOTIFICATION_GROUP = "STVN Repository Group";
+    private static final String RETIRED_REPO_SETTINGS_CLASS =
+        "org.stvnadore.plugin.settings.StvnRepositorySettings";
+    private static final String RETIRED_REPO_CONFIGURABLE_CLASS =
+        "org.stvnadore.plugin.settings.StvnRepositorySettingsConfigurable";
+    private static final String RETIRED_REPO_DISPLAY_NAME = "STVN Schema Repository";
+    private static final String RETIRED_REPO_NOTIFICATION_GROUP = "STVN Repository Group";
     private static final String ACTIVE_WORKSPACE_NOTIFICATION_GROUP = "STVN Workspace Group";
+    private static final String ACTIVE_REGISTRY_NOTIFICATION_GROUP =
+        StvnRepositoryNotificationHelper.NOTIFICATION_GROUP_ID;
 
     private static final List<String> REGISTERED_ACTION_IDS = List.of(
+        PublishSchemaAction.ACTION_ID,
         "org.stvnadore.plugin.browser.StvnBrowseNamespaceAction",
         "org.stvnadore.plugin.actions.StvnEditorPopupMenu",
         "org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup",
@@ -79,11 +84,11 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
     );
 
     /**
-     * Verifies that all 16 active 2.0.0 GA actions and groups registered in {@code plugin.xml}
+     * Verifies that all 17 active 2.1.0 actions and groups registered in {@code plugin.xml}
      * resolve in {@link ActionManager} and return {@link ActionUpdateThread#BGT}.
      */
     public void testRegisteredPluginActionsDeclareBgtUpdateThread() {
-        assertEquals("Expected 16 active 2.0.0 GA registered STVN action/group IDs", 16, REGISTERED_ACTION_IDS.size());
+        assertEquals("Expected 17 active 2.1.0 registered STVN action/group IDs", 17, REGISTERED_ACTION_IDS.size());
         var actionManager = ActionManager.getInstance();
         for (var actionId : REGISTERED_ACTION_IDS) {
             var action = actionManager.getAction(actionId);
@@ -109,112 +114,109 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
     }
 
     /**
-     * Verifies {@code US-PUB-00} ({@code D0-A}) pre-2.0.0 GA surface hygiene: prototype repository
-     * action, configurable, notification group, and project settings service are absent from active
-     * runtime registries while active STVN settings, workspace notifications, and direct in-tree
-     * {@link PublishSchemaAction} BGT threading remain intact.
+     * Verifies Phase 5A ({@code US-PUB-10} &amp; {@code US-PUB-11}) runtime registration parity
+     * and permanent excision of the retired pre-GA {@code .idea/stvn_repository.xml} prototype.
      *
      * @throws Exception if {@code plugin.xml} DOM parsing fails
      */
-    public void testPreGaPrototypeRepositorySurfaceUnregistered() throws Exception {
+    public void testPhase5ARegistrySurfaceRegisteredAndRetiredPrototypeExcised() throws Exception {
         var actionManager = ActionManager.getInstance();
 
-        // 1. Prototype PublishSchemaAction is unregistered from ActionManager and popup menus
-        assertNull(
-            "Prototype PublishSchemaAction must not be registered in 2.0.0 GA ActionManager",
-            actionManager.getAction(TUCKED_PUBLISH_ACTION_ID)
-        );
+        // 1. PublishSchemaAction is registered inside StvnEditorPopupMenu (STVN >) and BuildMenu, not cluttering top-level popups
+        AnAction publishAction = actionManager.getAction(PublishSchemaAction.ACTION_ID);
+        assertInstanceOf(publishAction, PublishSchemaAction.class);
+        assertEquals("Publish Schema to Repository...", publishAction.getTemplatePresentation().getText());
+
         var probeEvent = TestActionEvent.createTestEvent();
+        ActionGroup stvnPopup = (ActionGroup) actionManager.getAction("org.stvnadore.plugin.actions.StvnEditorPopupMenu");
+        ActionGroup buildMenu = (ActionGroup) actionManager.getAction("BuildMenu");
         ActionGroup editorPopup = (ActionGroup) actionManager.getAction("EditorPopupMenu");
         ActionGroup projectViewPopup = (ActionGroup) actionManager.getAction("ProjectViewPopupMenu");
+        assertNotNull(stvnPopup);
+        assertNotNull(buildMenu);
         assertNotNull(editorPopup);
         assertNotNull(projectViewPopup);
+
         assertTrue(
-            "EditorPopupMenu must not contain top-level PublishSchemaAction in 2.0.0 GA",
+            "STVN popup menu group must contain PublishSchemaAction",
+            Arrays.stream(stvnPopup.getChildren(probeEvent)).anyMatch(a -> a instanceof PublishSchemaAction)
+        );
+        assertTrue(
+            "BuildMenu must contain PublishSchemaAction",
+            Arrays.stream(buildMenu.getChildren(probeEvent)).anyMatch(a -> a instanceof PublishSchemaAction)
+        );
+        assertTrue(
+            "Top-level EditorPopupMenu must not directly list PublishSchemaAction outside STVN >",
             Arrays.stream(editorPopup.getChildren(probeEvent)).noneMatch(a -> a instanceof PublishSchemaAction)
         );
         assertTrue(
-            "ProjectViewPopupMenu must not contain top-level PublishSchemaAction in 2.0.0 GA",
+            "Top-level ProjectViewPopupMenu must not directly list PublishSchemaAction outside STVN >",
             Arrays.stream(projectViewPopup.getChildren(probeEvent)).noneMatch(a -> a instanceof PublishSchemaAction)
         );
 
-        // 2. Neither PROJECT_CONFIGURABLE nor APPLICATION_CONFIGURABLE registers StvnRepositorySettingsConfigurable
+        // 2. StvnRegistrySettingsConfigurable is registered under PROJECT_CONFIGURABLE (parentId="tools", nonDefaultProject="true")
         List<ConfigurableEP<Configurable>> projectConfigurables =
             Configurable.PROJECT_CONFIGURABLE.getExtensions(getProject());
         List<ConfigurableEP<Configurable>> appConfigurables =
             Configurable.APPLICATION_CONFIGURABLE.getExtensionList();
-        assertNoTuckedRepositoryConfigurable(projectConfigurables, "Configurable.PROJECT_CONFIGURABLE");
-        assertNoTuckedRepositoryConfigurable(appConfigurables, "Configurable.APPLICATION_CONFIGURABLE");
+        assertNoRetiredRepositoryConfigurable(projectConfigurables, "Configurable.PROJECT_CONFIGURABLE");
+        assertNoRetiredRepositoryConfigurable(appConfigurables, "Configurable.APPLICATION_CONFIGURABLE");
         assertTrue(
-            "Active StvnConfigurable ('STVN') must remain registered in Configurable.PROJECT_CONFIGURABLE",
+            "Active StvnConfigurable ('STVN') must remain registered",
             projectConfigurables.stream().anyMatch(ep -> StvnConfigurable.class.getName().equals(ep.instanceClass))
         );
+        assertTrue(
+            "StvnRegistrySettingsConfigurable ('STVN Schema Registries') must be registered under Tools",
+            projectConfigurables.stream().anyMatch(ep ->
+                StvnRegistrySettingsConfigurable.class.getName().equals(ep.instanceClass)
+                    && "tools".equals(ep.parentId)
+                    && ep.nonDefaultProject)
+        );
 
-        // 3. StvnRepositorySettings service is never created or registered (.idea/stvn_repository.xml never materialized)
-        var project = getProject();
-        assertNull(
-            "StvnRepositorySettings must not be instantiated on active project",
-            project.getServiceIfCreated(StvnRepositorySettings.class)
-        );
-        assertNull(
-            "StvnRepositorySettings must not be registered as a projectService in 2.0.0 GA",
-            project.getService(StvnRepositorySettings.class)
-        );
-        String basePath = project.getBasePath();
+        // 3. Retired .idea/stvn_repository.xml is never created or registered
+        String basePath = getProject().getBasePath();
         if (basePath != null) {
             Path legacyRepoXml = Path.of(basePath, ".idea", "stvn_repository.xml");
-            assertFalse("Legacy .idea/stvn_repository.xml must never be created in 2.0.0 GA", Files.exists(legacyRepoXml));
+            assertFalse("Retired .idea/stvn_repository.xml must never be created", Files.exists(legacyRepoXml));
         }
-        assertRepositoryServiceAbsentFromPluginXml();
+        assertRetiredRepositoryServiceAbsentFromPluginXml();
 
-        // 4. Prototype notification group is unregistered while active VOP workspace group remains registered
+        // 4. Active notification groups registered while retired group stays absent
         var notificationManager = NotificationGroupManager.getInstance();
         assertFalse(
-            "Prototype 'STVN Repository Group' must not be registered in 2.0.0 GA",
-            notificationManager.isGroupRegistered(TUCKED_REPO_NOTIFICATION_GROUP)
+            "Retired 'STVN Repository Group' must remain unregistered",
+            notificationManager.isGroupRegistered(RETIRED_REPO_NOTIFICATION_GROUP)
         );
-        assertNull(notificationManager.getNotificationGroup(TUCKED_REPO_NOTIFICATION_GROUP));
         assertTrue(
-            "Active 'STVN Workspace Group' must remain registered for VOP projection notifications",
+            "Active 'STVN Workspace Group' must remain registered",
             notificationManager.isGroupRegistered(ACTIVE_WORKSPACE_NOTIFICATION_GROUP)
         );
-        assertNotNull(notificationManager.getNotificationGroup(ACTIVE_WORKSPACE_NOTIFICATION_GROUP));
-
-        // 5. Direct in-tree instantiation of PublishSchemaAction retains ActionUpdateThread.BGT
-        assertEquals(ActionUpdateThread.BGT, new PublishSchemaAction().getActionUpdateThread());
+        assertTrue(
+            "Active 'STVN Schema Registry' notification group must be registered",
+            notificationManager.isGroupRegistered(ACTIVE_REGISTRY_NOTIFICATION_GROUP)
+        );
     }
 
-    private static void assertNoTuckedRepositoryConfigurable(
+    private static void assertNoRetiredRepositoryConfigurable(
             List<? extends ConfigurableEP<?>> configurables,
             String scopeLabel
     ) {
         for (ConfigurableEP<?> ep : configurables) {
             assertFalse(
-                scopeLabel + " must not register instanceClass " + TUCKED_REPO_CONFIGURABLE_CLASS,
-                TUCKED_REPO_CONFIGURABLE_CLASS.equals(ep.instanceClass)
+                scopeLabel + " must not register retired " + RETIRED_REPO_CONFIGURABLE_CLASS,
+                RETIRED_REPO_CONFIGURABLE_CLASS.equals(ep.instanceClass)
             );
             assertFalse(
-                scopeLabel + " must not register id " + TUCKED_REPO_CONFIGURABLE_CLASS,
-                TUCKED_REPO_CONFIGURABLE_CLASS.equals(ep.id)
+                scopeLabel + " must not declare retired displayName '" + RETIRED_REPO_DISPLAY_NAME + "'",
+                RETIRED_REPO_DISPLAY_NAME.equals(ep.displayName)
             );
-            assertFalse(
-                scopeLabel + " must not declare displayName '" + TUCKED_REPO_DISPLAY_NAME + "'",
-                TUCKED_REPO_DISPLAY_NAME.equals(ep.displayName)
-            );
-            if ((ep.instanceClass != null && ep.instanceClass.startsWith("org.stvnadore."))
-                    || (ep.id != null && ep.id.startsWith("org.stvnadore."))) {
-                assertFalse(
-                    scopeLabel + " STVN configurable must not resolve displayName '" + TUCKED_REPO_DISPLAY_NAME + "'",
-                    TUCKED_REPO_DISPLAY_NAME.equals(ep.getDisplayName())
-                );
-            }
             if (ep.children != null && !ep.children.isEmpty()) {
-                assertNoTuckedRepositoryConfigurable(ep.children, scopeLabel + " -> children");
+                assertNoRetiredRepositoryConfigurable(ep.children, scopeLabel + " -> children");
             }
         }
     }
 
-    private static void assertRepositoryServiceAbsentFromPluginXml() throws Exception {
+    private static void assertRetiredRepositoryServiceAbsentFromPluginXml() throws Exception {
         Path pluginXml = findProjectRoot().toPath().resolve("src/main/resources/META-INF/plugin.xml");
         assertTrue("Expected META-INF/plugin.xml at " + pluginXml, Files.isRegularFile(pluginXml));
         Document xmlDoc = DocumentBuilderFactory.newInstance()
@@ -225,8 +227,8 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
             for (int i = 0; i < serviceNodes.getLength(); i++) {
                 Element el = (Element) serviceNodes.item(i);
                 assertFalse(
-                    "plugin.xml <" + tagName + "> must not register " + TUCKED_REPO_SETTINGS_CLASS,
-                    TUCKED_REPO_SETTINGS_CLASS.equals(el.getAttribute("serviceImplementation"))
+                    "plugin.xml <" + tagName + "> must not register retired " + RETIRED_REPO_SETTINGS_CLASS,
+                    RETIRED_REPO_SETTINGS_CLASS.equals(el.getAttribute("serviceImplementation"))
                 );
             }
         }

@@ -256,7 +256,7 @@ public final class StvnVopProjectionService {
     public static boolean canExportSiblingSchema(VirtualFile vf) {
         if (!isTextualStvnVirtualFile(vf)
                 || StvnProjectionStemUtil.isSchemaSiblingSelfOverwrite(vf.getName())
-                || StvnPreludeBridge.isPreludeFile(vf)) {
+                || StvnPreludeBridge.isSystemReadOnlySchemaFile(vf)) {
             return false;
         }
         String targetName = StvnProjectionStemUtil.deriveDefsStemName(vf.getName());
@@ -274,7 +274,7 @@ public final class StvnVopProjectionService {
     public static boolean canExportSiblingPayload(VirtualFile vf) {
         if (!isTextualStvnVirtualFile(vf)
                 || StvnProjectionStemUtil.isPayloadSiblingSelfOverwriteOrUnsupported(vf.getName())
-                || StvnPreludeBridge.isPreludeFile(vf)) {
+                || StvnPreludeBridge.isSystemReadOnlySchemaFile(vf)) {
             return false;
         }
         String targetName = StvnProjectionStemUtil.derivePayloadStemName(vf.getName());
@@ -289,7 +289,7 @@ public final class StvnVopProjectionService {
      */
     public static boolean canReplaceBufferInPlace(VirtualFile vf) {
         if (!isTextualStvnVirtualFile(vf)
-                || StvnPreludeBridge.isPreludeFile(vf)
+                || StvnPreludeBridge.isSystemReadOnlySchemaFile(vf)
                 || !vf.isWritable()) {
             return false;
         }

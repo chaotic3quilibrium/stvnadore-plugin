@@ -2891,6 +2891,12 @@ public final class StvnNamespaceSymbolCollector {
         if (preludeDef != null) {
             return resolveFormattedTypeStructure(preludeDef, new HashSet<>());
         }
+        if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiSymbolFqni(upstreamFqni)) {
+            var repoDef = StvnPreludeBridge.resolveRepoApiTypeDefinition(file.getProject(), upstreamFqni);
+            if (repoDef != null) {
+                return resolveFormattedTypeStructure(repoDef, new HashSet<>());
+            }
+        }
         var resolved = StvnTypeReference.resolveTypeInFile(file, upstreamFqni, new HashSet<>());
         var targetDef = StvnPsiUtils.resolveTargetTypeDefinition(resolved);
         if (targetDef != null) {
@@ -3145,6 +3151,9 @@ public final class StvnNamespaceSymbolCollector {
             return td;
         }
         if (!file.getProject().isDisposed()) {
+            if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiSymbolFqni(upstreamFqni)) {
+                return StvnPreludeBridge.resolveRepoApiTypeDefinition(file.getProject(), upstreamFqni);
+            }
             return StvnPreludeBridge.resolvePreludeTypeDefinition(file.getProject(), upstreamFqni);
         }
         return null;
@@ -3431,6 +3440,9 @@ public final class StvnNamespaceSymbolCollector {
         candidateFiles.add(file);
         candidateFiles.addAll(collectTransitiveIncludedFiles(file));
         candidateFiles.add(StvnPreludeBridge.getPreludeFile(file.getProject()));
+        if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiPackageTarget(targetPackagePath)) {
+            candidateFiles.add(StvnPreludeBridge.getRepoApiFile(file.getProject()));
+        }
 
         for (PsiFile candidateFile : candidateFiles) {
             for (var pkg : PsiTreeUtil.findChildrenOfType(candidateFile, PackageEnclosure.class)) {
@@ -3578,7 +3590,8 @@ public final class StvnNamespaceSymbolCollector {
         if (pkg != null && !StvnPsiUtils.hasIllegalTrailingSlash(pkg) && pkg.getPackagePath() != null) {
             return pkg.getPackagePath().getText().trim() + "/" + stripColon(raw);
         }
-        if (typeDef.getContainingFile() != null && StvnPreludeBridge.isPreludeFile(typeDef.getContainingFile())) {
+        if (typeDef.getContainingFile() != null
+                && StvnPreludeBridge.isSystemReadOnlySchemaFile(typeDef.getContainingFile())) {
             return StvnPreludeBridge.getPreludePackagePath(typeDef) + "/" + stripColon(raw);
         }
         return raw;

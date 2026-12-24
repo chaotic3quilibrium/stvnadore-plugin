@@ -668,13 +668,14 @@ public final class StvnPluginPureIncludeAndStage12RemediationTest extends BasePl
             }
         });
 
-        // 1. Valid 1-stem .stvn_d without #domain: must pass validation WITHOUT splicing '#domain "default"'
+        // 1a. Valid 1-stem .stvn_d with explicit #domain: passes Gate 1/2 pre-flight WITHOUT splicing '#domain "default"'
         PsiFile validSingleStem = myFixture.addFileToProject(
             "publish_dir/orders.stvn_d",
             """
             {
               :meta {
                 #name "orders"
+                #domain "commerce"
                 #kind #DEFS
               }
               :defs {
@@ -687,17 +688,41 @@ public final class StvnPluginPureIncludeAndStage12RemediationTest extends BasePl
             getProject(),
             validSingleStem.getVirtualFile()
         );
-        assertNotNull("Valid 1-stem .stvn_d must pass pre-flight validation", validatedSingleStem);
+        assertNotNull("Valid 1-stem .stvn_d with explicit #domain must pass Gate 1/2 pre-flight", validatedSingleStem);
         assertFalse("PublishSchemaAction must never splice synthetic '#domain \"default\"'",
             validatedSingleStem.contains("\"default\""));
 
+        // 1b. 1-stem .stvn_d omitting #domain: rejected offline at Gate 2 (E031) without splicing '#domain "default"'
+        captured.clear();
+        PsiFile domainlessSingleStem = myFixture.addFileToProject(
+            "publish_dir/domainless_orders.stvn_d",
+            """
+            {
+              :meta {
+                #name "domainless_orders"
+                #kind #DEFS
+              }
+              :defs {
+                :OrderId { #unsigned #size 64 } :Int
+              }
+            }
+            """
+        );
+        assertNull(
+            "1-stem .stvn_d omitting #domain must be rejected offline by Gate 2",
+            PublishSchemaAction.prepareValidatedSchemaForPublish(getProject(), domainlessSingleStem.getVirtualFile())
+        );
+        assertEquals(1, captured.size());
+        assertEquals(NotificationType.ERROR, captured.get(0).getType());
+
         // 2. Valid modular .stvn_di with cross-file :include + :package + :use
         myFixture.addFileToProject(
-            "publish_mod/base_types.stvn_d",
+            "publish_mod/base_types.common.stvn_d",
             """
             {
               :meta {
                 #name "base_types"
+                #domain "common"
                 #kind #DEFS
               }
               :defs {
@@ -709,15 +734,16 @@ public final class StvnPluginPureIncludeAndStage12RemediationTest extends BasePl
             """
         );
         PsiFile validModular = myFixture.addFileToProject(
-            "publish_mod/gateway_schema.stvn_di",
+            "publish_mod/gateway_schema.gateway.stvn_di",
             """
             {
               :meta {
                 #name "gateway_schema"
+                #domain "gateway"
                 #kind #DEFS_INCLUDE
               }
               :defs {
-                :include [ "base_types.stvn_d" ]
+                :include [ "base_types.common.stvn_d" ]
                 :use [ :com/acme/base { #strip } ]
                 :GatewayEnvelope :Tuple( :TenantId :Boolean )
               }
@@ -728,7 +754,7 @@ public final class StvnPluginPureIncludeAndStage12RemediationTest extends BasePl
             getProject(),
             validModular.getVirtualFile()
         );
-        assertNotNull("Valid modular .stvn_di must flatten and validate cleanly", flattenedForPublish);
+        assertNotNull("Valid modular .stvn_di must project and validate cleanly", flattenedForPublish);
         assertTrue(flattenedForPublish.contains("#kind #DEFS"));
         assertFalse(flattenedForPublish.contains("\"default\""));
 

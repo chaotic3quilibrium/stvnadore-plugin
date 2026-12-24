@@ -2,14 +2,14 @@
 
 **Document ID:** `STVN-SPEC-PLUGIN-01`  
 **Status:** Canonical Architecture Specification  
-**Version:** `2.0.1`  
+**Version:** `2.1.0`  
 **Target Repository:** `stvnadore-plugin` (`ij_stvnadore_plugin`)  
-**Target Version Baseline:** `2.0.1`  
+**Target Version Baseline:** `2.1.0`  
 **Governing Standard:** Simplified Technical English (STE-01 through STE-07)  
 **Foundational Baselines:**  
-- `STVN_LANGUAGE_SPEC.md` (STVN 2.0.0 baseline)  
+- `STVN_LANGUAGE_SPEC.md` (STVN 2.1.0 baseline)  
 - `STVN-VOP-MANIFESTO.md` (Value-Oriented Programming Canonical Foundations)  
-- [`docs/architecture/STVN_REPOSITORY_SPEC.md`](file:///c:/Projects/Java/stvnadore/ij_stvnadore_repository/docs/architecture/STVN_REPOSITORY_SPEC.md) (STVN 2.0.0 baseline)  
+- [`docs/architecture/STVN_REPOSITORY_SPEC.md`](file:///c:/Projects/Java/stvnadore/ij_stvnadore_repository/docs/architecture/STVN_REPOSITORY_SPEC.md) (STVN 2.1.0 baseline)  
 - [`docs/architecture/STVN_CHESS_SHOWCASE_SPEC.md`](file:///c:/Projects/Java/stvnadore/ij_stvnadore_example_chess/docs/architecture/STVN_CHESS_SHOWCASE_SPEC.md) (STVN 2.0.0 baseline)  
 **Toolchain:** Java 21 LTS | Gradle 8.x / 9.x (Configuration Cache Enabled) | IntelliJ Platform SDK 2025.3  
 
@@ -89,6 +89,7 @@
     * [4.53 Namespace Browser Instantiated `:body` Pruning, Configurable `:type` Scope Mode, Unified Constructive `Use Depth` Order & Initial Auto-Water-Fill Fit](#453-namespace-browser-instantiated-body-pruning-configurable-type-scope-mode-unified-constructive-use-depth-order--initial-auto-water-fill-fit)
     * [4.54 Universal Unsigned Zero & Finite Numeric Domain Alignment (`stvnadore-core` `2.0.1`)](#454-universal-unsigned-zero--finite-numeric-domain-alignment-stvnadore-core-201)
     * [4.55 Two-Tier IEEE-754 & RFC 8259 JSON Standard Library Prelude Alignment (`stvnadore-core` `2.0.1`)](#455-two-tier-ieee-754--rfc-8259-json-standard-library-prelude-alignment-stvnadore-core-201)
+    * [4.56 Three-Tier Registry Settings, Bundled `:org/stvnadore/repo/v1` PSI Bridge & Gate 1/2 Pre-Flight (`STVN 2.1.0` Phase 5A)](#456-three-tier-registry-settings-bundled-orgstvnadorerepov1-psi-bridge--gate-12-pre-flight-stvn-210-phase-5a)
   * [5. Benchmarking & Quality Assurance Gates](#5-benchmarking--quality-assurance-gates)
     * [5.1 Compilation & Verification Standards](#51-compilation--verification-standards)
     * [5.2 Performance & Responsiveness Invariants](#52-performance--responsiveness-invariants)
@@ -112,7 +113,7 @@ The plugin provides six primary capabilities:
 5. **Real-Time Inspections & Automated Quick-Fixes:** Flags syntax violations, invalid facets, discrete bound errors, and structural layout mistakes directly in the editor buffer.
 6. **Value-Oriented Rename Refactoring:** Executes atomic symbol renaming across schema declarations, usage sites, and standard library namespaces.
 
-In STVN `2.0.0` GA, `META-INF/plugin.xml` registers **30** `<localInspection>` implementations, **15** `<intentionAction>` implementations, and **16** active `<actions>` entries (`4` `<group>` menus and `12` `<action>` commands). Direct IDE remote schema repository publishing (`PublishSchemaAction` and `Settings | Tools | STVN Schema Registries`, § 4.49 `US-PUB-00`) is unregistered in `2.0.0` GA and scheduled for `2.1.0`; use **STVN > Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only)** or **Build | Export Hermetic STVN Schema (`.stvn_d`, Compact CAS)** for repository staging.
+In STVN `2.1.0`, `META-INF/plugin.xml` registers **30** `<localInspection>` implementations, **15** `<intentionAction>` implementations, and **17** active `<actions>` entries (`4` `<group>` menus and `13` `<action>` commands), alongside the Three-Tier Registry Settings services (`StvnApplicationRegistries`, `StvnProjectRegistries`, `StvnWorkspaceRegistryState`, `StvnRegistryProfileManager`, `StvnPublishWorkflowCoordinator`), **Settings | Tools | STVN Schema Registries** (`StvnRegistrySettingsConfigurable`), and the `"STVN Schema Registry"` balloon notification group (§ 4.56, superseding the `2.0.0` GA `US-PUB-00` tuck documented in § 4.49).
 
 Live Link: [The Ecosystem Role of the IntelliJ Plugin](https://mermaid.live/view#pako:eNqN01FvmzAQB_Cvcrq-dBJEJIUEmFSpIWGj26qoifawug8WHIk1YyNj2mxtv_sEgW7T-rA3n3T8_rrDfsJcF4QxllI_5gduLOxWzDAFAJBL3jQrKiHXhqAUUsZn6zAN08BprNHfKT6bXi2TKBlK91EU9hDP6uP7f4hatnuhRmSaBun6FfFmYbia_gciCuIDkabpxdp7JdJgkXje28TIfCReSGqaO4ZLbvMDaAPJ5wwytTfUNAzvwXUvIdGG7hg29kHxQhty--nPN60hN7uFRFe1kGRgI2qSQtE7hvdxHHddY1KmLBmeW_HQSX9UsC6E1QaWbVmSGRM3_W7-yhzWdX6dSjoCVwV8MLyquHE_CQvLm3RIPfWNuSfoZG6zO4bb3deb7gg7Q9QzW_ughhGKlc7bipRNeH6gN71t1mPZan01DCKluIaN5LbUpoK12gtFcJ6ppqbcCq0ap9-QpK5w4JYUr8YVdb9vpLstgztxL58ZJlp1Glc5wY4aC6k42tZQw_B5mAkd3BtRYGxNSw5WZCrelfjUcQztgSpiGANDQ0V7dHMttWHI1As6WHP1Tetq_Nrodn_AuOSyIQfbuuCWVoLvDf_dQqogk-hWWYyDXsD4CY8Y-3Nv4i_8-cwLwlkw9wMHf2DsX0yii0Uwm07D-TyYz0L_xcGffaY3CRd-FEXRIgqmXuR5CwepvwZfTk-vf4EvvwD4qCcX)
 
@@ -1077,6 +1078,22 @@ flowchart TD
     Resolver --> HoverNav["StvnDocumentationProvider 3-Zone Sub-Package Cards & Multi-Hop #VARIANT Navigation"]
     Resolver --> PassB["StvnEnumSubsetInspection + StvnPayloadValueQuickFixProvider (1:1 Pass A == Pass B Parity)"]
     Resolver --> Browser["StvnNamespaceSymbolCollector (55 Prelude Symbols & State A/B :body Union Pruning)"]
+```
+
+### 4.56 Three-Tier Registry Settings, Bundled `:org/stvnadore/repo/v1` PSI Bridge & Gate 1/2 Pre-Flight (`STVN 2.1.0` Phase 5A)
+- **Unshaded `stvnadore-repository-client` Integration & Dual-JAR Sandbox Sync (`Deliverable A`):** `build.gradle.kts` consumes the primary unshaded `io.github.chaotic3quilibrium:stvnadore-repository-client` JAR (`0` JSON, HTTP-server, or JDBC transitive artifacts), prioritizes sibling `../ij_stvnadore_repository/stvnadore-repository-client/target/classes` alongside `../ij_stvnadore_core/target/classes`, and parameterizes `SyncSiblingCoreTask` via `jarNamePrefix` so `:syncSiblingCoreToSandbox` and `:syncSiblingCoreToTestSandbox` atomically synchronize both `stvnadore-core-*.jar` and `stvnadore-repository-client-*.jar` into `plugins/` and `plugins-test/`.
+- **Bundled `:org/stvnadore/repo/v1` Read-Only `LightVirtualFile` & Direct-Package Isolation (`Deliverable B`, `US-PUB-11`):** `StvnPreludeBridge` exposes `getRepoApiFile(Project)` and `getRepoApiVirtualFile(Project)` (`repo_api_v1.stvn_repo.stvn_d`, `setWritable(false)`) backed by `StvnRepoApi.REPO_API_V1_STVN_D` and `StvnRepoApi.repoApiCatalog()`, plus `isSystemReadOnlySchemaFile(...)` and `isReadOnlySyntheticSystemFile(...)`. `StvnFlatDocumentIncludeInspection` whitelists `StvnRepoApi.isBundledSystemUsePackageTarget(target)` in hermetic `.stvn` and `.stvn_d` documents, while `StvnTypeReference`, `StvnValueKeywordReference`, `StvnTypeResolver`, `StvnNavigationUtil`, `StvnPackageCompletionContributor`, `StvnUsePackageLocatorPopup`, `StvnImportUseQuickFix`, `StvnReplaceStripWithExplicitAliasesQuickFix`, `StvnDocumentationProvider`, and `StvnNamespaceSymbolCollector` resolve all `36` control-plane types and enum variants with `0` transitive Prelude re-export and `0` implicit bare-name fallback.
+- **Three-Tier Registry Settings, Public OpenAPI `PasswordSafe` & `#LOCAL_SANDBOX` Safety Latch (`Deliverable C`, `US-PUB-10`):** Excises the `8` retired pre-GA `.idea/stvn_repository.xml` / JSON prototype files and installs `StvnApplicationRegistries` (`stvnadore-registries.xml`, pre-seeded with `local-sandbox` -> `http://127.0.0.1:8080`), `StvnProjectRegistries` (`.idea/stvnadore-registries.xml`, `schemaVersion = 1`, zero secret fields), `StvnWorkspaceRegistryState` (`StoragePathMacros.WORKSPACE_FILE`: `activeProfileId`, `localFastPublishOnClean201`, `lastBrowserDomainFilter`), and `StvnRegistryCredentialStore` (`PasswordSafe.getInstance()`, `CredentialAttributesKt.generateServiceName("STVN Schema Registry", profileId)`, plus orphan credential deletion). `StvnRegistrySettingsConfigurable` (**Settings | Tools | STVN Schema Registries**, `nonDefaultProject="true"`) enforces non-loopback `https://` transport rules, POSIX `#domain` validation, cancellable `application/stvn-bin; proto=1` `Test Connection` probes via `StvnSchemaRegistryClient.checkHealth(indicator::isCanceled)`, and a `ConfigurationException` safety latch blocking `STAGING` or `PRODUCTION` saves when a probed server reports `RegistryMode.LOCAL_SANDBOX`.
+- **Cancellable Off-EDT Gate 1/2 Pre-Flight, `StvnSourceOffsets` UTF-16 Projection & Phase 5B/5C Handover Seams (`Deliverable D`, `US-PUB-11`):** `PublishSchemaAction` (`id="Stvn.PublishSchemaToRepository"`, **Publish Schema to Repository...**, `ActionUpdateThread.BGT`) is registered in `StvnEditorPopupMenu` (`STVN >`) and `BuildMenu` and enabled strictly on non-system `.stvn_d` and `.stvn_di` files (`D3.2-A`). `StvnSchemaPreFlightService` collects unsaved editor `Document` overlays inside `ReadAction`, executes `StvnCatalogSchemaValidator.prepareForPublication`, blocks all network I/O on `CatalogValidationOutcome.Rejected`, projects `0`-based USV spans across root and `:include`d `.stvn_di` buffers to `0`-based UTF-16 editor offsets via `StvnPreFlightCoordinateProjector` (`StvnSourceOffsets`), emits XML-escaped `"STVN Schema Pre-Flight Failed"` balloons (`StringUtil.escapeXmlEntities`) with clickable `[Open <file> at Line L:C]` `OpenFileDescriptor` actions, and hands `PreparedSchemaArtifact` records (carrying Strategy `0x07` SHA-256 hex and Strategy `0x06` UUIDv8 wire digests from `StvnSchemaHasher`) to `StvnPublishWorkflowCoordinator`.
+
+```mermaid
+flowchart TD
+    Action["PublishSchemaAction (ActionUpdateThread.BGT, Non-System .stvn_d and .stvn_di Only)"] --> PreFlight["StvnSchemaPreFlightService (ReadAction Unsaved Document Overlay + StvnCatalogSchemaValidator)"]
+    PreFlight --> Rejected["Gate 1/2 Rejected: 0 Sockets + StvnSourceOffsets UTF-16 Projection + Escaped Balloon Links"]
+    PreFlight --> Ready["Gate 1/2 Valid: PreparedSchemaArtifact (casHash + StvnSchemaHasher Strategy 0x06 and 0x07 Digests)"]
+    Ready --> Coord["StvnPublishWorkflowCoordinator (Phase 5A Dry-Run Pre-Check and Phase 5B Review Seam)"]
+    SettingsUI["Settings | Tools | STVN Schema Registries (Test Connection #LOCAL_SANDBOX Latch)"] --> Manager["StvnRegistryProfileManager (IDE + .idea/stvnadore-registries.xml + workspace.xml + PasswordSafe)"]
+    Manager --> Coord
 ```
 
 ---

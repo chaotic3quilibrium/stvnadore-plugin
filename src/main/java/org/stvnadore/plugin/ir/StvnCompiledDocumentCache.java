@@ -110,6 +110,8 @@ public final class StvnCompiledDocumentCache {
         return fileName.contains(".stvn_ir.")
             || fileName.contains(".stvn_cas.")
             || fileName.contains(".stvn_core.")
+            || fileName.contains("." + StvnVocabulary.DOMAIN_STVN_REPO + ".")
+            || org.stvnadore.core.stdlib.StvnRepoApi.isSystemSchemaFilename(fileName)
             || "prelude.stvn_d".equals(fileName)
             || "org_stvnadore_prelude.stvn_d".equals(fileName);
     }
@@ -244,7 +246,8 @@ public final class StvnCompiledDocumentCache {
             vf = psiFile.getVirtualFile();
         }
         String fileName = vf != null ? vf.getName() : originFile.getName();
-        boolean systemMode = isSystemSubstrateFileName(fileName) || StvnPreludeBridge.isPreludeFile(originFile);
+        boolean systemMode = isSystemSubstrateFileName(fileName)
+            || StvnPreludeBridge.isSystemReadOnlySchemaFile(originFile);
         StvnParserConfig config = systemMode
             ? new StvnParserConfig(false, StvnParserConfig.DEFAULT_MAX_DIAGNOSTICS, true)
             : StvnParserConfig.DEFAULT;
@@ -403,7 +406,8 @@ public final class StvnCompiledDocumentCache {
             vf = psiFile.getOriginalFile().getVirtualFile();
         }
         String fileName = vf != null ? vf.getName() : psiFile.getOriginalFile().getName();
-        boolean systemMode = isSystemSubstrateFileName(fileName) || StvnPreludeBridge.isPreludeFile(psiFile);
+        boolean systemMode = isSystemSubstrateFileName(fileName)
+            || StvnPreludeBridge.isSystemReadOnlySchemaFile(psiFile);
 
         StvnParserConfig config = systemMode
             ? new StvnParserConfig(false, StvnParserConfig.DEFAULT_MAX_DIAGNOSTICS, true)

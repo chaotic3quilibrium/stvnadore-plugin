@@ -678,9 +678,36 @@
             <description>Collapses all multi-line map entries in a map literal onto single lines</description>
         </intentionAction>
 
+        <!-- 15. Three-Tier STVN Schema Registry Settings, PasswordSafe Profiles & Notification Group (2.1.0 Phase 5A) -->
+        <applicationService serviceImplementation="org.stvnadore.plugin.settings.StvnApplicationRegistries"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnProjectRegistries"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnWorkspaceRegistryState"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnRegistryProfileManager"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.repository.StvnPublishWorkflowCoordinator"/>
+
+        <projectConfigurable parentId="tools"
+                             instance="org.stvnadore.plugin.settings.StvnRegistrySettingsConfigurable"
+                             id="org.stvnadore.plugin.settings.StvnRegistrySettingsConfigurable"
+                             key="stvn.registry.settings.display.name"
+                             bundle="messages.StvnBundle"
+                             nonDefaultProject="true"/>
+
+        <notificationGroup id="STVN Schema Registry"
+                           displayType="BALLOON"
+                           key="stvn.registry.notification.group"
+                           bundle="messages.StvnBundle"/>
+
     </extensions>
 
     <actions>
+        <action id="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
+                class="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
+                text="Export Hermetic STVN Schema (.stvn__d, Compact CAS)"
+                description="Resolves workspace dependencies and exports a compact CAS sibling .stvn_d schema file"
+                icon="/icons/stvn_file.svg">
+            <add-to-group group-id="BuildMenu" anchor="last"/>
+        </action>
+
         <group id="org.stvnadore.plugin.actions.StvnEditorPopupMenu"
                class="org.stvnadore.plugin.actions.StvnEditorPopupMenuGroup"
                text="STVN"
@@ -764,14 +791,16 @@
                         text="Replace Buffer with Compact IR"
                         description="Replaces the active buffer with AstCompactPrinter output while preserving extension-compatible #kind"/>
             </group>
+            <separator/>
+            <action id="Stvn.PublishSchemaToRepository"
+                    class="org.stvnadore.plugin.actions.PublishSchemaAction"
+                    text="Publish Schema to Repository..."
+                    description="Validate Gate 1 and Gate 2 catalog contracts and prepare STVN schema definitions for repository publication"
+                    icon="/icons/stvn_defs_file.svg">
+                <add-to-group group-id="BuildMenu"
+                              anchor="after"
+                              relative-to-action="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"/>
+            </action>
         </group>
-
-        <action id="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
-                class="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
-                text="Export Hermetic STVN Schema (.stvn__d, Compact CAS)"
-                description="Resolves workspace dependencies and exports a compact CAS sibling .stvn_d schema file"
-                icon="/icons/stvn_file.svg">
-            <add-to-group group-id="BuildMenu" anchor="last"/>
-        </action>
     </actions>
 </idea-plugin>

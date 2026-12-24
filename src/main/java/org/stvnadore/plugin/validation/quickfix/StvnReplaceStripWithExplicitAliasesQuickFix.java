@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.stdlib.StvnPrelude;
+import org.stvnadore.core.stdlib.StvnRepoApi;
 import org.stvnadore.plugin.psi.StvnPsiLiteralEvaluator;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.reference.StvnPreludeBridge;
@@ -222,6 +223,9 @@ public final class StvnReplaceStripWithExplicitAliasesQuickFix
         if (StvnPrelude.isPreludePackageTarget(pkgPath)) {
             PsiFile preludeFile = StvnPreludeBridge.getPreludeFile(rootFile.getProject());
             collectPackageSymbolsFromSingleFile(preludeFile, pkgPath, symbols);
+        } else if (StvnRepoApi.isRepoApiPackageTarget(pkgPath)) {
+            PsiFile repoApiFile = StvnPreludeBridge.getRepoApiFile(rootFile.getProject());
+            collectPackageSymbolsFromSingleFile(repoApiFile, pkgPath, symbols);
         }
         List<PsiFile> moduleOrder = new ArrayList<>();
         Set<String> visitedPaths = new HashSet<>();

@@ -44,25 +44,34 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
         AnAction payloadGroup = actionManager.getAction("org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup");
         AnAction inPlaceGroup = actionManager.getAction("org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup");
         AnAction buildExport = actionManager.getAction("org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction");
+        AnAction publishSchema = actionManager.getAction("Stvn.PublishSchemaToRepository");
         assertNotNull(schemaGroup);
         assertNotNull(payloadGroup);
         assertNotNull(inPlaceGroup);
         assertNotNull(buildExport);
+        assertNotNull(publishSchema);
         assertEquals(StvnIcons.STVN, new StvnBuildExportSchemaCompactCasAction().getTemplatePresentation().getIcon());
         assertEquals("Export Hermetic STVN Schema (.stvn_d, Compact CAS)",
             buildExport.getTemplatePresentation().getText());
+        assertEquals("Publish Schema to Repository...",
+            publishSchema.getTemplatePresentation().getText());
 
         var probeEvent = TestActionEvent.createTestEvent();
         DefaultActionGroup stvnGroup = (DefaultActionGroup) popupGroupAction;
         AnAction[] children = stvnGroup.getChildren(probeEvent);
-        assertEquals("Expected Browse + Sep + Submenu1 + Sep + Submenu2 + Sep + Submenu3 = 7 children",
-            7, children.length);
+        assertEquals(
+            "Expected Browse + Sep + Submenu1 + Sep + Submenu2 + Sep + Submenu3 + Sep + PublishSchema = 9 children",
+            9,
+            children.length
+        );
         assertTrue("Child[1] must be Separator", children[1] instanceof Separator);
         assertEquals(schemaGroup, children[2]);
         assertTrue("Child[3] must be Separator", children[3] instanceof Separator);
         assertEquals(payloadGroup, children[4]);
         assertTrue("Child[5] must be Separator", children[5] instanceof Separator);
         assertEquals(inPlaceGroup, children[6]);
+        assertTrue("Child[7] must be Separator", children[7] instanceof Separator);
+        assertEquals(publishSchema, children[8]);
 
         ActionGroup editorPopup = (ActionGroup) actionManager.getAction("EditorPopupMenu");
         ActionGroup projectViewPopup = (ActionGroup) actionManager.getAction("ProjectViewPopupMenu");
@@ -78,6 +87,8 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
         assertTrue("ProjectViewPopupMenu must contain STVN popup group", projectViewChildren.contains(popupGroupAction));
         assertTrue("BuildMenu must contain Export Hermetic STVN Schema (.stvn_d, Compact CAS)",
             buildChildren.contains(buildExport));
+        assertTrue("BuildMenu must contain Publish Schema to Repository...",
+            buildChildren.contains(publishSchema));
     }
 
     public void testVisibilityAcrossFileExtensions() {

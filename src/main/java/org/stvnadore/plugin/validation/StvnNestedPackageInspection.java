@@ -96,7 +96,7 @@ public final class StvnNestedPackageInspection extends LocalInspectionTool {
                     return;
                 }
                 PsiFile file = pkg.getContainingFile();
-                if (file == null || StvnPreludeBridge.isPreludeFile(file)) {
+                if (file == null || StvnPreludeBridge.isSystemReadOnlySchemaFile(file)) {
                     return;
                 }
                 ASTNode pkgNode = pkg.getNode();
@@ -246,6 +246,7 @@ public final class StvnNestedPackageInspection extends LocalInspectionTool {
     private static boolean isSystemSubstrateFile(PsiFile file) {
         String name = file.getName();
         return StvnPreludeBridge.isPreludeFile(file)
+            || StvnPreludeBridge.isReadOnlySyntheticSystemFile(file)
             || name.contains(".stvn_core.")
             || name.contains(".stvn_ir.")
             || name.contains(".stvn_cas.");
