@@ -45,6 +45,7 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
@@ -70,15 +71,17 @@ public final class StvnNamespaceColumnManager {
     private static final int INITIAL_TARGET_VIEWPORT_WIDTH_PX = 900;
 
     /**
-     * Parameterized column layout and tooltip configuration for spreadsheet-grade STVN popups.
+     * Parameterized column layout, header tooltip, and per-column ellipsis configuration for
+     * spreadsheet-grade STVN popups.
      *
-     * @param compactRightLockedColumnIndex model index of the default-locked right-aligned numeric count/depth column
+     * @param compactRightLockedColumnIndex model index of the default-locked right-aligned numeric count/depth column, or {@code -1} when all columns start unlocked
      * @param stretchUnlockedColumnIndex    model index of the primary wide unlocked column absorbing spare initial viewport width
      * @param targetInitialViewportWidthPx  target unscaled initial viewport width in pixels
      * @param initialUnlockedUnscaledWidths initial unscaled widths for unlocked columns prior to content measurement
      * @param contentCapUnscaledWidths      unscaled cap widths during initial content measurement
      * @param contentFloorUnscaledWidths    unscaled floor widths during initial content measurement
      * @param headerTooltipProvider         function returning a header tooltip for a given {@code modelCol}, or {@code null}
+     * @param columnEllipsisModeProvider    function returning an optional per-column {@link NamespaceEllipsisMode} override for {@code modelCol}
      */
     public record ColumnSchemaConfig(
         int compactRightLockedColumnIndex,
@@ -87,8 +90,40 @@ public final class StvnNamespaceColumnManager {
         int[] initialUnlockedUnscaledWidths,
         int[] contentCapUnscaledWidths,
         int[] contentFloorUnscaledWidths,
-        IntFunction<@Nullable String> headerTooltipProvider
+        IntFunction<@Nullable String> headerTooltipProvider,
+        IntFunction<Optional<NamespaceEllipsisMode>> columnEllipsisModeProvider
     ) {
+        /**
+         * Backward-compatible constructor using the table-wide ellipsis mode supplier for all columns.
+         *
+         * @param compactRightLockedColumnIndex model index of the default-locked right-aligned numeric column, or {@code -1}
+         * @param stretchUnlockedColumnIndex    model index of the primary stretch column
+         * @param targetInitialViewportWidthPx  target unscaled initial viewport width in pixels
+         * @param initialUnlockedUnscaledWidths initial unscaled widths for unlocked columns
+         * @param contentCapUnscaledWidths      unscaled cap widths during initial content measurement
+         * @param contentFloorUnscaledWidths    unscaled floor widths during initial content measurement
+         * @param headerTooltipProvider         header tooltip provider by model column index
+         */
+        public ColumnSchemaConfig(
+            int compactRightLockedColumnIndex,
+            int stretchUnlockedColumnIndex,
+            int targetInitialViewportWidthPx,
+            int[] initialUnlockedUnscaledWidths,
+            int[] contentCapUnscaledWidths,
+            int[] contentFloorUnscaledWidths,
+            IntFunction<@Nullable String> headerTooltipProvider
+        ) {
+            this(
+                compactRightLockedColumnIndex,
+                stretchUnlockedColumnIndex,
+                targetInitialViewportWidthPx,
+                initialUnlockedUnscaledWidths,
+                contentCapUnscaledWidths,
+                contentFloorUnscaledWidths,
+                headerTooltipProvider,
+                modelCol -> Optional.empty()
+            );
+        }
     }
 
     private final JBTable table;
@@ -200,6 +235,18 @@ public final class StvnNamespaceColumnManager {
     ) {
         this.ellipsisModeSupplier = ellipsisModeSupplier;
         this.preservedSuffixLengthSupplier = preservedSuffixLengthSupplier;
+    }
+
+    /**
+     * Resolves the effective {@link NamespaceEllipsisMode} governing {@code modelCol}, preferring
+     * any per-column override configured on {@link ColumnSchemaConfig#columnEllipsisModeProvider()}
+     * before falling back to the table-wide ellipsis mode supplier.
+     *
+     * @param modelCol model column index
+     * @return effective {@link NamespaceEllipsisMode}
+     */
+    public NamespaceEllipsisMode resolveEffectiveEllipsisMode(int modelCol) {
+        return schemaConfig.columnEllipsisModeProvider().apply(modelCol).orElseGet(ellipsisModeSupplier);
     }
 
     /**
@@ -995,7 +1042,7 @@ public final class StvnNamespaceColumnManager {
                 fullText,
                 availableTextWidth,
                 fm::stringWidth,
-                ellipsisModeSupplier.get(),
+                resolveEffectiveEllipsisMode(modelCol),
                 preservedSuffixLengthSupplier.getAsInt()
             );
             setText(ellipsized.displayText());

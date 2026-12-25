@@ -158,6 +158,7 @@ public final class StvnRepositoryNotificationHelper {
             profile,
             entry,
             Optional.empty(),
+            entry.warningsCount(),
             false
         );
         emitNotification(
@@ -188,6 +189,7 @@ public final class StvnRepositoryNotificationHelper {
             profile,
             entry,
             Optional.empty(),
+            entry.warningsCount(),
             false
         );
         emitNotification(
@@ -219,6 +221,7 @@ public final class StvnRepositoryNotificationHelper {
             profile,
             entry,
             Optional.empty(),
+            entry.warningsCount(),
             true
         );
         emitNotification(
@@ -245,11 +248,13 @@ public final class StvnRepositoryNotificationHelper {
         Optional<Runnable> openInRemoteBrowserAction
     ) {
         SchemaCatalogEntry updated = receipt.updatedEntry();
+        int effectiveWarningsCount = Math.max(updated.warningsCount(), receipt.warnings().size());
         String html = buildCatalogEntryReceiptHtml(
             "Replaced Local Sandbox draft",
             profile,
             updated,
             Optional.of(receipt.previousCasHash()),
+            effectiveWarningsCount,
             false
         );
         emitNotification(
@@ -765,6 +770,7 @@ public final class StvnRepositoryNotificationHelper {
         StvnRegistryProfile profile,
         SchemaCatalogEntry entry,
         Optional<String> previousCasHash,
+        int effectiveWarningsCount,
         boolean indexPending
     ) {
         StringBuilder html = new StringBuilder();
@@ -788,9 +794,9 @@ public final class StvnRepositoryNotificationHelper {
                 .append(StringUtil.escapeXmlEntities(entry.supersedesCasHash().get()))
                 .append("</code>");
         }
-        if (entry.warningsCount() > 0) {
+        if (effectiveWarningsCount > 0) {
             html.append("<br/>Non-blocking compiler warnings: <b>")
-                .append(entry.warningsCount())
+                .append(effectiveWarningsCount)
                 .append("</b>");
         }
         if (indexPending) {

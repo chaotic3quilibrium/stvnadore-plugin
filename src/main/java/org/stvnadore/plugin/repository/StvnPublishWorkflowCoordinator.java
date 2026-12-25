@@ -10,6 +10,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Disposer;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.plugin.StvnBundle;
+import org.stvnadore.plugin.browser.StvnRemoteRegistryBrowserPopup;
 import org.stvnadore.plugin.repository.StvnConflictResolutionDialog.SealedConflictState;
 import org.stvnadore.plugin.settings.StvnRegistryCredentialStore;
 import org.stvnadore.plugin.settings.StvnRegistryProfile;
@@ -55,6 +56,9 @@ public final class StvnPublishWorkflowCoordinator {
          */
         void openRemoteBrowser(Project project, StvnRegistryProfile profile, SchemaCatalogEntry entry);
     }
+
+    private static final RemoteBrowserLauncher DEFAULT_REMOTE_BROWSER_LAUNCHER =
+        StvnRemoteRegistryBrowserPopup::showForPublishedEntry;
 
     private final Project project;
     private final StvnInFlightPublishGuard inFlightGuard = new StvnInFlightPublishGuard();
@@ -309,25 +313,29 @@ public final class StvnPublishWorkflowCoordinator {
     }
 
     /**
-     * Builds an optional receipt-balloon callback invoking the Phase 5C {@link RemoteBrowserLauncher}
-     * when one is registered.
+     * Builds a receipt-balloon callback invoking the registered {@link RemoteBrowserLauncher}
+     * override when present, or opening {@link StvnRemoteRegistryBrowserPopup} by default
+     * ({@code US-PUB-14} AC 1).
      *
      * @param profile target registry profile
      * @param entry   registered or rebound catalog entry
-     * @return optional runnable callback
+     * @return non-empty runnable callback launching the Remote Schema Registry Browser
      */
     public Optional<Runnable> buildRemoteBrowserCallback(
         StvnRegistryProfile profile,
         SchemaCatalogEntry entry
     ) {
-        return remoteBrowserLauncherRef.get()
-            .map(ignoredLauncher -> () -> triggerRemoteBrowser(profile, entry));
+        return Optional.of(() -> triggerRemoteBrowser(profile, entry));
     }
 
     private void triggerRemoteBrowser(StvnRegistryProfile profile, SchemaCatalogEntry entry) {
+        if (project.isDisposed()) {
+            return;
+        }
         StvnWorkspaceRegistryState.getInstance(project).setLastBrowserDomainFilter(entry.domain());
-        remoteBrowserLauncherRef.get()
-            .ifPresent(launcher -> launcher.openRemoteBrowser(project, profile, entry));
+        RemoteBrowserLauncher effectiveLauncher = remoteBrowserLauncherRef.get()
+            .orElse(DEFAULT_REMOTE_BROWSER_LAUNCHER);
+        effectiveLauncher.openRemoteBrowser(project, profile, entry);
     }
 
     private void dispatchLocalSandboxFastPath(

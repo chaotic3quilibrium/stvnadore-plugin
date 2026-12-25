@@ -313,12 +313,12 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
             }
         }
 
-        assertEquals(33, totalMermaidBlocks, "Expected 33 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
+        assertEquals(34, totalMermaidBlocks, "Expected 34 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
         assertTrue(violations.isEmpty(), "Markdown prose/Mermaid hygiene violations:\n" + String.join("\n", violations));
     }
 
     @Test
-    @DisplayName("GATE-MD-05: META-INF/plugin.xml 2.1.0 registration counts (30 inspections, 15 intentions, 18 actions) and Phase 5A/5B registry surface match docs")
+    @DisplayName("GATE-MD-05: META-INF/plugin.xml 2.1.0 registration counts (30 inspections, 15 intentions, 19 actions) and Phase 5A/5B/5C registry surface match docs")
     void testPluginXmlRegistrationParityAndPhase5ARegistrySurface() throws IOException {
         Path pluginXmlPath = REPO_ROOT.resolve("src/main/resources/META-INF/plugin.xml");
         assertTrue(Files.exists(pluginXmlPath), "Missing META-INF/plugin.xml");
@@ -336,8 +336,8 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
         long groupCount = Pattern.compile("<group\\b").matcher(actionsBody).results().count();
         long actionCount = Pattern.compile("<action\\b").matcher(actionsBody).results().count();
         assertEquals(4L, groupCount, "Expected 4 <group> menus inside <actions> in plugin.xml");
-        assertEquals(14L, actionCount, "Expected 14 <action> commands inside <actions> in plugin.xml");
-        assertEquals(18L, groupCount + actionCount, "Expected 18 active <group> + <action> entries inside <actions>");
+        assertEquals(15L, actionCount, "Expected 15 <action> commands inside <actions> in plugin.xml");
+        assertEquals(19L, groupCount + actionCount, "Expected 19 active <group> + <action> entries inside <actions>");
 
         assertTrue(
             pluginXml.contains("Stvn.PublishSchemaToRepository")
@@ -345,8 +345,11 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
                 && pluginXml.contains("Publish Schema to Repository...")
                 && pluginXml.contains("Stvn.EvolveSchemaNominalEpoch")
                 && pluginXml.contains("EvolveSchemaNominalEpochAction")
-                && pluginXml.contains("Evolve Schema to Next Nominal Epoch..."),
-            "Phase 5A/5B: PublishSchemaAction and EvolveSchemaNominalEpochAction must be registered in plugin.xml"
+                && pluginXml.contains("Evolve Schema to Next Nominal Epoch...")
+                && pluginXml.contains("Stvn.BrowseRemoteSchemaRegistry")
+                && pluginXml.contains("BrowseRemoteSchemaRegistryAction")
+                && pluginXml.contains("Browse Remote Schema Registry..."),
+            "Phase 5A/5B/5C: PublishSchemaAction, EvolveSchemaNominalEpochAction, and BrowseRemoteSchemaRegistryAction must be registered in plugin.xml"
         );
         assertTrue(
             pluginXml.contains("StvnApplicationRegistries")
@@ -370,11 +373,12 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
         assertTrue(
             readme.contains("**30** `<localInspection>`")
                 && readme.contains("**15** `<intentionAction>`")
-                && readme.contains("**18** active `<actions>`")
+                && readme.contains("**19** active `<actions>`")
                 && readme.contains("Stvn.PublishSchemaToRepository")
                 && readme.contains("Stvn.EvolveSchemaNominalEpoch")
+                && readme.contains("Stvn.BrowseRemoteSchemaRegistry")
                 && readme.contains("STVN Schema Registries"),
-            "README.md must document 30 <localInspection>, 15 <intentionAction>, 18 active <actions>, and Phase 5A/5B registry surface"
+            "README.md must document 30 <localInspection>, 15 <intentionAction>, 19 active <actions>, and Phase 5A/5B/5C registry surface"
         );
 
         String pluginSpec = Files.readString(
@@ -384,10 +388,11 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
         assertTrue(
             pluginSpec.contains("**30** `<localInspection>`")
                 && pluginSpec.contains("**15** `<intentionAction>`")
-                && pluginSpec.contains("**18** active `<actions>`")
+                && pluginSpec.contains("**19** active `<actions>`")
                 && pluginSpec.contains("StvnPendingLineageService")
+                && pluginSpec.contains("StvnRemoteRegistryBrowserPopup")
                 && pluginSpec.contains("StvnRegistrySettingsConfigurable"),
-            "STVN_PLUGIN_SPEC.md § 1.1 must document 30 <localInspection>, 15 <intentionAction>, 18 active <actions>, and Phase 5A/5B registry surface"
+            "STVN_PLUGIN_SPEC.md § 1.1 must document 30 <localInspection>, 15 <intentionAction>, 19 active <actions>, and Phase 5A/5B/5C registry surface"
         );
     }
 

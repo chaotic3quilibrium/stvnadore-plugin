@@ -46,12 +46,14 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
         AnAction buildExport = actionManager.getAction("org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction");
         AnAction publishSchema = actionManager.getAction("Stvn.PublishSchemaToRepository");
         AnAction evolveEpoch = actionManager.getAction("Stvn.EvolveSchemaNominalEpoch");
+        AnAction browseRegistry = actionManager.getAction("Stvn.BrowseRemoteSchemaRegistry");
         assertNotNull(schemaGroup);
         assertNotNull(payloadGroup);
         assertNotNull(inPlaceGroup);
         assertNotNull(buildExport);
         assertNotNull(publishSchema);
         assertNotNull(evolveEpoch);
+        assertNotNull(browseRegistry);
         assertEquals(StvnIcons.STVN, new StvnBuildExportSchemaCompactCasAction().getTemplatePresentation().getIcon());
         assertEquals("Export Hermetic STVN Schema (.stvn_d, Compact CAS)",
             buildExport.getTemplatePresentation().getText());
@@ -59,13 +61,15 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
             publishSchema.getTemplatePresentation().getText());
         assertEquals("Evolve Schema to Next Nominal Epoch...",
             evolveEpoch.getTemplatePresentation().getText());
+        assertEquals("Browse Remote Schema Registry...",
+            browseRegistry.getTemplatePresentation().getText());
 
         var probeEvent = TestActionEvent.createTestEvent();
         DefaultActionGroup stvnGroup = (DefaultActionGroup) popupGroupAction;
         AnAction[] children = stvnGroup.getChildren(probeEvent);
         assertEquals(
-            "Expected Browse + Sep + Submenu1 + Sep + Submenu2 + Sep + Submenu3 + Sep + PublishSchema + EvolveEpoch = 10 children",
-            10,
+            "Expected Browse + Sep + Submenu1 + Sep + Submenu2 + Sep + Submenu3 + Sep + PublishSchema + EvolveEpoch + BrowseRegistry = 11 children",
+            11,
             children.length
         );
         assertTrue("Child[1] must be Separator", children[1] instanceof Separator);
@@ -77,23 +81,29 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
         assertTrue("Child[7] must be Separator", children[7] instanceof Separator);
         assertEquals(publishSchema, children[8]);
         assertEquals(evolveEpoch, children[9]);
+        assertEquals(browseRegistry, children[10]);
 
         ActionGroup editorPopup = (ActionGroup) actionManager.getAction("EditorPopupMenu");
         ActionGroup projectViewPopup = (ActionGroup) actionManager.getAction("ProjectViewPopupMenu");
         ActionGroup buildMenu = (ActionGroup) actionManager.getAction("BuildMenu");
+        ActionGroup toolsMenu = (ActionGroup) actionManager.getAction("ToolsMenu");
         assertNotNull(editorPopup);
         assertNotNull(projectViewPopup);
         assertNotNull(buildMenu);
+        assertNotNull(toolsMenu);
 
         List<AnAction> editorChildren = Arrays.asList(editorPopup.getChildren(probeEvent));
         List<AnAction> projectViewChildren = Arrays.asList(projectViewPopup.getChildren(probeEvent));
         List<AnAction> buildChildren = Arrays.asList(buildMenu.getChildren(probeEvent));
+        List<AnAction> toolsChildren = Arrays.asList(toolsMenu.getChildren(probeEvent));
         assertTrue("EditorPopupMenu must contain STVN popup group", editorChildren.contains(popupGroupAction));
         assertTrue("ProjectViewPopupMenu must contain STVN popup group", projectViewChildren.contains(popupGroupAction));
         assertTrue("BuildMenu must contain Export Hermetic STVN Schema (.stvn_d, Compact CAS)",
             buildChildren.contains(buildExport));
         assertTrue("BuildMenu must contain Publish Schema to Repository...",
             buildChildren.contains(publishSchema));
+        assertTrue("ToolsMenu must contain Browse Remote Schema Registry...",
+            toolsChildren.contains(browseRegistry));
     }
 
     public void testVisibilityAcrossFileExtensions() {

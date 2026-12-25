@@ -363,9 +363,8 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
             case SandboxRebindOutcome.Rebound(var receipt) -> {
                 StvnPendingLineageService.getInstance(project)
                     .clearPendingSupersedesCas(artifact.sourceFile().getPath());
-                Optional<Runnable> browserCallback = StvnPublishWorkflowCoordinator.getInstance(project)
-                    .getRemoteBrowserLauncher()
-                    .map(ignoredLauncher -> () -> remoteBrowserTrigger.accept(receipt.updatedEntry()));
+                Optional<Runnable> browserCallback =
+                    Optional.of(() -> remoteBrowserTrigger.accept(receipt.updatedEntry()));
                 StvnRepositoryNotificationHelper.showSandboxRebindReceipt(
                     project,
                     targetProfile,
