@@ -25,10 +25,11 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Platform test suite verifying that all 17 active STVN 2.1.0 plugin popup groups and actions
- * declare {@link ActionUpdateThread#BGT}, that {@code PublishSchemaAction} and Three-Tier
- * {@code STVN Schema Registries} extensions are cleanly registered, and that retired pre-GA
- * {@code .idea/stvn_repository.xml} prototype extensions remain permanently absent.
+ * Platform test suite verifying that all 18 active STVN 2.1.0 plugin popup groups and actions
+ * declare {@link ActionUpdateThread#BGT}, that {@code PublishSchemaAction},
+ * {@code EvolveSchemaNominalEpochAction}, and Three-Tier {@code STVN Schema Registries} extensions
+ * are cleanly registered, and that retired pre-GA {@code .idea/stvn_repository.xml} prototype
+ * extensions remain permanently absent.
  */
 @NullMarked
 public final class StvnActionThreadingTest extends BasePlatformTestCase {
@@ -45,6 +46,7 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
 
     private static final List<String> REGISTERED_ACTION_IDS = List.of(
         PublishSchemaAction.ACTION_ID,
+        EvolveSchemaNominalEpochAction.ACTION_ID,
         "org.stvnadore.plugin.browser.StvnBrowseNamespaceAction",
         "org.stvnadore.plugin.actions.StvnEditorPopupMenu",
         "org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup",
@@ -65,6 +67,7 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
 
     private static final List<Class<? extends AnAction>> ACTION_CLASSES = List.of(
         PublishSchemaAction.class,
+        EvolveSchemaNominalEpochAction.class,
         org.stvnadore.plugin.browser.StvnBrowseNamespaceAction.class,
         StvnEditorPopupMenuGroup.class,
         StvnExtractSchemaMenuGroup.class,
@@ -84,11 +87,11 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
     );
 
     /**
-     * Verifies that all 17 active 2.1.0 actions and groups registered in {@code plugin.xml}
+     * Verifies that all 18 active 2.1.0 actions and groups registered in {@code plugin.xml}
      * resolve in {@link ActionManager} and return {@link ActionUpdateThread#BGT}.
      */
     public void testRegisteredPluginActionsDeclareBgtUpdateThread() {
-        assertEquals("Expected 17 active 2.1.0 registered STVN action/group IDs", 17, REGISTERED_ACTION_IDS.size());
+        assertEquals("Expected 18 active 2.1.0 registered STVN action/group IDs", 18, REGISTERED_ACTION_IDS.size());
         var actionManager = ActionManager.getInstance();
         for (var actionId : REGISTERED_ACTION_IDS) {
             var action = actionManager.getAction(actionId);
@@ -127,6 +130,10 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
         assertInstanceOf(publishAction, PublishSchemaAction.class);
         assertEquals("Publish Schema to Repository...", publishAction.getTemplatePresentation().getText());
 
+        AnAction evolveAction = actionManager.getAction(EvolveSchemaNominalEpochAction.ACTION_ID);
+        assertInstanceOf(evolveAction, EvolveSchemaNominalEpochAction.class);
+        assertEquals("Evolve Schema to Next Nominal Epoch...", evolveAction.getTemplatePresentation().getText());
+
         var probeEvent = TestActionEvent.createTestEvent();
         ActionGroup stvnPopup = (ActionGroup) actionManager.getAction("org.stvnadore.plugin.actions.StvnEditorPopupMenu");
         ActionGroup buildMenu = (ActionGroup) actionManager.getAction("BuildMenu");
@@ -142,16 +149,22 @@ public final class StvnActionThreadingTest extends BasePlatformTestCase {
             Arrays.stream(stvnPopup.getChildren(probeEvent)).anyMatch(a -> a instanceof PublishSchemaAction)
         );
         assertTrue(
+            "STVN popup menu group must contain EvolveSchemaNominalEpochAction",
+            Arrays.stream(stvnPopup.getChildren(probeEvent)).anyMatch(a -> a instanceof EvolveSchemaNominalEpochAction)
+        );
+        assertTrue(
             "BuildMenu must contain PublishSchemaAction",
             Arrays.stream(buildMenu.getChildren(probeEvent)).anyMatch(a -> a instanceof PublishSchemaAction)
         );
         assertTrue(
-            "Top-level EditorPopupMenu must not directly list PublishSchemaAction outside STVN >",
-            Arrays.stream(editorPopup.getChildren(probeEvent)).noneMatch(a -> a instanceof PublishSchemaAction)
+            "Top-level EditorPopupMenu must not directly list PublishSchemaAction or EvolveSchemaNominalEpochAction outside STVN >",
+            Arrays.stream(editorPopup.getChildren(probeEvent))
+                .noneMatch(a -> a instanceof PublishSchemaAction || a instanceof EvolveSchemaNominalEpochAction)
         );
         assertTrue(
-            "Top-level ProjectViewPopupMenu must not directly list PublishSchemaAction outside STVN >",
-            Arrays.stream(projectViewPopup.getChildren(probeEvent)).noneMatch(a -> a instanceof PublishSchemaAction)
+            "Top-level ProjectViewPopupMenu must not directly list PublishSchemaAction or EvolveSchemaNominalEpochAction outside STVN >",
+            Arrays.stream(projectViewPopup.getChildren(probeEvent))
+                .noneMatch(a -> a instanceof PublishSchemaAction || a instanceof EvolveSchemaNominalEpochAction)
         );
 
         // 2. StvnRegistrySettingsConfigurable is registered under PROJECT_CONFIGURABLE (parentId="tools", nonDefaultProject="true")

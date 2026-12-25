@@ -130,16 +130,17 @@ intellijPlatform {
               <li><b>Rich Hover Cards, Inlay Hints &amp; Navigation:</b> Type lineage and trait tables, multi-radix and UTC timestamp previews, per-hop <code>Ctrl+Click</code> alias and subset navigation, clickable sum-tag inlays, and synchronized fenced string tag refactoring.</li>
               <li><b>Namespace &amp; Package Tooling:</b> Interactive <b>STVN Namespace Dependencies</b> browser (<code>Ctrl+Alt+N</code>) across <code>:defs</code>, <code>:type</code>, and <code>:body</code> scopes, plus the <b>STVN Available Packages</b> locator for <code>:include</code> and <code>:use</code> imports.</li>
               <li><b>Source Formatting &amp; Hermetic Projections:</b> Non-destructive column-aligned formatting (<code>Ctrl+Alt+L</code>), one-click hermetic schema (<code>.stvn_d</code>) and payload (<code>.stvn</code>) extraction, and confirmation-guarded in-place Pretty/Compact IR canonicalization.</li>
-              <li><b>Schema Registry Settings &amp; Pre-Flight Validation:</b> Three-tier STVN Schema Registry profiles backed by OS <code>PasswordSafe</code>, bundled <code>:org/stvnadore/repo/v1</code> control-plane navigation, and offline Gate 1/2 schema pre-flight validation.</li>
+              <li><b>Schema Registry Publishing, Diff Resolution &amp; Nominal Epoch Evolution:</b> Three-tier OS <code>PasswordSafe</code> registry profiles, offline Gate 1/2 pre-flight, Environment-Tiered Pre-Publish Review with Production confirmation gate, side-by-side <code>409</code> Diff Viewer and Local Sandbox draft replacement, and undoable Nominal Epoch Evolution.</li>
             </ul>
         """.trimIndent())
         changeNotes.set("""
             <h3>2.1.0 - 2026.12.24</h3>
-            <p>Feature release aligning <b>STVN Language Support</b> with <b>STVN 2.1.0</b> (<code>stvnadore-core:2.1.0</code> and <code>stvnadore-repository-client:2.1.0</code>), adding three-tier schema registry profile configuration, bundled <code>:org/stvnadore/repo/v1</code> control-plane PSI support, and offline Gate 1/2 schema pre-flight validation.</p>
+            <p>Feature release aligning <b>STVN Language Support</b> with <b>STVN 2.1.0</b> (<code>stvnadore-core:2.1.0</code> and <code>stvnadore-repository-client:2.1.0</code>), adding three-tier schema registry configuration, Environment-Tiered Pre-Publish Review, 1-click side-by-side <code>409</code> Diff Viewer and sandbox draft rebinding, and undoable Nominal Epoch Evolution.</p>
             <ul>
               <li><b>Three-Tier Schema Registry Profiles &amp; OS PasswordSafe:</b> Configurable IDE-wide, VCS-shareable (<code>.idea/stvnadore-registries.xml</code>), and developer-local workspace registry profiles under <b>Settings | Tools | STVN Schema Registries</b> with <code>PasswordSafe</code> Bearer credential storage and cancellable <code>application/stvn-bin</code> <b>Test Connection</b> health probes.</li>
               <li><b>Bundled <code>:org/stvnadore/repo/v1</code> Control-Plane Schema Support:</b> Read-only synthetic <code>repo_api_v1.stvn_repo.stvn_d</code> navigation, hover documentation, code completion, and zero-warning inspection parity across all 36 control-plane types with strict direct-package <code>:use</code> isolation.</li>
-              <li><b>Offline Gate 1/2 Schema Pre-Flight (<code>Publish Schema to Repository...</code>):</b> Cancellable background pre-flight validation over live unsaved editor buffers with astral UTF-16 diagnostic coordinate projection and clickable editor navigation actions.</li>
+              <li><b>Environment-Tiered Pre-Publish Review &amp; Local Sandbox Fast-Path:</b> Offline Gate 1/2 pre-flight validation, per-file submission locking, background <code>LOCAL_SANDBOX</code> fast-publish, Strategy <code>0x07</code>/<code>0x06</code> wire digest inspection, live asynchronous <code>X-STVN-Dry-Run</code> verdict badge, optional <code>Supersedes CAS Hash</code> lineage selector, and mandatory Production irreversible confirmation gate.</li>
+              <li><b>1-Click <code>409</code> Public Diff Viewer, Sandbox Rebind &amp; Nominal Epoch Evolution:</b> Algebraic <code>#Right :SchemaConflictDetail</code> vs. <code>#Left :AliasConflictDetail</code> resolution dialog with public OpenAPI side-by-side STVN diffing, optimistic <code>If-Match-CAS</code> sandbox draft replacement, and undoable <b>Evolve Schema to Next Nominal Epoch...</b> refactoring.</li>
             </ul>
             <h3>2.0.1 - 2026.12.18</h3>
             <p>Patch release aligning <b>STVN Language Support</b> with <b>STVN 2.0.1</b> (<code>stvnadore-core:2.0.1</code>), adding full IDE tooling for the 4-package Two-Tier IEEE-754 &amp; RFC 8259 JSON Standard Library Prelude Bridge and enforcing the Universal Unsigned Zero &amp; Finite Numeric Domain Invariant.</p>
@@ -779,6 +780,9 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnRepoApiPreludeBridgeTest*.class")
     exclude("**/StvnRegistrySettingsPersistenceAndPasswordSafeTest*.class")
     exclude("**/StvnPublishSchemaActionAndPreFlightTest*.class")
+    exclude("**/StvnPrePublishReviewAndFastPathTest*.class")
+    exclude("**/StvnConflictDiffAndSandboxRebindTest*.class")
+    exclude("**/StvnNominalEpochEvolutionTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

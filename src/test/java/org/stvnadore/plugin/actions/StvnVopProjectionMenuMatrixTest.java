@@ -128,7 +128,7 @@ public final class StvnVopProjectionMenuMatrixTest extends BasePlatformTestCase 
         DefaultActionGroup rootPopup = (DefaultActionGroup) am.getAction("org.stvnadore.plugin.actions.StvnEditorPopupMenu");
         assertNotNull(rootPopup);
         AnAction[] rootChildren = rootPopup.getChildren(TestActionEvent.createTestEvent(rootPopup, dataCtx));
-        assertEquals(9, rootChildren.length);
+        assertEquals(10, rootChildren.length);
         assertEquals(am.getAction("org.stvnadore.plugin.browser.StvnBrowseNamespaceAction"), rootChildren[0]);
         assertTrue(rootChildren[1] instanceof Separator);
 
@@ -136,10 +136,12 @@ public final class StvnVopProjectionMenuMatrixTest extends BasePlatformTestCase 
         DefaultActionGroup sub2 = (DefaultActionGroup) am.getAction("org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup");
         DefaultActionGroup sub3 = (DefaultActionGroup) am.getAction("org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup");
         AnAction publishSchema = am.getAction("Stvn.PublishSchemaToRepository");
+        AnAction evolveEpoch = am.getAction("Stvn.EvolveSchemaNominalEpoch");
         assertNotNull(sub1);
         assertNotNull(sub2);
         assertNotNull(sub3);
         assertNotNull(publishSchema);
+        assertNotNull(evolveEpoch);
         assertEquals(sub1, rootChildren[2]);
         assertTrue(rootChildren[3] instanceof Separator);
         assertEquals(sub2, rootChildren[4]);
@@ -147,6 +149,7 @@ public final class StvnVopProjectionMenuMatrixTest extends BasePlatformTestCase 
         assertEquals(sub3, rootChildren[6]);
         assertTrue(rootChildren[7] instanceof Separator);
         assertEquals(publishSchema, rootChildren[8]);
+        assertEquals(evolveEpoch, rootChildren[9]);
 
         AnAction[] sub1Children = sub1.getChildren(TestActionEvent.createTestEvent(sub1, dataCtx));
         assertEquals(5, sub1Children.length);

@@ -45,23 +45,27 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
         AnAction inPlaceGroup = actionManager.getAction("org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup");
         AnAction buildExport = actionManager.getAction("org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction");
         AnAction publishSchema = actionManager.getAction("Stvn.PublishSchemaToRepository");
+        AnAction evolveEpoch = actionManager.getAction("Stvn.EvolveSchemaNominalEpoch");
         assertNotNull(schemaGroup);
         assertNotNull(payloadGroup);
         assertNotNull(inPlaceGroup);
         assertNotNull(buildExport);
         assertNotNull(publishSchema);
+        assertNotNull(evolveEpoch);
         assertEquals(StvnIcons.STVN, new StvnBuildExportSchemaCompactCasAction().getTemplatePresentation().getIcon());
         assertEquals("Export Hermetic STVN Schema (.stvn_d, Compact CAS)",
             buildExport.getTemplatePresentation().getText());
         assertEquals("Publish Schema to Repository...",
             publishSchema.getTemplatePresentation().getText());
+        assertEquals("Evolve Schema to Next Nominal Epoch...",
+            evolveEpoch.getTemplatePresentation().getText());
 
         var probeEvent = TestActionEvent.createTestEvent();
         DefaultActionGroup stvnGroup = (DefaultActionGroup) popupGroupAction;
         AnAction[] children = stvnGroup.getChildren(probeEvent);
         assertEquals(
-            "Expected Browse + Sep + Submenu1 + Sep + Submenu2 + Sep + Submenu3 + Sep + PublishSchema = 9 children",
-            9,
+            "Expected Browse + Sep + Submenu1 + Sep + Submenu2 + Sep + Submenu3 + Sep + PublishSchema + EvolveEpoch = 10 children",
+            10,
             children.length
         );
         assertTrue("Child[1] must be Separator", children[1] instanceof Separator);
@@ -72,6 +76,7 @@ public final class StvnFlattenActionsTest extends BasePlatformTestCase {
         assertEquals(inPlaceGroup, children[6]);
         assertTrue("Child[7] must be Separator", children[7] instanceof Separator);
         assertEquals(publishSchema, children[8]);
+        assertEquals(evolveEpoch, children[9]);
 
         ActionGroup editorPopup = (ActionGroup) actionManager.getAction("EditorPopupMenu");
         ActionGroup projectViewPopup = (ActionGroup) actionManager.getAction("ProjectViewPopupMenu");

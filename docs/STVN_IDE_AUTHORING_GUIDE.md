@@ -600,7 +600,7 @@ Right-click any textual STVN unit (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`) an
 2. **Extract Hermetic Payload (`.stvn` — Includes `:body`):** Copies or exports a self-contained `#BODY` payload in **Pretty** or **Compact** format.
 3. **Canonicalize Active Buffer In-Place:** Replaces the active editor buffer with **Pretty IR** or **Compact IR** (guarded when comments or authoring sugar would be removed, undoable via `Ctrl+Z`).
 
-> **Note on Remote Schema Registry Publishing:** In `2.0.0` GA, stage hermetic `.stvn_d` artifacts via **Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only)** for offline or CI publication; direct multi-profile IDE remote registry publishing and remote catalog browsing arrive in `2.1.0`.
+> **Note on Remote Schema Registry Publishing (`2.1.0`):** On non-system `.stvn_d` and `.stvn_di` schema files, **STVN >** also surfaces **Publish Schema to Repository...** (also available under **Build**) and **Evolve Schema to Next Nominal Epoch...** (`_v2` / `_v<N+1>` sibling refactoring with `supersedes_cas_hash` lineage tracking; see § 6.7).
 
 ---
 
@@ -814,18 +814,51 @@ While built-in `:Float` remains a strictly finite, unsigned-zero continuous or `
 
 ---
 
-### 6.7 Bundled `:org/stvnadore/repo/v1` Control-Plane Schema, Three-Tier Registry Settings & Gate 1/2 Pre-Flight
+### 6.7 Bundled `:org/stvnadore/repo/v1` Control-Plane Schema, Pre-Publish Review, `409` Diff & Nominal Epoch Evolution
 
-STVN `2.1.0` bundles the immutable repository control-plane schema (`repo_api_v1.stvn_repo.stvn_d`, package `:org/stvnadore/repo/v1`, `36` nominal types) directly inside `StvnPreludeBridge` as a read-only `LightVirtualFile` alongside three-tier registry settings and offline Gate 1/2 pre-flight validation:
+STVN `2.1.0` bundles the immutable repository control-plane schema (`repo_api_v1.stvn_repo.stvn_d`, package `:org/stvnadore/repo/v1`, `36` nominal types) directly inside `StvnPreludeBridge` as a read-only `LightVirtualFile` alongside three-tier registry settings, Environment-Tiered Pre-Publish Review, `409` side-by-side diffing, and undoable Nominal Epoch Evolution:
 
 1. **Configure Registry Profiles (`Settings | Tools | STVN Schema Registries`)**:
    * **IDE Scope (`stvnadore-registries.xml`)**: Pre-seeded with `Local Sandbox` (`http://127.0.0.1:8080`, `AuthMode.NONE`, `3000 ms` connect / `10000 ms` read timeout).
    * **Project Scope (`.idea/stvnadore-registries.xml`)**: Commit team-shared `Staging` and `Production` HTTPS endpoints (`schemaVersion = 1`) to Git with zero secret fields; each engineer stores personal Bearer tokens in OS `PasswordSafe`.
-   * **Workspace Scope (`.idea/workspace.xml`)**: Tracks your active registry profile locally without Git churn. Click **Test Connection** to probe `GET /api/v1/health` over `application/stvn-bin; proto=1` and verify `#IMMUTABLE` vs. `#LOCAL_SANDBOX` governance before saving.
+   * **Workspace Scope (`.idea/workspace.xml`)**: Tracks your active registry profile and optional Local Sandbox fast-publish toggle locally without Git churn. Click **Test Connection** to probe `GET /api/v1/health` over `application/stvn-bin; proto=1` and verify `#IMMUTABLE` vs. `#LOCAL_SANDBOX` governance before saving.
 2. **Run Client-Side Gate 1/2 Pre-Flight (`STVN > Publish Schema to Repository...` or `Build | Publish Schema to Repository...`)**:
    * Enabled strictly on non-system `.stvn_d` and `.stvn_di` schema files.
    * Validates live unsaved editor buffers offline via `StvnCatalogSchemaValidator.prepareForPublication` (enforcing explicit `#name` and `#domain`, promoting filename stem mismatches to `E031`/`E033`, and projecting modular `.stvn_di` units to 2-space hermetic `.stvn_d` with identical 64-hex `casHash`).
    * On failure, opens zero network sockets and presents an XML-escaped **STVN Schema Pre-Flight Failed** balloon with clickable `[Open <file> at Line L:C]` links projected from `0`-based USV spans to exact UTF-16 editor offsets via `StvnSourceOffsets`.
+3. **Review Wire Digests, Dry-Run Verdict & Production Confirmation Gate (`Publish STVN Schema to Repository`)**:
+   * When **Skip follow-up receipt dialog on clean HTTP 201 Created in Local Sandbox mode** is enabled on a `Local Sandbox` profile (with `0` compiler warnings and no pending `supersedes_cas_hash`), publication executes directly in a per-file-locked background task, emitting an XML-escaped receipt balloon (`Copy CAS Hash`, `Copy CAS URI`) or automatically opening `409` Conflict Resolution on collision.
+   * On standard `Local Sandbox`, `Staging`, and `Production` workflows, the **Publish STVN Schema to Repository** review dialog displays the target profile selector, `<name>.<domain>.stvn_d` identity, 64-hex Document `cas_hash`, exported `:Type` Strategy `0x07` SHA-256 and Strategy `0x06` UUIDv8 wire digest table, collapsible `.stvn_d` source preview, async same-`#domain` `Supersedes CAS Hash` selector, and live `X-STVN-Dry-Run: true` status badge. Selecting a `Production` profile disables **Publish** until **I confirm permanent, irreversible publication to Production** is checked.
+4. **Resolve `409` Conflicts with 1-Click Side-by-Side Diff, Sandbox Rebind, or Nominal Epoch Evolution**:
+   * On `#Right :SchemaConflictDetail` (`#SCHEMA_CONFLICT` or `#STALE_SANDBOX_CAS`), click **Compare in Diff Viewer** to fetch and SHA-256-verify the remote `.stvn_d` in IntelliJ's native side-by-side STVN Diff Viewer, click **Replace Draft in Local Sandbox** (`If-Match-CAS`) during inner-loop sandbox iteration, or click **Evolve Schema to Next Nominal Epoch...** on `#IMMUTABLE` registries.
+   * On `#Left :AliasConflictDetail` (1:1 Nominal Bijectivity collision), click **Compare with Existing Authoritative Schema** or **Navigate to Existing Authoritative Schema**.
+5. **Evolve Breaking Schemas Undoably (`STVN > Evolve Schema to Next Nominal Epoch...`)**:
+   * Mints a sibling `<base>_v<N+1>.<domain>.<ext>` file inside a single `Ctrl+Z`-undoable command, advancing `:meta #name`, local `:package .../v<N+1>` paths, intra-file `:use` targets, and qualified `:pkg/Type` / `#pkg/CONST` references while preserving `//` comments and pre-filling `Supersedes CAS Hash` for publication review:
+
+```stvn
+// orders_v2.commerce.stvn_d
+{
+  :meta {
+    #name "orders_v2"
+    #domain "commerce"
+    #kind #DEFS
+  }
+  :defs {
+    :package :commerce/orders/v2 {
+      :use [
+        :org/stvnadore/prelude { #strip }
+      ]
+
+      :OrderId         :PosixId
+      :OrderTotalCents { #unsigned #size 64 } :Int
+      :OrderSummary    :Tuple(
+        :OrderId
+        :OrderTotalCents
+      )
+    }
+  }
+}
+```
 
 ```stvn
 // registry_health_check.ops.stvn
