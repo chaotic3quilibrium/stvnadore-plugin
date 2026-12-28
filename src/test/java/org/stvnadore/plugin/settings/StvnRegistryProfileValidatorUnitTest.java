@@ -198,4 +198,74 @@ final class StvnRegistryProfileValidatorUnitTest {
         assertTrue(defaultIdeOnly.isPresent());
         assertEquals("local-sandbox", defaultIdeOnly.get().id());
     }
+
+    @Test
+    @DisplayName("Draft scope partitioning and effective active profile resolution handle mixed scopes, deleted IDs, and transient blank rows")
+    void testPartitionByScopeAndResolveEffectiveDraftActiveProfile() {
+        StvnRegistryProfile ideSandbox = StvnRegistryProfile.createDefaultLocalSandbox();
+        StvnRegistryProfile projectProd = new StvnRegistryProfile(
+            "registry-2",
+            "Local Production Sim",
+            ProfileScope.PROJECT_SHARED,
+            ProfileEnvironmentTier.PRODUCTION,
+            "http://127.0.0.1:8080",
+            AuthMode.API_TOKEN,
+            Optional.empty(),
+            3_000,
+            10_000
+        );
+        StvnRegistryProfile transientBlankRow = new StvnRegistryProfile(
+            "",
+            "Editing Row",
+            ProfileScope.PROJECT_SHARED,
+            ProfileEnvironmentTier.STAGING,
+            "https://staging.example.com",
+            AuthMode.API_TOKEN,
+            Optional.empty(),
+            3_000,
+            10_000
+        );
+
+        // Draft table order after clicking '+' appends PROJECT_SHARED after pre-seeded IDE_APPLICATION
+        List<StvnRegistryProfile> draftTableRows = List.of(ideSandbox, projectProd, transientBlankRow);
+        assertEquals(
+            List.of(projectProd, transientBlankRow),
+            StvnRegistryProfileValidator.partitionByScope(draftTableRows, ProfileScope.PROJECT_SHARED)
+        );
+        assertEquals(
+            List.of(ideSandbox),
+            StvnRegistryProfileValidator.partitionByScope(draftTableRows, ProfileScope.IDE_APPLICATION)
+        );
+
+        // Blank workspace activeProfileId promotes PROJECT_SHARED 'registry-2' while ignoring transient blank-ID rows
+        assertEquals(
+            Optional.of("registry-2"),
+            StvnRegistryProfileValidator.resolveEffectiveDraftActiveProfile(draftTableRows, "")
+                .map(StvnRegistryProfile::id)
+        );
+
+        // Explicit 'local-sandbox' workspace activeProfileId is honored when still present
+        assertEquals(
+            Optional.of("local-sandbox"),
+            StvnRegistryProfileValidator.resolveEffectiveDraftActiveProfile(draftTableRows, "local-sandbox")
+                .map(StvnRegistryProfile::id)
+        );
+
+        // Deleted/stale workspace activeProfileId falls back deterministically to first project profile, then local-sandbox
+        assertEquals(
+            Optional.of("registry-2"),
+            StvnRegistryProfileValidator.resolveEffectiveDraftActiveProfile(draftTableRows, "deleted-profile")
+                .map(StvnRegistryProfile::id)
+        );
+        assertEquals(
+            Optional.of("local-sandbox"),
+            StvnRegistryProfileValidator.resolveEffectiveDraftActiveProfile(
+                List.of(ideSandbox, transientBlankRow),
+                "deleted-profile"
+            ).map(StvnRegistryProfile::id)
+        );
+        assertTrue(
+            StvnRegistryProfileValidator.resolveEffectiveDraftActiveProfile(List.of(transientBlankRow), "").isEmpty()
+        );
+    }
 }

@@ -14,6 +14,7 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.util.ui.JBUI;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.plugin.StvnBundle;
 import org.stvnadore.plugin.repository.StvnDiffViewerLauncher.RemoteCasDiffOutcome;
@@ -35,9 +36,13 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.plaf.TextUI;
+import javax.swing.text.View;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Insets;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,6 +64,8 @@ import java.util.function.Consumer;
  */
 @NullMarked
 public final class StvnConflictResolutionDialog extends DialogWrapper {
+
+    private static final int ERROR_BANNER_BOUNDED_WIDTH_PX = 540;
 
     /**
      * Closed algebraic union of {@code HTTP 409} catalog conflict payloads
@@ -105,7 +112,7 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
     private final JBLabel headingLabel = new JBLabel();
     private final JBTextArea explanationArea = new JBTextArea(4, 72);
     private final JBTextArea detailsArea = new JBTextArea(6, 72);
-    private final JBLabel errorBannerLabel = new JBLabel();
+    private final WrappingBannerTextArea errorBannerArea = new WrappingBannerTextArea();
 
     private final JButton compareDiffButton = new JButton();
     private final JButton rebindSandboxButton = new JButton();
@@ -179,9 +186,7 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
         root.add(detailsScroll, BorderLayout.CENTER);
 
         JPanel southStack = new JPanel(new BorderLayout(0, JBUI.scale(6)));
-        errorBannerLabel.setForeground(JBColor.RED);
-        errorBannerLabel.setVisible(false);
-        southStack.add(errorBannerLabel, BorderLayout.NORTH);
+        southStack.add(errorBannerArea, BorderLayout.NORTH);
 
         JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
         actionRow.add(compareDiffButton);
@@ -241,7 +246,7 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
      * @return inline error banner text
      */
     public String getInlineErrorBannerText() {
-        return errorBannerLabel.isVisible() ? errorBannerLabel.getText() : "";
+        return errorBannerArea.isVisible() ? errorBannerArea.getText() : "";
     }
 
     /**
@@ -405,21 +410,22 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
                     )
                 );
             case SandboxRebindOutcome.AuthenticationFailed(var message) ->
-                showInlineErrorBanner(message);
+                showInlineErrorBanner(StvnRepositoryErrorFormatter.formatAuthenticationFailure(message));
             case SandboxRebindOutcome.DomainForbidden(var domainErr) ->
                 showInlineErrorBanner(
-                    "Principal '" + domainErr.principalId() + "' is not authorized for domain '"
-                        + domainErr.attemptedDomain() + "': " + domainErr.message()
+                    StvnRepositoryErrorFormatter.formatSandboxRebindDomainForbidden(domainErr)
                 );
             case SandboxRebindOutcome.InsecureTransportBlocked(var url) ->
                 showInlineErrorBanner(
                     StvnBundle.message("stvn.registry.settings.test.insecure.blocked", url)
                 );
             case SandboxRebindOutcome.ServerStorageFailure(var status, var message) ->
-                showInlineErrorBanner("Registry storage unavailable (HTTP " + status + "): " + message);
+                showInlineErrorBanner(
+                    StvnRepositoryErrorFormatter.formatServerStorageFailure(status, message)
+                );
             case SandboxRebindOutcome.TransportFailure(var endpoint, var reason) ->
                 showInlineErrorBanner(
-                    StvnBundle.message("stvn.registry.settings.test.unreachable", endpoint, reason)
+                    StvnRepositoryErrorFormatter.formatTransportFailure(endpoint, reason)
                 );
         }
         return Optional.of(outcome);
@@ -512,7 +518,7 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
                 yield Optional.empty();
             }
             case SchemaFetchOutcome.AuthenticationFailed auth -> {
-                showInlineErrorBanner(auth.message());
+                showInlineErrorBanner(StvnRepositoryErrorFormatter.formatAuthenticationFailure(auth.message()));
                 yield Optional.empty();
             }
             case SchemaFetchOutcome.InsecureTransportBlocked blocked -> {
@@ -523,8 +529,7 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
             }
             case SchemaFetchOutcome.TransportFailure transport -> {
                 showInlineErrorBanner(
-                    StvnBundle.message(
-                        "stvn.registry.settings.test.unreachable",
+                    StvnRepositoryErrorFormatter.formatTransportFailure(
                         transport.endpoint(),
                         transport.reason()
                     )
@@ -680,12 +685,61 @@ public final class StvnConflictResolutionDialog extends DialogWrapper {
     }
 
     private void showInlineErrorBanner(String plainErrorMessage) {
-        errorBannerLabel.setText(plainErrorMessage);
-        errorBannerLabel.setVisible(true);
+        String trimmed = plainErrorMessage.trim();
+        if (trimmed.isEmpty()) {
+            clearInlineErrorBanner();
+            return;
+        }
+        errorBannerArea.setText(trimmed);
+        errorBannerArea.setVisible(true);
+        errorBannerArea.revalidate();
+        errorBannerArea.repaint();
     }
 
     private void clearInlineErrorBanner() {
-        errorBannerLabel.setText("");
-        errorBannerLabel.setVisible(false);
+        errorBannerArea.setText("");
+        errorBannerArea.setVisible(false);
+        errorBannerArea.revalidate();
+        errorBannerArea.repaint();
+    }
+
+    @NullUnmarked
+    private static final class WrappingBannerTextArea extends JBTextArea {
+        WrappingBannerTextArea() {
+            super(1, 0);
+            setEditable(false);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setOpaque(false);
+            setFocusable(false);
+            setFont(JBUI.Fonts.label());
+            setForeground(JBColor.RED);
+            setBorder(JBUI.Borders.empty(2, 0, 2, 0));
+            setVisible(false);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int boundedWidth = JBUI.scale(ERROR_BANNER_BOUNDED_WIDTH_PX);
+            int wrapWidth = getWidth() > 0 ? getWidth() : boundedWidth;
+            Insets insets = getInsets();
+            int contentWidth = Math.max(1, wrapWidth - insets.left - insets.right);
+            TextUI textUi = getUI();
+            View rootView = textUi != null ? textUi.getRootView(this) : null;
+            if (rootView != null) {
+                rootView.setSize((float) contentWidth, Float.MAX_VALUE);
+                int prefHeight = (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS))
+                    + insets.top + insets.bottom;
+                return new Dimension(boundedWidth, Math.max(JBUI.scale(22), prefHeight));
+            }
+            Dimension base = super.getPreferredSize();
+            return new Dimension(boundedWidth, base.height);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(JBUI.scale(200), pref.height);
+        }
     }
 }

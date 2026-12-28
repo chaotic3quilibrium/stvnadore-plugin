@@ -12,13 +12,13 @@ import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
-import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.JBIntSpinner;
+import com.intellij.ui.SimpleListCellRenderer;
 import com.intellij.ui.ToolbarDecorator;
 import com.intellij.ui.components.JBCheckBox;
-import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBPasswordField;
+import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.ColumnInfo;
@@ -26,6 +26,7 @@ import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.ListTableModel;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.plugin.StvnBundle;
 import org.stvnadore.plugin.repository.StvnRegistryClientFactory;
@@ -41,15 +42,16 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.ListSelectionModel;
 import javax.swing.event.DocumentEvent;
+import javax.swing.plaf.TextUI;
+import javax.swing.text.View;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
+import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -73,6 +75,9 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
     public static final String CONFIGURABLE_ID =
         "org.stvnadore.plugin.settings.StvnRegistrySettingsConfigurable";
 
+    private static final int ACTIVE_PROFILE_COMBO_MIN_WIDTH_PX = 420;
+    private static final int TEST_STATUS_BOUNDED_PREF_WIDTH_PX = 320;
+
     private final Project project;
     private final Map<String, Optional<String>> editedTokensByProfileId = new LinkedHashMap<>();
     private final Map<String, Optional<String>> loadedTokensCache = new ConcurrentHashMap<>();
@@ -80,6 +85,8 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
 
     private List<StvnRegistryProfile> draftProfiles = new ArrayList<>();
     private String draftActiveProfileId = "";
+    private int draftActiveProfileIndex = -1;
+    private boolean rawWorkspaceActiveIdWasBlank = true;
     private boolean draftFastPublishOnClean201 = false;
     private String lastConnectionVerdictText = "";
     private boolean updatingControls = false;
@@ -99,7 +106,7 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
     private @Nullable JBTextField defaultDomainField;
     private @Nullable JBIntSpinner connectTimeoutSpinner;
     private @Nullable JBIntSpinner readTimeoutSpinner;
-    private @Nullable JBLabel testStatusLabel;
+    private @Nullable WrappingStatusTextArea testStatusArea;
 
     /**
      * Constructs a {@link StvnRegistrySettingsConfigurable} for {@code project}.
@@ -129,6 +136,15 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         table.setPreferredScrollableViewportSize(new Dimension(JBUI.scale(680), JBUI.scale(150)));
 
         ComboBox<String> activeCombo = new ComboBox<>();
+        activeCombo.setMinimumAndPreferredWidth(JBUI.scale(ACTIVE_PROFILE_COMBO_MIN_WIDTH_PX));
+        activeCombo.setRenderer(SimpleListCellRenderer.create("", profileId -> {
+            if (profileId == null || profileId.isEmpty()) {
+                return "";
+            }
+            return findDraftProfileById(profileId)
+                .map(StvnRegistrySettingsConfigurable::formatActiveProfileLabel)
+                .orElse(profileId);
+        }));
         JBCheckBox fastCheck = new JBCheckBox(
             StvnBundle.message("stvn.registry.settings.fast.publish.checkbox")
         );
@@ -156,7 +172,7 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         JButton testButton = new JButton(
             StvnBundle.message("stvn.registry.settings.test.connection.button")
         );
-        JBLabel statusLabel = new JBLabel("");
+        WrappingStatusTextArea statusArea = new WrappingStatusTextArea();
 
         this.tableModel = model;
         this.profileTable = table;
@@ -172,7 +188,7 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         this.defaultDomainField = domainInput;
         this.connectTimeoutSpinner = connectSpinner;
         this.readTimeoutSpinner = readSpinner;
-        this.testStatusLabel = statusLabel;
+        this.testStatusArea = statusArea;
 
         JPanel decoratedTable = ToolbarDecorator.createDecorator(table)
             .setAddAction(button -> addNewProfileRow())
@@ -246,7 +262,11 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         activeCombo.addActionListener(e -> {
             if (!updatingControls) {
                 Object sel = activeCombo.getSelectedItem();
-                draftActiveProfileId = sel instanceof String s ? s : "";
+                if (sel instanceof String s && !s.isEmpty()) {
+                    draftActiveProfileId = s;
+                    draftActiveProfileIndex = indexOfDraftProfileId(s);
+                    rawWorkspaceActiveIdWasBlank = false;
+                }
             }
         });
         fastCheck.addActionListener(e -> {
@@ -261,9 +281,14 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
             }
         });
 
-        JPanel testBar = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
-        testBar.add(testButton);
-        testBar.add(statusLabel);
+        JPanel testButtonAnchor = new JPanel(new BorderLayout());
+        testButtonAnchor.setOpaque(false);
+        testButtonAnchor.add(testButton, BorderLayout.NORTH);
+
+        JPanel testBar = new JPanel(new BorderLayout(JBUI.scale(10), 0));
+        testBar.setOpaque(false);
+        testBar.add(testButtonAnchor, BorderLayout.WEST);
+        testBar.add(statusArea, BorderLayout.CENTER);
 
         JPanel detailForm = FormBuilder.createFormBuilder()
             .addLabeledComponent(StvnBundle.message("stvn.registry.settings.field.scope"), scopeBox)
@@ -279,8 +304,12 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
             .addComponent(testBar)
             .getPanel();
 
+        JPanel activeComboRow = new JPanel(new BorderLayout());
+        activeComboRow.setOpaque(false);
+        activeComboRow.add(activeCombo, BorderLayout.CENTER);
+
         JPanel topWorkspaceBar = FormBuilder.createFormBuilder()
-            .addLabeledComponent(StvnBundle.message("stvn.registry.settings.active.profile.label"), activeCombo)
+            .addLabeledComponent(StvnBundle.message("stvn.registry.settings.active.profile.label"), activeComboRow)
             .addComponent(fastCheck)
             .getPanel();
 
@@ -297,10 +326,21 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
 
     @Override
     public boolean isModified() {
-        List<StvnRegistryProfile> persisted = collectPersistedProfiles();
+        StvnRegistryProfileManager mgr = StvnRegistryProfileManager.getInstance(project);
         StvnWorkspaceRegistryState ws = StvnWorkspaceRegistryState.getInstance(project);
-        return !persisted.equals(draftProfiles)
-            || !Objects.equals(ws.getActiveProfileId(), draftActiveProfileId.trim())
+        List<StvnRegistryProfile> draftProject =
+            StvnRegistryProfileValidator.partitionByScope(draftProfiles, ProfileScope.PROJECT_SHARED);
+        List<StvnRegistryProfile> draftIde =
+            StvnRegistryProfileValidator.partitionByScope(draftProfiles, ProfileScope.IDE_APPLICATION);
+
+        String persistedEffectiveActiveId = mgr.resolveActiveProfile()
+            .map(StvnRegistryProfile::id)
+            .orElse("");
+        String draftEffectiveActiveId = resolveEffectiveDraftActiveId();
+
+        return !mgr.getProjectProfiles().equals(draftProject)
+            || !mgr.getIdeProfiles().equals(draftIde)
+            || !persistedEffectiveActiveId.equalsIgnoreCase(draftEffectiveActiveId)
             || ws.isLocalFastPublishOnClean201() != draftFastPublishOnClean201
             || !editedTokensByProfileId.isEmpty();
     }
@@ -314,12 +354,16 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         if (validationError.isPresent()) {
             throw new ConfigurationException(validationError.get());
         }
+        String effectiveActiveId = resolveEffectiveDraftActiveId();
         StvnRegistryProfileManager.getInstance(project).applySettings(
             List.copyOf(draftProfiles),
-            draftActiveProfileId,
+            effectiveActiveId,
             draftFastPublishOnClean201,
             Map.copyOf(editedTokensByProfileId)
         );
+        this.draftActiveProfileId = effectiveActiveId;
+        this.draftActiveProfileIndex = indexOfDraftProfileId(effectiveActiveId);
+        this.rawWorkspaceActiveIdWasBlank = effectiveActiveId.isEmpty();
         loadedTokensCache.putAll(editedTokensByProfileId);
         editedTokensByProfileId.clear();
     }
@@ -347,7 +391,7 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         defaultDomainField = null;
         connectTimeoutSpinner = null;
         readTimeoutSpinner = null;
-        testStatusLabel = null;
+        testStatusArea = null;
     }
 
     /**
@@ -366,6 +410,11 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
      */
     public void setEditedProfiles(List<StvnRegistryProfile> profiles) {
         this.draftProfiles = new ArrayList<>(profiles);
+        this.draftActiveProfileId = StvnRegistryProfileValidator
+            .resolveEffectiveDraftActiveProfile(this.draftProfiles, this.draftActiveProfileId)
+            .map(StvnRegistryProfile::id)
+            .orElse("");
+        this.draftActiveProfileIndex = indexOfDraftProfileId(this.draftActiveProfileId);
         refreshUiFromDraft();
     }
 
@@ -375,8 +424,141 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
      * @param profileId active profile ID
      */
     public void setActiveProfileSelection(String profileId) {
-        this.draftActiveProfileId = profileId.trim();
+        String trimmed = profileId.trim();
+        this.rawWorkspaceActiveIdWasBlank = trimmed.isEmpty();
+        this.draftActiveProfileId = StvnRegistryProfileValidator
+            .resolveEffectiveDraftActiveProfile(this.draftProfiles, trimmed)
+            .map(StvnRegistryProfile::id)
+            .orElse(trimmed);
+        this.draftActiveProfileIndex = indexOfDraftProfileId(this.draftActiveProfileId);
         refreshActiveComboItems();
+    }
+
+    /**
+     * Returns the currently selected active profile identifier in the top workspace selector.
+     *
+     * @return selected active profile ID, or empty string when zero profiles exist
+     */
+    public String getSelectedActiveProfileId() {
+        if (activeProfileCombo != null && activeProfileCombo.getSelectedItem() instanceof String s) {
+            return s;
+        }
+        return resolveEffectiveDraftActiveId();
+    }
+
+    /**
+     * Returns all profile ID items currently loaded in {@code activeProfileCombo}.
+     *
+     * @return immutable list of combo box profile IDs
+     */
+    public List<String> getActiveProfileComboItemIds() {
+        if (activeProfileCombo == null) {
+            return List.of();
+        }
+        List<String> ids = new ArrayList<>(activeProfileCombo.getItemCount());
+        for (int i = 0; i < activeProfileCombo.getItemCount(); i++) {
+            String item = activeProfileCombo.getItemAt(i);
+            if (item != null) {
+                ids.add(item);
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    /**
+     * Returns the human-readable label rendered for the currently selected active profile in
+     * {@code activeProfileCombo}.
+     *
+     * @return rendered active profile label (empty when zero profiles exist)
+     */
+    public String getRenderedActiveProfileText() {
+        String selectedId = getSelectedActiveProfileId();
+        if (selectedId.isEmpty()) {
+            return "";
+        }
+        return findDraftProfileById(selectedId)
+            .map(StvnRegistrySettingsConfigurable::formatActiveProfileLabel)
+            .orElse(selectedId);
+    }
+
+    /**
+     * Returns the preferred pixel width of {@code activeProfileCombo} when initialized.
+     *
+     * @return preferred width in pixels, or {@code 0} before {@link #createComponent()}
+     */
+    public int getActiveProfileComboPreferredWidth() {
+        return activeProfileCombo != null ? activeProfileCombo.getPreferredSize().width : 0;
+    }
+
+    /**
+     * Returns whether the {@code Test Connection} status readout uses a read-only word-wrapping
+     * plain-text component rather than an unwrapped single-line label.
+     *
+     * @return {@code true} when word-wrapping plain-text layout is active
+     */
+    public boolean isTestConnectionStatusWordWrapped() {
+        return testStatusArea != null
+            && testStatusArea.getLineWrap()
+            && testStatusArea.getWrapStyleWord()
+            && !testStatusArea.isEditable();
+    }
+
+    void selectActiveProfileInComboForTest(String profileId) {
+        if (activeProfileCombo != null) {
+            activeProfileCombo.setSelectedItem(profileId);
+        }
+    }
+
+    void clickAddProfileForTest() {
+        addNewProfileRow();
+    }
+
+    void clickDuplicateProfileForTest() {
+        duplicateSelectedProfileRow();
+    }
+
+    void clickRemoveProfileForTest() {
+        removeSelectedProfileRow();
+    }
+
+    void selectProfileTableRowForTest(int viewRow) {
+        if (profileTable != null && viewRow >= 0 && viewRow < profileTable.getRowCount()) {
+            profileTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
+        }
+    }
+
+    void editSelectedRowFieldsForTest(
+        ProfileScope scope,
+        String id,
+        String displayName,
+        ProfileEnvironmentTier tier,
+        String endpointUrl,
+        AuthMode authMode
+    ) {
+        if (scopeCombo != null) {
+            scopeCombo.setSelectedItem(scope);
+        }
+        if (idField != null) {
+            idField.setText(id);
+        }
+        if (nameField != null) {
+            nameField.setText(displayName);
+        }
+        if (tierCombo != null) {
+            tierCombo.setSelectedItem(tier);
+        }
+        if (urlField != null) {
+            urlField.setText(endpointUrl);
+        }
+        if (authModeCombo != null) {
+            authModeCombo.setSelectedItem(authMode);
+        }
+    }
+
+    void typeSelectedRowBearerTokenForTest(String token) {
+        if (bearerTokenField != null) {
+            bearerTokenField.setText(token);
+        }
     }
 
     /**
@@ -533,15 +715,17 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
 
     private void updateStatusBanner(String plainText) {
         this.lastConnectionVerdictText = plainText;
-        if (testStatusLabel != null) {
-            testStatusLabel.setText("<html>" + StringUtil.escapeXmlEntities(plainText) + "</html>");
+        if (testStatusArea != null) {
+            testStatusArea.setText(plainText);
+            testStatusArea.revalidate();
+            testStatusArea.repaint();
         }
     }
 
     private Optional<String> resolveDraftOrStoredToken(String profileId) {
         String cleanId = profileId.trim();
         if (editedTokensByProfileId.containsKey(cleanId)) {
-            return editedTokensByProfileId.get(cleanId);
+            return editedTokensByProfileId.getOrDefault(cleanId, Optional.empty());
         }
         return loadedTokensCache.computeIfAbsent(
             cleanId,
@@ -552,12 +736,21 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
     private void loadDraftFromServices() {
         this.draftProfiles = new ArrayList<>(collectPersistedProfiles());
         StvnWorkspaceRegistryState ws = StvnWorkspaceRegistryState.getInstance(project);
-        this.draftActiveProfileId = ws.getActiveProfileId();
+        String persistedRawActiveId = ws.getActiveProfileId();
+        this.rawWorkspaceActiveIdWasBlank = persistedRawActiveId.isEmpty();
+        this.draftActiveProfileId = StvnRegistryProfileValidator
+            .resolveEffectiveDraftActiveProfile(this.draftProfiles, persistedRawActiveId)
+            .map(StvnRegistryProfile::id)
+            .orElse("");
+        this.draftActiveProfileIndex = indexOfDraftProfileId(this.draftActiveProfileId);
         this.draftFastPublishOnClean201 = ws.isLocalFastPublishOnClean201();
         this.editedTokensByProfileId.clear();
         this.loadedTokensCache.clear();
         this.probedModesByProfileKey.clear();
         this.lastConnectionVerdictText = "";
+        if (testStatusArea != null) {
+            testStatusArea.setText("");
+        }
     }
 
     private List<StvnRegistryProfile> collectPersistedProfiles() {
@@ -595,14 +788,19 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         updatingControls = true;
         try {
             DefaultComboBoxModel<String> comboModel = new DefaultComboBoxModel<>();
-            comboModel.addElement("");
             for (StvnRegistryProfile profile : draftProfiles) {
                 if (!profile.id().isEmpty()) {
                     comboModel.addElement(profile.id());
                 }
             }
             activeProfileCombo.setModel(comboModel);
-            activeProfileCombo.setSelectedItem(draftActiveProfileId);
+            String effectiveId = resolveEffectiveDraftActiveId();
+            if (!effectiveId.isEmpty() && comboModel.getIndexOf(effectiveId) >= 0) {
+                activeProfileCombo.setSelectedItem(effectiveId);
+            } else if (comboModel.getSize() > 0) {
+                activeProfileCombo.setSelectedIndex(0);
+            }
+            activeProfileCombo.repaint();
         } finally {
             updatingControls = false;
         }
@@ -729,6 +927,7 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         if (idx < 0 || idx >= draftProfiles.size()) {
             return;
         }
+        StvnRegistryProfile previous = draftProfiles.get(idx);
         ProfileScope scope = scopeCombo.getItem() != null ? scopeCombo.getItem() : ProfileScope.IDE_APPLICATION;
         ProfileEnvironmentTier tier = tierCombo.getItem() != null
             ? tierCombo.getItem()
@@ -748,8 +947,24 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
             connectTimeoutSpinner.getNumber(),
             readTimeoutSpinner.getNumber()
         );
+
+        if (!previous.id().equals(updated.id()) && editedTokensByProfileId.containsKey(previous.id())) {
+            Optional<String> stagedToken = editedTokensByProfileId.getOrDefault(previous.id(), Optional.empty());
+            if (!containsProfileIdExceptIndex(previous.id(), idx)) {
+                editedTokensByProfileId.remove(previous.id());
+            }
+            editedTokensByProfileId.put(updated.id(), stagedToken);
+        }
+
         draftProfiles.set(idx, updated);
         tableModel.setItem(idx, updated);
+
+        if (idx == draftActiveProfileIndex) {
+            draftActiveProfileId = updated.id();
+        } else if (draftActiveProfileIndex < 0 && !updated.id().isEmpty()) {
+            draftActiveProfileId = resolveEffectiveDraftActiveId();
+            draftActiveProfileIndex = indexOfDraftProfileId(draftActiveProfileId);
+        }
         refreshActiveComboItems();
     }
 
@@ -777,6 +992,16 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         draftProfiles.add(created);
         tableModel.addRow(created);
         int newRow = draftProfiles.size() - 1;
+        if (draftActiveProfileIndex < 0 || rawWorkspaceActiveIdWasBlank) {
+            draftActiveProfileId = StvnRegistryProfileValidator
+                .resolveEffectiveDraftActiveProfile(
+                    draftProfiles,
+                    rawWorkspaceActiveIdWasBlank ? "" : draftActiveProfileId
+                )
+                .map(StvnRegistryProfile::id)
+                .orElse(created.id());
+            draftActiveProfileIndex = indexOfDraftProfileId(draftActiveProfileId);
+        }
         profileTable.getSelectionModel().setSelectionInterval(newRow, newRow);
         refreshActiveComboItems();
     }
@@ -810,6 +1035,13 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         draftProfiles.add(copy);
         tableModel.addRow(copy);
         int newRow = draftProfiles.size() - 1;
+        if (draftActiveProfileIndex < 0) {
+            draftActiveProfileId = StvnRegistryProfileValidator
+                .resolveEffectiveDraftActiveProfile(draftProfiles, draftActiveProfileId)
+                .map(StvnRegistryProfile::id)
+                .orElse(copy.id());
+            draftActiveProfileIndex = indexOfDraftProfileId(draftActiveProfileId);
+        }
         profileTable.getSelectionModel().setSelectionInterval(newRow, newRow);
         refreshActiveComboItems();
     }
@@ -822,11 +1054,23 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
         if (idx < 0 || idx >= draftProfiles.size()) {
             return;
         }
+        boolean removedWasActive = (idx == draftActiveProfileIndex)
+            || draftProfiles.get(idx).id().equalsIgnoreCase(draftActiveProfileId);
         StvnRegistryProfile removed = draftProfiles.remove(idx);
         editedTokensByProfileId.remove(removed.id());
         tableModel.removeRow(idx);
-        if (removed.id().equalsIgnoreCase(draftActiveProfileId)) {
+
+        if (draftProfiles.isEmpty()) {
             draftActiveProfileId = "";
+            draftActiveProfileIndex = -1;
+        } else if (removedWasActive) {
+            draftActiveProfileId = StvnRegistryProfileValidator
+                .resolveEffectiveDraftActiveProfile(draftProfiles, "")
+                .map(StvnRegistryProfile::id)
+                .orElse("");
+            draftActiveProfileIndex = indexOfDraftProfileId(draftActiveProfileId);
+        } else {
+            draftActiveProfileIndex = indexOfDraftProfileId(draftActiveProfileId);
         }
         refreshActiveComboItems();
         if (!draftProfiles.isEmpty()) {
@@ -834,6 +1078,93 @@ public final class StvnRegistrySettingsConfigurable implements SearchableConfigu
             profileTable.getSelectionModel().setSelectionInterval(nextSel, nextSel);
         } else {
             populateEditorFromSelection();
+        }
+    }
+
+    private String resolveEffectiveDraftActiveId() {
+        if (draftActiveProfileIndex >= 0 && draftActiveProfileIndex < draftProfiles.size()) {
+            String pinnedRowId = draftProfiles.get(draftActiveProfileIndex).id();
+            if (!pinnedRowId.isEmpty()) {
+                return pinnedRowId;
+            }
+        }
+        return StvnRegistryProfileValidator
+            .resolveEffectiveDraftActiveProfile(draftProfiles, draftActiveProfileId)
+            .map(StvnRegistryProfile::id)
+            .orElse("");
+    }
+
+    private int indexOfDraftProfileId(String targetId) {
+        if (targetId.isEmpty()) {
+            return -1;
+        }
+        for (int i = 0; i < draftProfiles.size(); i++) {
+            if (draftProfiles.get(i).id().equalsIgnoreCase(targetId)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private Optional<StvnRegistryProfile> findDraftProfileById(String targetId) {
+        int idx = indexOfDraftProfileId(targetId);
+        return idx >= 0 ? Optional.of(draftProfiles.get(idx)) : Optional.empty();
+    }
+
+    private boolean containsProfileIdExceptIndex(String candidateId, int excludedIndex) {
+        String lower = candidateId.toLowerCase(Locale.ROOT);
+        for (int i = 0; i < draftProfiles.size(); i++) {
+            if (i != excludedIndex && draftProfiles.get(i).id().toLowerCase(Locale.ROOT).equals(lower)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String formatActiveProfileLabel(StvnRegistryProfile profile) {
+        String displayName = profile.name().isEmpty() ? profile.id() : profile.name();
+        String tierLabel = StvnBundle.message(profile.tier().bundleKey());
+        if (profile.baseUrl().isEmpty()) {
+            return displayName + " [" + tierLabel + "]";
+        }
+        return displayName + " [" + tierLabel + "] \u2014 " + profile.baseUrl();
+    }
+
+    @NullUnmarked
+    private static final class WrappingStatusTextArea extends JBTextArea {
+        WrappingStatusTextArea() {
+            super(2, 0);
+            setEditable(false);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setOpaque(false);
+            setFocusable(false);
+            setFont(JBUI.Fonts.label());
+            setBorder(JBUI.Borders.empty(2, 0, 0, 0));
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int boundedWidth = JBUI.scale(TEST_STATUS_BOUNDED_PREF_WIDTH_PX);
+            int wrapWidth = getWidth() > 0 ? getWidth() : boundedWidth;
+            Insets insets = getInsets();
+            int contentWidth = Math.max(1, wrapWidth - insets.left - insets.right);
+            TextUI textUi = getUI();
+            View rootView = textUi != null ? textUi.getRootView(this) : null;
+            if (rootView != null) {
+                rootView.setSize((float) contentWidth, Float.MAX_VALUE);
+                int prefHeight = (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS))
+                    + insets.top + insets.bottom;
+                return new Dimension(boundedWidth, Math.max(JBUI.scale(22), prefHeight));
+            }
+            Dimension base = super.getPreferredSize();
+            return new Dimension(boundedWidth, base.height);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(JBUI.scale(160), pref.height);
         }
     }
 

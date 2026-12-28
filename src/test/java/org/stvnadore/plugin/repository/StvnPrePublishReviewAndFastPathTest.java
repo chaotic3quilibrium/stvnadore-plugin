@@ -13,6 +13,7 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.TestActionEvent;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.util.ui.JBUI;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.jspecify.annotations.NullMarked;
@@ -27,7 +28,9 @@ import org.stvnadore.plugin.settings.StvnApplicationRegistries;
 import org.stvnadore.plugin.settings.StvnProjectRegistries;
 import org.stvnadore.plugin.settings.StvnRegistryProfile;
 import org.stvnadore.plugin.settings.StvnRegistryProfileManager;
+import org.stvnadore.plugin.settings.StvnRegistrySettingsConfigurable;
 import org.stvnadore.plugin.settings.StvnWorkspaceRegistryState;
+import org.stvnadore.repository.client.PublishOutcome;
 import org.stvnadore.repository.codec.RepoApiWireCodec;
 import org.stvnadore.repository.codec.RepoHttpHeaders;
 import org.stvnadore.repository.codec.RepoMediaTypes;
@@ -36,11 +39,13 @@ import org.stvnadore.repository.protocol.CatalogPage;
 import org.stvnadore.repository.protocol.CompileDiagnostic;
 import org.stvnadore.repository.protocol.ConflictError;
 import org.stvnadore.repository.protocol.ConflictKind;
+import org.stvnadore.repository.protocol.DomainForbiddenError;
 import org.stvnadore.repository.protocol.DryRunVerdict;
 import org.stvnadore.repository.protocol.RepoErrorEnvelope;
 import org.stvnadore.repository.protocol.SchemaCatalogEntry;
 import org.stvnadore.repository.protocol.SchemaConflictDetail;
 
+import java.awt.Font;
 import java.awt.datatransfer.DataFlavor;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -623,6 +628,198 @@ public final class StvnPrePublishReviewAndFastPathTest extends BasePlatformTestC
                 capturedConflict.get().isPresent());
             assertInstanceOf(capturedConflict.get().get(), SealedConflictState.RightSchema.class);
         } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Verifies Phase 5D Findings 2, 4, and 5 end-to-end:
+     * (1) opening and cancelling {@link StvnPrePublishReviewDialog} does not silently pin
+     * {@code "local-sandbox"} into an unpinned workspace;
+     * (2) adding {@code registry-2} ({@code Local Production Sim}) in {@link StvnRegistrySettingsConfigurable}
+     * and applying settings causes {@link StvnPrePublishReviewDialog} to default directly to
+     * {@code Local Production Sim};
+     * (3) {@code Supersedes CAS Hash (optional):} renders in {@link Font#MONOSPACED} at full column width
+     * ({@code >= JBUI.scale(480)} preferred, {@code >= JBUI.scale(450)} laid out); and
+     * (4) {@code HTTP 403 DomainForbidden} emits a single non-duplicated Simplified Technical English
+     * sentence across both inline review submission errors and {@code LOCAL_SANDBOX} fast-path balloons.
+     *
+     * @throws Exception if loopback Pure-STVN server startup fails
+     */
+    public void testStageBSmokeActiveProfileSyncNonMutatingOpenSupersedesWidthAnd403Deduplication()
+        throws Exception {
+        String invoicesSource = """
+            {
+              :meta {
+                #name "invoices"
+                #domain "billing"
+                #kind #DEFS
+              }
+              :defs {
+                :InvoiceAmountCents { #unsigned #size 64 } :Int
+              }
+            }
+            """;
+        VirtualFile invoicesVf = myFixture.addFileToProject("invoices.billing.stvn_d", invoicesSource)
+            .getVirtualFile();
+        PreparedSchemaArtifact invoicesArt = evaluateReadyArtifact(invoicesVf);
+
+        StvnRegistryProfileManager manager = StvnRegistryProfileManager.getInstance(getProject());
+        StvnPublishWorkflowCoordinator coordinator = StvnPublishWorkflowCoordinator.getInstance(getProject());
+        StvnWorkspaceRegistryState ws = StvnWorkspaceRegistryState.getInstance(getProject());
+
+        // 1. Stage A: Opening and disposing Pre-Publish Review without switching profiles must leave workspace unpinned ("")
+        assertEquals("", ws.getActiveProfileId());
+        StvnPrePublishReviewDialog stageADialog = new StvnPrePublishReviewDialog(
+            getProject(),
+            invoicesArt,
+            manager,
+            coordinator.inFlightGuard(),
+            coordinator,
+            Optional.empty()
+        );
+        try {
+            assertEquals("local-sandbox", stageADialog.getSelectedProfile().orElseThrow().id());
+            assertEquals(
+                "Merely opening Pre-Publish Review must not overwrite unpinned '' workspace activeProfileId",
+                "",
+                ws.getActiveProfileId()
+            );
+        } finally {
+            Disposer.dispose(stageADialog.getDisposable());
+        }
+
+        // 2. Start loopback server returning canonical 403 DomainForbiddenError for 'jim-publisher' on domain 'billing'
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            DomainForbiddenError serverForbidden = new DomainForbiddenError(
+                "jim-publisher",
+                "billing",
+                List.of("commerce", "gaming"),
+                "Principal 'jim-publisher' is not authorized to publish schemas in domain 'billing'."
+            );
+            server.createContext("/api/v1/schemas", exchange -> {
+                String method = exchange.getRequestMethod();
+                String path = exchange.getRequestURI().getPath();
+                if ("GET".equals(method) && "/api/v1/schemas".equals(path)) {
+                    respondStvnBinary(
+                        exchange,
+                        200,
+                        RepoApiWireCodec.encodeCatalogPageBinary(new CatalogPage(List.of(), 0, 100, 0))
+                    );
+                    return;
+                }
+                respondStvnBinary(
+                    exchange,
+                    403,
+                    RepoApiWireCodec.encodeErrorEnvelopeBinary(new RepoErrorEnvelope.DomainForbidden(serverForbidden))
+                );
+            });
+            server.start();
+            int port = server.getAddress().getPort();
+
+            // 3. Stage B: Configure 'registry-2' ('Local Production Sim', PROJECT_SHARED, PRODUCTION, API_TOKEN) via Settings
+            StvnRegistrySettingsConfigurable configurable = new StvnRegistrySettingsConfigurable(getProject());
+            try {
+                configurable.createComponent();
+                configurable.reset();
+
+                StvnRegistryProfile localSandbox = new StvnRegistryProfile(
+                    "local-sandbox",
+                    "Local Sandbox",
+                    ProfileScope.IDE_APPLICATION,
+                    ProfileEnvironmentTier.LOCAL_SANDBOX,
+                    "http://127.0.0.1:" + port,
+                    AuthMode.NONE,
+                    Optional.empty(),
+                    3_000,
+                    5_000
+                );
+                StvnRegistryProfile localProdSim = new StvnRegistryProfile(
+                    "registry-2",
+                    "Local Production Sim",
+                    ProfileScope.PROJECT_SHARED,
+                    ProfileEnvironmentTier.PRODUCTION,
+                    "http://127.0.0.1:" + port,
+                    AuthMode.API_TOKEN,
+                    Optional.empty(),
+                    3_000,
+                    5_000
+                );
+                configurable.setEditedProfiles(List.of(localSandbox, localProdSim));
+                configurable.setActiveProfileSelection("registry-2");
+                configurable.setDraftBearerToken("registry-2", Optional.of("tok_jim_publisher_123"));
+                configurable.apply();
+                assertFalse(configurable.isModified());
+            } finally {
+                configurable.disposeUIResources();
+            }
+
+            // 4. Open Pre-Publish Review -> must default directly to 'Local Production Sim' ('registry-2')
+            StvnPrePublishReviewDialog stageBDialog = new StvnPrePublishReviewDialog(
+                getProject(),
+                invoicesArt,
+                manager,
+                coordinator.inFlightGuard(),
+                coordinator,
+                Optional.of(PRIOR_EPOCH_CAS)
+            );
+            try {
+                assertEquals("registry-2", stageBDialog.getSelectedProfile().orElseThrow().id());
+                assertEquals("Local Production Sim", stageBDialog.getSelectedProfile().orElseThrow().name());
+                assertTrue(stageBDialog.isProductionConfirmCheckBoxVisible());
+
+                // Finding 4: Verify Supersedes CAS Hash preferred & laid-out width and monospace editor font
+                assertTrue(
+                    "Supersedes CAS Hash preferred width must be >= JBUI.scale(480), got: "
+                        + stageBDialog.getSupersedesComboPreferredWidth(),
+                    stageBDialog.getSupersedesComboPreferredWidth() >= JBUI.scale(480)
+                );
+                assertEquals(Font.MONOSPACED, stageBDialog.getSupersedesEditorFontFamily());
+                stageBDialog.layoutDialogForTest(JBUI.scale(760), JBUI.scale(560));
+                assertTrue(
+                    "Supersedes CAS Hash laid-out width must stretch >= JBUI.scale(450), got: "
+                        + stageBDialog.getSupersedesComboActualWidth(),
+                    stageBDialog.getSupersedesComboActualWidth() >= JBUI.scale(450)
+                );
+
+                // Finding 5: Dry-run 403 + Live publish 403 must render single non-duplicated STE sentence
+                stageBDialog.refreshDryRunAndCandidatesNow();
+                assertEquals("Unauthorized / Domain Forbidden (401/403)", stageBDialog.getDryRunStatusBadgeText());
+
+                stageBDialog.setProductionConfirmed(true);
+                Optional<PublishOutcome> outcomeOpt = stageBDialog.executePublishNow();
+                assertTrue(outcomeOpt.isPresent());
+                assertInstanceOf(outcomeOpt.get(), PublishOutcome.DomainForbidden.class);
+                assertEquals(
+                    "Principal 'jim-publisher' is not authorized to publish schemas in domain 'billing'.",
+                    stageBDialog.getSubmissionErrorText()
+                );
+            } finally {
+                Disposer.dispose(stageBDialog.getDisposable());
+            }
+
+            // 5. Verify LOCAL_SANDBOX fast-path 403 notification balloon is also non-duplicated
+            ws.setActiveProfileId("local-sandbox");
+            ws.setLocalFastPublishOnClean201(true);
+            StvnPendingLineageService.getInstance(getProject()).clearAll();
+            StvnRepositoryNotificationHelper.clearLastNotificationSnapshot();
+
+            new PublishSchemaAction().actionPerformed(createActionEventForFile(invoicesVf));
+            EmittedNotificationSnapshot fast403 =
+                StvnRepositoryNotificationHelper.getLastNotificationSnapshot().orElseThrow();
+            assertEquals("STVN Registry Domain Forbidden (403)", fast403.title());
+            assertEquals(NotificationType.ERROR, fast403.type());
+            assertFalse(
+                "Fast-path 403 balloon must not duplicate Principal clause: " + fast403.htmlContent(),
+                fast403.htmlContent().contains(": Principal")
+            );
+            assertEquals(
+                fast403.htmlContent().indexOf("jim-publisher"),
+                fast403.htmlContent().lastIndexOf("jim-publisher")
+            );
+        } finally {
+            manager.credentialStore().deleteBearerToken("registry-2");
             server.stop(0);
         }
     }

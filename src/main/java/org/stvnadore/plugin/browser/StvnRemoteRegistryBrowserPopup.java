@@ -1365,6 +1365,10 @@ public final class StvnRemoteRegistryBrowserPopup {
         // Top and bottom button listeners
         profileComboBox.addActionListener(e -> {
             if (!suppressProfileComboEvents.get()) {
+                if (!project.isDisposed()
+                        && profileComboBox.getSelectedItem() instanceof StvnRegistryProfile selectedProfile) {
+                    StvnWorkspaceRegistryState.getInstance(project).setActiveProfileId(selectedProfile.id());
+                }
                 asyncReloadRunner.run();
             }
         });
@@ -1373,11 +1377,14 @@ public final class StvnRemoteRegistryBrowserPopup {
             if (project.isDisposed()) {
                 return;
             }
-            Optional<String> currentId = (profileComboBox.getSelectedItem() instanceof StvnRegistryProfile p)
-                ? Optional.of(p.id())
-                : Optional.empty();
             ShowSettingsUtil.getInstance().showSettingsDialog(project, StvnRegistrySettingsConfigurable.class);
-            populateProfileCombo(project, profileComboModel, profileComboBox, currentId, suppressProfileComboEvents);
+            populateProfileCombo(
+                project,
+                profileComboModel,
+                profileComboBox,
+                Optional.empty(),
+                suppressProfileComboEvents
+            );
             asyncReloadRunner.run();
         });
         openReadOnlyButton.addActionListener(e -> onEnterOpenReadOnly.run());

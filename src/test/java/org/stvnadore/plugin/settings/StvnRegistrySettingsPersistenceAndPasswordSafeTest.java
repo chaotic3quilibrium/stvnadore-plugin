@@ -4,6 +4,7 @@ import com.intellij.configurationStore.XmlSerializer;
 import com.intellij.openapi.options.ConfigurationException;
 import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.util.ui.JBUI;
 import com.sun.net.httpserver.HttpServer;
 import org.jdom.Element;
 import org.jspecify.annotations.NullMarked;
@@ -13,6 +14,7 @@ import org.stvnadore.repository.protocol.AuthMode;
 import org.stvnadore.repository.protocol.RegistryMode;
 import org.stvnadore.repository.protocol.ServerHealth;
 
+import javax.swing.JComponent;
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
@@ -218,6 +220,171 @@ public final class StvnRegistrySettingsPersistenceAndPasswordSafeTest extends Ba
             configurable.disposeUIResources();
         } finally {
             creds.deleteBearerToken("loopback-staging");
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Verifies Phase 5D Finding 1 and Finding 2 on {@link StvnRegistrySettingsConfigurable}:
+     * non-blank initial {@code Local Sandbox} selection and {@code >= 360 px} scaled width,
+     * zero blank {@code ""} items in {@code activeProfileCombo}, live {@code idField}/{@code nameField}
+     * active-profile tracking and staged Bearer token migration across Swing {@code setText}
+     * remove/insert cycles, clean {@code isModified() == false} after {@code apply()} when IDE and
+     * Project profiles coexist, active-only dirty detection, and deterministic fallback selection
+     * upon deleting ({@code -}) the active row.
+     *
+     * @throws Exception if {@code ConfigurationException} occurs unexpectedly
+     */
+    public void testInitialActiveProfileComboNonBlankWidthLiveEditSyncTokenMigrationAndDeleteFallback()
+        throws Exception {
+        StvnRegistryProfileManager manager = StvnRegistryProfileManager.getInstance(getProject());
+        StvnRegistryCredentialStore creds = manager.credentialStore();
+        StvnRegistrySettingsConfigurable configurable = new StvnRegistrySettingsConfigurable(getProject());
+        try {
+            configurable.createComponent();
+            configurable.reset();
+
+            // 1. Finding 1: Initial open on fresh project (workspace activeProfileId == "") renders Local Sandbox at readable width
+            assertEquals("", StvnWorkspaceRegistryState.getInstance(getProject()).getActiveProfileId());
+            assertFalse(
+                "activeProfileCombo must never contain a blank '' entry",
+                configurable.getActiveProfileComboItemIds().contains("")
+            );
+            assertEquals("local-sandbox", configurable.getSelectedActiveProfileId());
+            assertEquals(
+                "Local Sandbox [Local Sandbox] \u2014 http://127.0.0.1:8080",
+                configurable.getRenderedActiveProfileText()
+            );
+            assertTrue(
+                "activeProfileCombo preferred width must be >= JBUI.scale(360), got: "
+                    + configurable.getActiveProfileComboPreferredWidth(),
+                configurable.getActiveProfileComboPreferredWidth() >= JBUI.scale(360)
+            );
+            assertFalse("Unmodified settings page must not start dirty", configurable.isModified());
+
+            // 2. Stage B '+' workflow: add Project (.idea) row, stage Bearer token, then rename ID & display name
+            configurable.clickAddProfileForTest();
+            assertEquals("registry-2", configurable.getSelectedActiveProfileId());
+            configurable.typeSelectedRowBearerTokenForTest("tok_stage_b_migrated_secret");
+
+            // JTextField.setText exercises AbstractDocument.replace (removeUpdate "" -> insertUpdate "local-prod-sim")
+            configurable.editSelectedRowFieldsForTest(
+                ProfileScope.PROJECT_SHARED,
+                "local-prod-sim",
+                "Local Production Sim",
+                ProfileEnvironmentTier.PRODUCTION,
+                "http://127.0.0.1:8080",
+                AuthMode.API_TOKEN
+            );
+            assertEquals("local-prod-sim", configurable.getSelectedActiveProfileId());
+            assertEquals(
+                "Local Production Sim [Production] \u2014 http://127.0.0.1:8080",
+                configurable.getRenderedActiveProfileText()
+            );
+            assertTrue(configurable.isModified());
+
+            configurable.apply();
+            assertFalse(
+                "isModified() must reset to false after apply() even when IDE and Project profiles coexist",
+                configurable.isModified()
+            );
+            assertEquals("local-prod-sim", manager.resolveActiveProfile().orElseThrow().id());
+            assertEquals(
+                Optional.of("tok_stage_b_migrated_secret"),
+                creds.getBearerToken("local-prod-sim")
+            );
+
+            // 3. Changing ONLY activeProfileCombo must mark configurable dirty and persist on apply()
+            configurable.selectActiveProfileInComboForTest("local-sandbox");
+            assertEquals("local-sandbox", configurable.getSelectedActiveProfileId());
+            assertTrue("Changing only activeProfileCombo must trigger isModified() == true", configurable.isModified());
+            configurable.apply();
+            assertFalse(configurable.isModified());
+            assertEquals("local-sandbox", manager.resolveActiveProfile().orElseThrow().id());
+
+            // 4. Re-select 'local-prod-sim' as active, duplicate, then delete ('-') the active row -> deterministic fallback
+            configurable.selectActiveProfileInComboForTest("local-prod-sim");
+            configurable.apply();
+            assertEquals("local-prod-sim", configurable.getSelectedActiveProfileId());
+
+            configurable.selectProfileTableRowForTest(1);
+            configurable.clickDuplicateProfileForTest();
+            assertTrue(configurable.getActiveProfileComboItemIds().contains("local-prod-sim-2"));
+
+            // Select row 1 ('local-prod-sim') and remove it -> active selection falls back deterministically (never blank)
+            configurable.selectProfileTableRowForTest(1);
+            configurable.clickRemoveProfileForTest();
+            assertFalse(configurable.getSelectedActiveProfileId().isEmpty());
+            assertFalse(configurable.getRenderedActiveProfileText().isEmpty());
+            assertEquals("local-prod-sim-2", configurable.getSelectedActiveProfileId());
+        } finally {
+            configurable.disposeUIResources();
+            creds.deleteBearerToken("registry-2");
+            creds.deleteBearerToken("local-prod-sim");
+            creds.deleteBearerToken("local-prod-sim-2");
+        }
+    }
+
+    /**
+     * Verifies Phase 5D Finding 3: a long (~200-character) {@code Test Connection} verdict renders
+     * inside a word-wrapping read-only component without expanding {@code rootPanel}'s preferred
+     * horizontal width.
+     *
+     * @throws Exception if loopback HTTP server startup fails
+     */
+    public void testLongTestConnectionVerdictWrapsMultiLineWithoutHorizontalExpansion() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/health", exchange -> {
+            ServerHealth health = new ServerHealth(
+                "2.1.0",
+                "2.1.0",
+                RegistryMode.LOCAL_SANDBOX,
+                AuthMode.NONE,
+                false,
+                true,
+                true,
+                Optional.empty(),
+                List.of()
+            );
+            byte[] payload = RepoApiWireCodec.encodeServerHealthBinary(health);
+            exchange.getResponseHeaders().set("Content-Type", "application/stvn-bin; proto=1");
+            exchange.sendResponseHeaders(200, payload.length);
+            exchange.getResponseBody().write(payload);
+            exchange.close();
+        });
+        server.start();
+
+        StvnRegistrySettingsConfigurable configurable = new StvnRegistrySettingsConfigurable(getProject());
+        try {
+            int port = server.getAddress().getPort();
+            JComponent rootComp = configurable.createComponent();
+            configurable.reset();
+            assertTrue(configurable.isTestConnectionStatusWordWrapped());
+
+            int baselinePrefWidth = rootComp.getPreferredSize().width;
+            StvnRegistryProfile longNamedStaging = new StvnRegistryProfile(
+                "corp-staging-west",
+                "Enterprise Corporate Staging Registry West-2",
+                ProfileScope.PROJECT_SHARED,
+                ProfileEnvironmentTier.STAGING,
+                "http://127.0.0.1:" + port,
+                AuthMode.NONE,
+                Optional.empty(),
+                3_000,
+                5_000
+            );
+            configurable.setEditedProfiles(List.of(longNamedStaging));
+
+            configurable.runTestConnectionForProfile(longNamedStaging);
+            String verdict = configurable.getLastConnectionVerdictText();
+            assertTrue("Expected >= 180-char status message, got: " + verdict.length(), verdict.length() >= 180);
+            assertEquals(
+                "Long Test Connection status readout must wrap without widening rootPanel preferred width",
+                baselinePrefWidth,
+                rootComp.getPreferredSize().width
+            );
+        } finally {
+            configurable.disposeUIResources();
             server.stop(0);
         }
     }

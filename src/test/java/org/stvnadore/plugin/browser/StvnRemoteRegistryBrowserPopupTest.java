@@ -33,6 +33,7 @@ import org.stvnadore.plugin.repository.PreFlightEvaluationOutcome;
 import org.stvnadore.plugin.repository.PreparedSchemaArtifact;
 import org.stvnadore.plugin.repository.StvnDiffViewerLauncher;
 import org.stvnadore.plugin.repository.StvnPendingLineageService;
+import org.stvnadore.plugin.repository.StvnPrePublishReviewDialog;
 import org.stvnadore.plugin.repository.StvnPublishWorkflowCoordinator;
 import org.stvnadore.plugin.repository.StvnRepositoryNotificationHelper;
 import org.stvnadore.plugin.repository.StvnRepositoryNotificationHelper.EmittedNotificationSnapshot;
@@ -851,6 +852,110 @@ public final class StvnRemoteRegistryBrowserPopupTest extends BasePlatformTestCa
                 launchedPopupRef
             );
         } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Verifies Phase 5D Finding 2 cross-UI synchronization: switching the {@code Registry:} selector
+     * inside {@link StvnRemoteRegistryBrowserPopup} updates {@link StvnWorkspaceRegistryState} so
+     * subsequent {@link StvnPrePublishReviewDialog} invocations open on the chosen registry profile.
+     *
+     * @throws Exception if loopback Pure-STVN server startup fails
+     */
+    public void testBrowserProfileSwitchSyncsWorkspaceActiveProfileIntoPrePublishReview() throws Exception {
+        Path repoFixtures = resolveSharedFixturesRepositoryDir();
+        String ordersSource = Files.readString(
+            repoFixtures.resolve("valid/orders.commerce.stvn_d"),
+            StandardCharsets.UTF_8
+        );
+        VirtualFile ordersVf = myFixture.addFileToProject("sync/orders.commerce.stvn_d", ordersSource)
+            .getVirtualFile();
+        PreparedSchemaArtifact ordersArt = evaluateReadyArtifact(ordersVf);
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/schemas", exchange -> {
+            CatalogPage page = new CatalogPage(List.of(), 0, 1024, 0);
+            respondStvnBinary(exchange, 200, RepoApiWireCodec.encodeCatalogPageBinary(page));
+        });
+        server.start();
+
+        StvnRegistryProfileManager manager = StvnRegistryProfileManager.getInstance(getProject());
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            StvnRegistryProfile localSandbox = new StvnRegistryProfile(
+                "local-sandbox",
+                "Local Sandbox",
+                ProfileScope.IDE_APPLICATION,
+                ProfileEnvironmentTier.LOCAL_SANDBOX,
+                baseUrl,
+                AuthMode.NONE,
+                Optional.empty(),
+                3000,
+                5000
+            );
+            StvnRegistryProfile prodSim = new StvnRegistryProfile(
+                "registry-2",
+                "Local Production Sim",
+                ProfileScope.PROJECT_SHARED,
+                ProfileEnvironmentTier.PRODUCTION,
+                baseUrl,
+                AuthMode.API_TOKEN,
+                Optional.empty(),
+                3000,
+                5000
+            );
+            manager.applySettings(
+                List.of(localSandbox, prodSim),
+                "local-sandbox",
+                false,
+                Map.of("registry-2", Optional.of("tok_sync_browser_123"))
+            );
+            assertEquals("local-sandbox", manager.resolveActiveProfile().orElseThrow().id());
+
+            var popupDisposable = Disposer.newDisposable(getProject(), "testBrowserProfileSwitchSync");
+            try {
+                RemoteBrowserContent content = StvnRemoteRegistryBrowserPopup.createBrowserContent(
+                    getProject(),
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.empty(),
+                    popupDisposable,
+                    Optional.empty()
+                );
+                assertEquals("local-sandbox", content.selectedProfile().orElseThrow().id());
+
+                // User switches Registry dropdown inside Remote Registry Browser to 'Local Production Sim'
+                content.profileComboBox().setSelectedItem(prodSim);
+                assertEquals(
+                    "registry-2",
+                    StvnWorkspaceRegistryState.getInstance(getProject()).getActiveProfileId()
+                );
+                assertEquals("registry-2", manager.resolveActiveProfile().orElseThrow().id());
+            } finally {
+                Disposer.dispose(popupDisposable);
+            }
+
+            // Opening Pre-Publish Review immediately afterward must default to 'Local Production Sim' ('registry-2')
+            StvnPublishWorkflowCoordinator coordinator = StvnPublishWorkflowCoordinator.getInstance(getProject());
+            StvnPrePublishReviewDialog reviewDialog = new StvnPrePublishReviewDialog(
+                getProject(),
+                ordersArt,
+                manager,
+                coordinator.inFlightGuard(),
+                coordinator,
+                Optional.empty()
+            );
+            try {
+                assertEquals("registry-2", reviewDialog.getSelectedProfile().orElseThrow().id());
+                assertEquals("Local Production Sim", reviewDialog.getSelectedProfile().orElseThrow().name());
+            } finally {
+                Disposer.dispose(reviewDialog.getDisposable());
+            }
+        } finally {
+            manager.credentialStore().deleteBearerToken("registry-2");
             server.stop(0);
         }
     }

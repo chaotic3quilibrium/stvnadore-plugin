@@ -255,6 +255,54 @@ public final class StvnRegistryProfileValidator {
         return Optional.of(merged.getFirst());
     }
 
+    /**
+     * Filters {@code profiles} to those matching {@code targetScope}, preserving encounter order.
+     *
+     * @param profiles    combined draft or persisted profile list
+     * @param targetScope desired persistence scope
+     * @return immutable list of profiles bound to {@code targetScope}
+     */
+    public static List<StvnRegistryProfile> partitionByScope(
+        List<StvnRegistryProfile> profiles,
+        ProfileScope targetScope
+    ) {
+        List<StvnRegistryProfile> filtered = new ArrayList<>();
+        for (StvnRegistryProfile profile : profiles) {
+            if (profile.scope() == targetScope) {
+                filtered.add(profile);
+            }
+        }
+        return List.copyOf(filtered);
+    }
+
+    /**
+     * Resolves the effective active {@link StvnRegistryProfile} across an in-memory combined draft
+     * profile list (such as {@code StvnRegistrySettingsConfigurable}'s table rows), ignoring rows
+     * whose identifier is currently blank and applying the canonical three-tier fallback order
+     * (explicit {@code requestedActiveProfileId} -> first {@link ProfileScope#PROJECT_SHARED}
+     * profile -> {@code local-sandbox} -> first remaining profile).
+     *
+     * @param combinedProfiles         combined draft profiles across scopes
+     * @param requestedActiveProfileId explicit workspace or draft active profile ID (may be empty)
+     * @return resolved active {@link StvnRegistryProfile}, or empty when zero non-blank profiles exist
+     */
+    public static Optional<StvnRegistryProfile> resolveEffectiveDraftActiveProfile(
+        List<StvnRegistryProfile> combinedProfiles,
+        String requestedActiveProfileId
+    ) {
+        List<StvnRegistryProfile> nonBlank = new ArrayList<>(combinedProfiles.size());
+        for (StvnRegistryProfile candidate : combinedProfiles) {
+            if (!candidate.id().isEmpty()) {
+                nonBlank.add(candidate);
+            }
+        }
+        return resolveActiveProfile(
+            partitionByScope(nonBlank, ProfileScope.PROJECT_SHARED),
+            partitionByScope(nonBlank, ProfileScope.IDE_APPLICATION),
+            requestedActiveProfileId
+        );
+    }
+
     private static String normalizeEndpointKey(String rawUrl) {
         String trimmed = rawUrl.trim();
         while (trimmed.endsWith("/")) {

@@ -696,11 +696,9 @@ public final class StvnRepositoryNotificationHelper {
         DomainForbiddenError error,
         Optional<Runnable> reviewAndRetryAction
     ) {
-        String html = "Principal <code>" + StringUtil.escapeXmlEntities(error.principalId())
-            + "</code> is not authorized to publish domain <code>"
-            + StringUtil.escapeXmlEntities(error.attemptedDomain())
-            + "</code>: "
-            + StringUtil.escapeXmlEntities(error.message());
+        String html = StringUtil.escapeXmlEntities(
+            StvnRepositoryErrorFormatter.formatDomainForbidden(error)
+        );
         List<AnAction> actions = new ArrayList<>(2);
         reviewAndRetryAction.ifPresent(retry -> actions.add(
             NotificationAction.createSimple(

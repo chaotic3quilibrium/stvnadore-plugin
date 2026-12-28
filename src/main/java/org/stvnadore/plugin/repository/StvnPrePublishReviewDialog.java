@@ -23,6 +23,7 @@ import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.plugin.StvnBundle;
 import org.stvnadore.plugin.StvnFileType;
@@ -50,10 +51,16 @@ import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.plaf.TextUI;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.text.View;
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Insets;
 import java.awt.datatransfer.StringSelection;
 import java.util.ArrayList;
 import java.util.List;
@@ -77,6 +84,10 @@ import java.util.function.BooleanSupplier;
  */
 @NullMarked
 public final class StvnPrePublishReviewDialog extends DialogWrapper {
+
+    private static final int PROFILE_COMBO_MIN_WIDTH_PX = 420;
+    private static final int SUPERSEDES_COMBO_MIN_WIDTH_PX = 520;
+    private static final int SUBMISSION_ERROR_BOUNDED_WIDTH_PX = 520;
 
     private record InlineDiffTarget(String remoteSchemaName, String remoteCasHash) {
     }
@@ -174,7 +185,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
     private boolean previewExpanded;
 
     private final JBCheckBox productionConfirmCheckBox = new JBCheckBox();
-    private final JBLabel submissionErrorLabel = new JBLabel();
+    private final WrappingErrorTextArea submissionErrorArea = new WrappingErrorTextArea();
 
     /**
      * Constructs a {@link StvnPrePublishReviewDialog} for {@code artifact}.
@@ -222,7 +233,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
 
         configureComponents(mergedProfiles, initialSupersedesCasHash);
         init();
-        onProfileSelectionChanged(shouldRunAutomaticAsyncProbes());
+        onProfileSelectionChanged(shouldRunAutomaticAsyncProbes(), false);
     }
 
     @Override
@@ -238,6 +249,10 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         JPanel casRow = new JPanel(new BorderLayout(JBUI.scale(8), 0));
         casRow.add(casHashValueLabel, BorderLayout.CENTER);
         casRow.add(copyCasButton, BorderLayout.EAST);
+
+        JPanel supersedesRow = new JPanel(new BorderLayout());
+        supersedesRow.setOpaque(false);
+        supersedesRow.add(supersedesCombo, BorderLayout.CENTER);
 
         JPanel dryRunRow = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
         dryRunRow.add(dryRunStatusLabel);
@@ -266,7 +281,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
             .addLabeledComponent(StvnBundle.message("stvn.registry.publish.review.cas.label"), casRow, 1, false)
             .addLabeledComponent(
                 StvnBundle.message("stvn.registry.publish.review.supersedes.label"),
-                supersedesCombo,
+                supersedesRow,
                 1,
                 false
             )
@@ -310,11 +325,9 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         footerPanel.setLayout(new BoxLayout(footerPanel, BoxLayout.Y_AXIS));
         footerPanel.setBorder(JBUI.Borders.emptyTop(10));
         productionConfirmCheckBox.setAlignmentX(0.0f);
-        submissionErrorLabel.setForeground(JBColor.RED);
-        submissionErrorLabel.setVisible(false);
-        submissionErrorLabel.setAlignmentX(0.0f);
+        submissionErrorArea.setAlignmentX(0.0f);
         footerPanel.add(productionConfirmCheckBox);
-        footerPanel.add(submissionErrorLabel);
+        footerPanel.add(submissionErrorArea);
         footerPanel.setAlignmentX(0.0f);
         root.add(footerPanel);
 
@@ -367,7 +380,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
             StvnRegistryProfile candidate = profileCombo.getItemAt(i);
             if (candidate.id().equalsIgnoreCase(profileId.trim())) {
                 profileCombo.setSelectedIndex(i);
-                onProfileSelectionChanged(runAsyncProbe);
+                onProfileSelectionChanged(runAsyncProbe, true);
                 return true;
             }
         }
@@ -501,6 +514,44 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
     }
 
     /**
+     * Returns the preferred pixel width of the {@code Supersedes CAS Hash (optional):} selector.
+     *
+     * @return preferred width in pixels
+     */
+    public int getSupersedesComboPreferredWidth() {
+        return supersedesCombo.getPreferredSize().width;
+    }
+
+    /**
+     * Returns the laid-out pixel width of the {@code Supersedes CAS Hash (optional):} selector.
+     *
+     * @return actual laid-out width in pixels
+     */
+    public int getSupersedesComboActualWidth() {
+        return supersedesCombo.getWidth();
+    }
+
+    /**
+     * Returns the font family configured on the editable {@code Supersedes CAS Hash (optional):} editor.
+     *
+     * @return editor font family name
+     */
+    public String getSupersedesEditorFontFamily() {
+        return ComponentEditorAccess.getEditorFontFamily(supersedesCombo);
+    }
+
+    /**
+     * Recursively lays out the dialog content hierarchy at {@code (width, height)} for deterministic
+     * headless layout verification.
+     *
+     * @param width  target container width in pixels
+     * @param height target container height in pixels
+     */
+    public void layoutDialogForTest(int width, int height) {
+        ComponentEditorAccess.layoutHierarchyForTest(supersedesCombo, width, height);
+    }
+
+    /**
      * Returns the raw text currently present in the {@code Supersedes CAS Hash} field.
      *
      * @return raw editor text
@@ -582,8 +633,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
             artifact
         );
         if (outcome instanceof RemoteCasDiffOutcome.Failed failed) {
-            submissionErrorLabel.setText(failed.errorMessage());
-            submissionErrorLabel.setVisible(true);
+            showSubmissionError(failed.errorMessage());
         }
         return Optional.of(outcome);
     }
@@ -631,7 +681,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
      * @return submission error message
      */
     public String getSubmissionErrorText() {
-        return submissionErrorLabel.isVisible() ? submissionErrorLabel.getText() : "";
+        return submissionErrorArea.isVisible() ? submissionErrorArea.getText() : "";
     }
 
     /**
@@ -703,8 +753,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
      * @return optional {@link PublishOutcome} (empty if disabled, missing token, cancelled, or locked)
      */
     public Optional<PublishOutcome> executePublishNow() {
-        submissionErrorLabel.setText("");
-        submissionErrorLabel.setVisible(false);
+        clearSubmissionError();
 
         updatePublishButtonGate();
         if (!isPublishActionEnabled()) {
@@ -715,13 +764,13 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
             return Optional.empty();
         }
         StvnRegistryProfile profile = profileOpt.get();
+        StvnWorkspaceRegistryState.getInstance(project).setActiveProfileId(profile.id());
         StvnRegistryCredentialStore credentialStore = profileManager.credentialStore();
 
         if (profile.authMode() == AuthMode.API_TOKEN
                 && credentialStore.getBearerToken(profile.id()).isEmpty()) {
             String missingTokenMsg = StvnBundle.message("stvn.registry.publish.missing.token.body", profile.name());
-            submissionErrorLabel.setText(missingTokenMsg);
-            submissionErrorLabel.setVisible(true);
+            showSubmissionError(missingTokenMsg);
             return Optional.empty();
         }
 
@@ -735,7 +784,6 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
             return Optional.empty();
         }
 
-        StvnWorkspaceRegistryState.getInstance(project).setActiveProfileId(profile.id());
         PublishOptions liveOptions = PublishOptions.of(
             Optional.of(artifact.casHash()),
             validatedSupersedesCas,
@@ -824,38 +872,24 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
                     artifact.publishableSource(),
                     diagnostics
                 );
-                submissionErrorLabel.setText(formatted);
-                submissionErrorLabel.setVisible(true);
+                showSubmissionError(formatted);
             }
-            case PublishOutcome.AuthenticationFailed(var message) -> {
-                submissionErrorLabel.setText(message);
-                submissionErrorLabel.setVisible(true);
-            }
-            case PublishOutcome.DomainForbidden(var domainErr) -> {
-                submissionErrorLabel.setText(
-                    "Principal '" + domainErr.principalId() + "' is not authorized to publish domain '"
-                        + domainErr.attemptedDomain() + "': " + domainErr.message()
-                );
-                submissionErrorLabel.setVisible(true);
-            }
-            case PublishOutcome.InsecureTransportBlocked(var url) -> {
-                submissionErrorLabel.setText(
+            case PublishOutcome.AuthenticationFailed(var message) ->
+                showSubmissionError(StvnRepositoryErrorFormatter.formatAuthenticationFailure(message));
+            case PublishOutcome.DomainForbidden(var domainErr) ->
+                showSubmissionError(StvnRepositoryErrorFormatter.formatDomainForbidden(domainErr));
+            case PublishOutcome.InsecureTransportBlocked(var url) ->
+                showSubmissionError(
                     StvnBundle.message("stvn.registry.settings.test.insecure.blocked", url)
                 );
-                submissionErrorLabel.setVisible(true);
-            }
-            case PublishOutcome.ServerStorageFailure(var status, var message) -> {
-                submissionErrorLabel.setText(
-                    "Registry storage unavailable (HTTP " + status + "): " + message
+            case PublishOutcome.ServerStorageFailure(var status, var message) ->
+                showSubmissionError(
+                    StvnRepositoryErrorFormatter.formatServerStorageFailure(status, message)
                 );
-                submissionErrorLabel.setVisible(true);
-            }
-            case PublishOutcome.TransportFailure(var endpoint, var reason) -> {
-                submissionErrorLabel.setText(
-                    StvnBundle.message("stvn.registry.settings.test.unreachable", endpoint, reason)
+            case PublishOutcome.TransportFailure(var endpoint, var reason) ->
+                showSubmissionError(
+                    StvnRepositoryErrorFormatter.formatTransportFailure(endpoint, reason)
                 );
-                submissionErrorLabel.setVisible(true);
-            }
             case PublishOutcome.DryRunReady(var ignored) -> {
                 // Live publish options explicitly pass dryRun = false
             }
@@ -867,6 +901,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         List<StvnRegistryProfile> mergedProfiles,
         Optional<String> initialSupersedesCasHash
     ) {
+        profileCombo.setMinimumAndPreferredWidth(JBUI.scale(PROFILE_COMBO_MIN_WIDTH_PX));
         profileCombo.setRenderer(SimpleListCellRenderer.create("", profile ->
             profile.name() + " [" + StvnBundle.message(profile.tier().bundleKey()) + "] \u2014 " + profile.baseUrl()
         ));
@@ -879,7 +914,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
                 }
             }
         });
-        profileCombo.addActionListener(e -> onProfileSelectionChanged(shouldRunAutomaticAsyncProbes()));
+        profileCombo.addActionListener(e -> onProfileSelectionChanged(shouldRunAutomaticAsyncProbes(), true));
 
         Font monoFont = new Font(Font.MONOSPACED, Font.PLAIN, JBUI.scaleFontSize(12.0f));
         schemaNameValueLabel.setText(artifact.canonicalSchemaName());
@@ -898,6 +933,9 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         copyCasButton.addActionListener(e -> executeCopyCasHashNow());
 
         supersedesCombo.setEditable(true);
+        supersedesCombo.setMinimumAndPreferredWidth(JBUI.scale(SUPERSEDES_COMBO_MIN_WIDTH_PX));
+        supersedesCombo.setFont(monoFont);
+        ComponentEditorAccess.configureEditorFont(supersedesCombo, monoFont);
         supersedesComboModel.addElement("");
         initialSupersedesCasHash.ifPresent(preFill -> {
             supersedesComboModel.addElement(preFill);
@@ -974,10 +1012,9 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         productionConfirmCheckBox.addActionListener(e -> updatePublishButtonGate());
     }
 
-    private void onProfileSelectionChanged(boolean triggerAsyncProbe) {
+    private void onProfileSelectionChanged(boolean triggerAsyncProbe, boolean persistWorkspaceSelection) {
         productionConfirmCheckBox.setSelected(false);
-        submissionErrorLabel.setText("");
-        submissionErrorLabel.setVisible(false);
+        clearSubmissionError();
         inlineConflictTarget = Optional.empty();
         inlineCompareRemoteButton.setVisible(false);
         probeGeneration.incrementAndGet();
@@ -985,7 +1022,9 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         Optional<StvnRegistryProfile> selectedOpt = getSelectedProfile();
         if (selectedOpt.isPresent()) {
             StvnRegistryProfile selected = selectedOpt.get();
-            StvnWorkspaceRegistryState.getInstance(project).setActiveProfileId(selected.id());
+            if (persistWorkspaceSelection) {
+                StvnWorkspaceRegistryState.getInstance(project).setActiveProfileId(selected.id());
+            }
             String tierText = StvnBundle.message(selected.tier().bundleKey());
             environmentBadgeLabel.setText(
                 "[" + tierText + "] " + selected.authMode().name()
@@ -1099,6 +1138,7 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         inlineConflictTarget = Optional.empty();
         inlineCompareRemoteButton.setVisible(false);
         inlineCompareRemoteButton.setEnabled(false);
+        ComponentEditorAccess.clearToolTipText(dryRunStatusLabel);
 
         switch (snapshot.dryRunOutcome()) {
             case PublishOutcome.DryRunReady(var verdict) ->
@@ -1129,12 +1169,24 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
                 inlineCompareRemoteButton.setVisible(true);
                 inlineCompareRemoteButton.setEnabled(true);
             }
-            case PublishOutcome.AuthenticationFailed(var ignoredMsg) ->
+            case PublishOutcome.AuthenticationFailed(var authMsg) -> {
                 dryRunStatusLabel.setText(StvnBundle.message("stvn.registry.publish.review.dryrun.auth"));
-            case PublishOutcome.DomainForbidden(var ignoredErr) ->
+                dryRunStatusLabel.setToolTipText(
+                    StvnRepositoryErrorFormatter.formatAuthenticationFailure(authMsg)
+                );
+            }
+            case PublishOutcome.DomainForbidden(var domainErr) -> {
                 dryRunStatusLabel.setText(StvnBundle.message("stvn.registry.publish.review.dryrun.auth"));
-            case PublishOutcome.InsecureTransportBlocked(var ignoredUrl) ->
+                dryRunStatusLabel.setToolTipText(
+                    StvnRepositoryErrorFormatter.formatDomainForbidden(domainErr)
+                );
+            }
+            case PublishOutcome.InsecureTransportBlocked(var url) -> {
                 dryRunStatusLabel.setText(StvnBundle.message("stvn.registry.publish.review.dryrun.auth"));
+                dryRunStatusLabel.setToolTipText(
+                    StvnBundle.message("stvn.registry.settings.test.insecure.blocked", url)
+                );
+            }
             case PublishOutcome.ValidationRejected(var diagnostics) -> {
                 dryRunStatusLabel.setText(StvnBundle.message("stvn.registry.publish.review.dryrun.rejected"));
                 dryRunStatusLabel.setToolTipText(
@@ -1225,16 +1277,119 @@ public final class StvnPrePublishReviewDialog extends DialogWrapper {
         }
     }
 
+    private void showSubmissionError(String plainErrorMessage) {
+        String trimmed = plainErrorMessage.trim();
+        if (trimmed.isEmpty()) {
+            clearSubmissionError();
+            return;
+        }
+        submissionErrorArea.setText(trimmed);
+        submissionErrorArea.setVisible(true);
+        submissionErrorArea.revalidate();
+        submissionErrorArea.repaint();
+    }
+
+    private void clearSubmissionError() {
+        submissionErrorArea.setText("");
+        submissionErrorArea.setVisible(false);
+        submissionErrorArea.revalidate();
+        submissionErrorArea.repaint();
+    }
+
     private static boolean shouldRunAutomaticAsyncProbes() {
         Application app = ApplicationManager.getApplication();
         return app != null && !app.isUnitTestMode();
     }
 
+    @NullUnmarked
+    private static final class WrappingErrorTextArea extends JBTextArea {
+        WrappingErrorTextArea() {
+            super(1, 0);
+            setEditable(false);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setOpaque(false);
+            setFocusable(false);
+            setFont(JBUI.Fonts.label());
+            setForeground(JBColor.RED);
+            setBorder(JBUI.Borders.empty(4, 0, 0, 0));
+            setVisible(false);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int boundedWidth = JBUI.scale(SUBMISSION_ERROR_BOUNDED_WIDTH_PX);
+            int wrapWidth = getWidth() > 0 ? getWidth() : boundedWidth;
+            Insets insets = getInsets();
+            int contentWidth = Math.max(1, wrapWidth - insets.left - insets.right);
+            TextUI textUi = getUI();
+            View rootView = textUi != null ? textUi.getRootView(this) : null;
+            if (rootView != null) {
+                rootView.setSize((float) contentWidth, Float.MAX_VALUE);
+                int prefHeight = (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS))
+                    + insets.top + insets.bottom;
+                return new Dimension(boundedWidth, Math.max(JBUI.scale(22), prefHeight));
+            }
+            Dimension base = super.getPreferredSize();
+            return new Dimension(boundedWidth, base.height);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(JBUI.scale(200), pref.height);
+        }
+    }
+
     /**
-     * Tier 2 Swing boundary isolating nullable editable {@link ComboBox} editor component lookups.
+     * Tier 2 Swing boundary isolating nullable editable {@link ComboBox} editor component lookups
+     * and {@code null}-argument Swing tooltip unregistration.
      */
+    @NullUnmarked
     private static final class ComponentEditorAccess {
         private ComponentEditorAccess() {
+        }
+
+        static void clearToolTipText(JComponent component) {
+            component.setToolTipText(null);
+        }
+
+        static void layoutHierarchyForTest(JComponent target, int width, int height) {
+            Container top = target.getParent();
+            if (top == null) {
+                target.setBounds(0, 0, width, height);
+                target.doLayout();
+                return;
+            }
+            while (top.getParent() != null) {
+                top = top.getParent();
+            }
+            top.setBounds(0, 0, width, height);
+            layoutContainerRecursively(top);
+        }
+
+        private static void layoutContainerRecursively(Container container) {
+            container.doLayout();
+            for (Component child : container.getComponents()) {
+                if (child instanceof Container childContainer) {
+                    layoutContainerRecursively(childContainer);
+                }
+            }
+        }
+
+        static void configureEditorFont(ComboBox<String> comboBox, Font font) {
+            if (comboBox.getEditor() != null && comboBox.getEditor().getEditorComponent() != null) {
+                comboBox.getEditor().getEditorComponent().setFont(font);
+            }
+        }
+
+        static String getEditorFontFamily(ComboBox<String> comboBox) {
+            if (comboBox.getEditor() != null
+                    && comboBox.getEditor().getEditorComponent() != null
+                    && comboBox.getEditor().getEditorComponent().getFont() != null) {
+                return comboBox.getEditor().getEditorComponent().getFont().getFamily();
+            }
+            return comboBox.getFont() != null ? comboBox.getFont().getFamily() : "";
         }
 
         static String getComboEditorText(ComboBox<String> comboBox) {

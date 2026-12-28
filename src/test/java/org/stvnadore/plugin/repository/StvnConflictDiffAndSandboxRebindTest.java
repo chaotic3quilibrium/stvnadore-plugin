@@ -30,6 +30,7 @@ import org.stvnadore.repository.protocol.AliasConflictDetail;
 import org.stvnadore.repository.protocol.AuthMode;
 import org.stvnadore.repository.protocol.ConflictError;
 import org.stvnadore.repository.protocol.ConflictKind;
+import org.stvnadore.repository.protocol.DomainForbiddenError;
 import org.stvnadore.repository.protocol.RepoErrorEnvelope;
 import org.stvnadore.repository.protocol.SandboxRebindReceipt;
 import org.stvnadore.repository.protocol.SchemaCatalogEntry;
@@ -488,6 +489,98 @@ public final class StvnConflictDiffAndSandboxRebindTest extends BasePlatformTest
                 assertTrue(FileEditorManager.getInstance(getProject()).isFileOpen(localAuthVf));
             } finally {
                 Disposer.dispose(localNavDialog.getDisposable());
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Verifies Phase 5D Finding 5 on {@link StvnConflictResolutionDialog}: when a
+     * {@code LOCAL_SANDBOX} {@code If-Match-CAS} rebind receives {@code HTTP 403 DomainForbidden},
+     * the inline error banner displays a single non-duplicated Simplified Technical English sentence.
+     *
+     * @throws Exception if loopback Pure-STVN server startup fails
+     */
+    public void testSandboxRebindDomainForbiddenEmitsNonDuplicatedSteBanner() throws Exception {
+        String billingDraftSource = """
+            {
+              :meta {
+                #name "invoices"
+                #domain "billing"
+                #kind #DEFS
+              }
+              :defs {
+                :InvoiceTotal { #unsigned #size 64 } :Int
+              }
+            }
+            """;
+        VirtualFile candidateVf = myFixture.addFileToProject("rebind_403/invoices.billing.stvn_d", billingDraftSource)
+            .getVirtualFile();
+        PreparedSchemaArtifact localArt = evaluateReadyArtifact(candidateVf);
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/api/v1/sandbox/schemas/", exchange -> {
+                DomainForbiddenError err = new DomainForbiddenError(
+                    "jim-publisher",
+                    "billing",
+                    List.of("commerce", "gaming"),
+                    "Principal 'jim-publisher' is not authorized to rebind sandbox schemas in domain 'billing'."
+                );
+                respondStvnBinary(
+                    exchange,
+                    403,
+                    RepoApiWireCodec.encodeErrorEnvelopeBinary(new RepoErrorEnvelope.DomainForbidden(err))
+                );
+            });
+            server.start();
+            int port = server.getAddress().getPort();
+
+            StvnRegistryProfile sandboxProfile = new StvnRegistryProfile(
+                "local-sandbox",
+                "Local Sandbox",
+                ProfileScope.IDE_APPLICATION,
+                ProfileEnvironmentTier.LOCAL_SANDBOX,
+                "http://127.0.0.1:" + port,
+                AuthMode.NONE,
+                Optional.empty(),
+                3_000,
+                5_000
+            );
+            SchemaConflictDetail conflict = new SchemaConflictDetail(
+                ConflictKind.SCHEMA_CONFLICT,
+                "invoices.billing.stvn_d",
+                "billing",
+                "a".repeat(64),
+                OffsetDateTime.of(2026, 12, 24, 18, 0, 0, 0, ZoneOffset.UTC),
+                localArt.canonicalSchemaName(),
+                localArt.casHash()
+            );
+
+            StvnRegistryProfileManager manager = StvnRegistryProfileManager.getInstance(getProject());
+            StvnPublishWorkflowCoordinator coordinator = StvnPublishWorkflowCoordinator.getInstance(getProject());
+            StvnConflictResolutionDialog dialog = new StvnConflictResolutionDialog(
+                getProject(),
+                localArt,
+                sandboxProfile,
+                manager.credentialStore(),
+                Optional.empty(),
+                new SealedConflictState.RightSchema(conflict),
+                coordinator.inFlightGuard(),
+                ignored -> {
+                }
+            );
+            try {
+                Optional<SandboxRebindOutcome> outcomeOpt = dialog.executeSandboxRebindNow();
+                assertTrue(outcomeOpt.isPresent());
+                assertInstanceOf(outcomeOpt.get(), SandboxRebindOutcome.DomainForbidden.class);
+                assertEquals(
+                    "Principal 'jim-publisher' is not authorized to rebind sandbox schemas in domain 'billing'.",
+                    dialog.getInlineErrorBannerText()
+                );
+            } finally {
+                Disposer.dispose(dialog.getDisposable());
             }
         } finally {
             server.stop(0);
