@@ -1819,7 +1819,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
                 String bareLocal = localName.startsWith(StvnVocabulary.SIGIL_TYPIC) ? localName.substring(1) : localName;
                 return pkgText + "/" + bareLocal;
             }
-            if (td.getContainingFile() != null && StvnPreludeBridge.isPreludeFile(td.getContainingFile())) {
+            if (td.getContainingFile() != null && StvnPreludeBridge.isSystemReadOnlySchemaFile(td.getContainingFile())) {
                 String pPkg = StvnPreludeBridge.getPreludePackagePath(td);
                 String bareLocal = localName.startsWith(StvnVocabulary.SIGIL_TYPIC) ? localName.substring(1) : localName;
                 return pPkg + "/" + bareLocal;
@@ -2520,6 +2520,16 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
             var preludeDef = StvnPreludeBridge.resolvePreludeTypeDefinition(alias.getProject(), remoteName);
             if (preludeDef != null) {
                 return buildTargetDocumentation(preludeDef, originalElement);
+            }
+            return null;
+        }
+        if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiPackageTarget(targetNamespace)
+                || org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiSymbolFqni(remoteName)) {
+            var bareRemote = remoteName.startsWith(StvnVocabulary.SIGIL_TYPIC) ? remoteName.substring(1) : remoteName;
+            var repoFqni = remoteName.contains("/") ? remoteName : (targetNamespace + "/" + bareRemote);
+            var repoDef = StvnPreludeBridge.resolveRepoApiTypeDefinition(alias.getProject(), repoFqni);
+            if (repoDef != null) {
+                return buildTargetDocumentation(repoDef, originalElement);
             }
             return null;
         }
@@ -5071,6 +5081,7 @@ public final class StvnDocumentationProvider implements DocumentationProvider {
         PsiFile file = strLit.getContainingFile();
         String fileName = file != null ? file.getName() : "";
         boolean isSystemFile = file != null && (StvnPreludeBridge.isPreludeFile(file)
+            || StvnPreludeBridge.isReadOnlySyntheticSystemFile(file)
             || fileName.contains(".stvn_core.")
             || fileName.contains(".stvn_ir.")
             || fileName.contains(".stvn_cas."));

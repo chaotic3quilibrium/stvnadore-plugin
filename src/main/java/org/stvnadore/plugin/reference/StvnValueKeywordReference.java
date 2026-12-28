@@ -98,8 +98,10 @@ public final class StvnValueKeywordReference extends PsiReferenceBase<PsiElement
             return manager.areElementsEquivalent(resolved, alias.getNameIdentifier());
         }
         if (resolved.getContainingFile() != null && element.getContainingFile() != null
-            && StvnPreludeBridge.isPreludeFile(resolved.getContainingFile())
-            && StvnPreludeBridge.isPreludeFile(element.getContainingFile())) {
+            && ((StvnPreludeBridge.isPreludeFile(resolved.getContainingFile())
+                && StvnPreludeBridge.isPreludeFile(element.getContainingFile()))
+                || (StvnPreludeBridge.isRepoApiFile(resolved.getContainingFile())
+                && StvnPreludeBridge.isRepoApiFile(element.getContainingFile())))) {
             String resolvedText = (resolved instanceof ValueKeyword vk) ? vk.getText()
                 : (resolved instanceof ConstantDefinition cd && cd.getValueKeyword() != null ? cd.getValueKeyword().getText() : null);
             String elemText = (element instanceof ValueKeyword vk) ? vk.getText()
@@ -381,6 +383,28 @@ public final class StvnValueKeywordReference extends PsiReferenceBase<PsiElement
     ) {
         if (!visited.add(file)) {
             return null;
+        }
+        if (org.stvnadore.core.stdlib.StvnRepoApi.isRepoApiPackageTarget(pkgPrefix)
+                && !StvnPreludeBridge.isRepoApiFile(file)) {
+            return findStrippedEnumVariantInPackage(
+                StvnPreludeBridge.getRepoApiFile(file.getProject()),
+                pkgPrefix,
+                tokenText,
+                localEvictingTypeNames,
+                renamedLhs,
+                visited
+            );
+        }
+        if (org.stvnadore.core.stdlib.StvnPrelude.isPreludePackageTarget(pkgPrefix)
+                && !StvnPreludeBridge.isPreludeFile(file)) {
+            return findStrippedEnumVariantInPackage(
+                StvnPreludeBridge.getPreludeFile(file.getProject()),
+                pkgPrefix,
+                tokenText,
+                localEvictingTypeNames,
+                renamedLhs,
+                visited
+            );
         }
         for (var pkg : PsiTreeUtil.findChildrenOfType(file, org.stvnadore.psi.PackageEnclosure.class)) {
             if (org.stvnadore.plugin.util.StvnMetaTemplateUtil.isInSecondaryRootSection(pkg)

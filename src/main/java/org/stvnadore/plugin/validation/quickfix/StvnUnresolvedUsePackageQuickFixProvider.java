@@ -248,7 +248,7 @@ public final class StvnUnresolvedUsePackageQuickFixProvider {
             String candNormPath = entry.getKey();
             VirtualFile candVf = entry.getValue();
             PsiFile candPsi = psiManager.findFile(candVf);
-            if (candPsi == null || candPsi == originHost || StvnPreludeBridge.isPreludeFile(candPsi)) {
+            if (candPsi == null || candPsi == originHost || StvnPreludeBridge.isSystemReadOnlySchemaFile(candPsi)) {
                 continue;
             }
             String rawRelPath = StvnSchemaIndexHelper.computeRelativeIncludePath(originHost, candPsi);

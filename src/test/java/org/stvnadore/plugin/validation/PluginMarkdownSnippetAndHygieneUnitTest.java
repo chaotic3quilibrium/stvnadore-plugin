@@ -70,7 +70,8 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
             + "|TimeEpoch(?:S|Ms|Us|Ns)\\b|Map[E]ntry\\b|Prod[u]ct\\b)"
             + "|\\B#(?:unit|stric[t]|nonEmpt[y]|deprecate[d])\\b"
             + "|\"\"\"->|:org/stvnadore/prelude/(?:Uuid|Sha256|Email)\\b"
-            + "|2\\.0\\.0-SNAPSHOT|2\\.0\\.0-PROPOSAL|RFC Proposal|\\b2/62\\b|MCT\\s*§"
+            + "|[0-9]+\\.[0-9]+\\.[0-9]+-SNAPSHOT|2\\.0\\.0-PROPOSAL|RFC Proposal|\\b2/62\\b|MCT\\s*§"
+            + "|application/vnd\\.stvn"
             + "|\\b(?:StvnFlattenWorkspaceAction|StvnStringCapacity[U]tils|DEFAULT_UNBOUNDED_[S]TRING_CAPACITY"
             + "|StvnCanonicalDefinitionsResolver|openSelfDescribingBinary|StvnProd[u]ct|KW_MAP_[E]NTRY"
             + "|ERR_UNFENCED_BLOCK_[S]TRING_PROHIBITED)\\b"
@@ -265,7 +266,7 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
             }
         }
 
-        assertEquals(14, positiveCount, "Expected 14 positive ```stvn snippets across ij_stvnadore_plugin Markdown files");
+        assertEquals(16, positiveCount, "Expected 16 positive ```stvn snippets across ij_stvnadore_plugin Markdown files");
         assertEquals(3, negativeCount, "Expected 3 negative ```stvn snippets across ij_stvnadore_plugin Markdown files");
         assertTrue(failures.isEmpty(), "Plugin Markdown STVN snippet compilation failures:\n" + String.join("\n", failures));
     }
@@ -312,13 +313,13 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
             }
         }
 
-        assertEquals(31, totalMermaidBlocks, "Expected 31 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
+        assertEquals(34, totalMermaidBlocks, "Expected 34 Mermaid diagrams across ij_stvnadore_plugin Markdown files");
         assertTrue(violations.isEmpty(), "Markdown prose/Mermaid hygiene violations:\n" + String.join("\n", violations));
     }
 
     @Test
-    @DisplayName("GATE-MD-05: META-INF/plugin.xml 2.0.0 GA registration counts (30 inspections, 15 intentions, 16 actions) and US-PUB-00 unregistration match docs")
-    void testPluginXmlRegistrationParityAndUsPub00() throws IOException {
+    @DisplayName("GATE-MD-05: META-INF/plugin.xml 2.1.0 registration counts (30 inspections, 15 intentions, 19 actions) and Phase 5A/5B/5C registry surface match docs")
+    void testPluginXmlRegistrationParityAndPhase5ARegistrySurface() throws IOException {
         Path pluginXmlPath = REPO_ROOT.resolve("src/main/resources/META-INF/plugin.xml");
         assertTrue(Files.exists(pluginXmlPath), "Missing META-INF/plugin.xml");
         String pluginXml = Files.readString(pluginXmlPath, StandardCharsets.UTF_8)
@@ -335,25 +336,49 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
         long groupCount = Pattern.compile("<group\\b").matcher(actionsBody).results().count();
         long actionCount = Pattern.compile("<action\\b").matcher(actionsBody).results().count();
         assertEquals(4L, groupCount, "Expected 4 <group> menus inside <actions> in plugin.xml");
-        assertEquals(12L, actionCount, "Expected 12 <action> commands inside <actions> in plugin.xml");
-        assertEquals(16L, groupCount + actionCount, "Expected 16 active <group> + <action> entries inside <actions>");
+        assertEquals(15L, actionCount, "Expected 15 <action> commands inside <actions> in plugin.xml");
+        assertEquals(19L, groupCount + actionCount, "Expected 19 active <group> + <action> entries inside <actions>");
 
-        assertFalse(
-            pluginXml.contains("PublishSchemaAction"),
-            "US-PUB-00: PublishSchemaAction must remain unregistered in 2.0.0 GA plugin.xml"
+        assertTrue(
+            pluginXml.contains("Stvn.PublishSchemaToRepository")
+                && pluginXml.contains("PublishSchemaAction")
+                && pluginXml.contains("Publish Schema to Repository...")
+                && pluginXml.contains("Stvn.EvolveSchemaNominalEpoch")
+                && pluginXml.contains("EvolveSchemaNominalEpochAction")
+                && pluginXml.contains("Evolve Schema to Next Nominal Epoch...")
+                && pluginXml.contains("Stvn.BrowseRemoteSchemaRegistry")
+                && pluginXml.contains("BrowseRemoteSchemaRegistryAction")
+                && pluginXml.contains("Browse Remote Schema Registry..."),
+            "Phase 5A/5B/5C: PublishSchemaAction, EvolveSchemaNominalEpochAction, and BrowseRemoteSchemaRegistryAction must be registered in plugin.xml"
+        );
+        assertTrue(
+            pluginXml.contains("StvnApplicationRegistries")
+                && pluginXml.contains("StvnProjectRegistries")
+                && pluginXml.contains("StvnWorkspaceRegistryState")
+                && pluginXml.contains("StvnPendingLineageService")
+                && pluginXml.contains("StvnRegistrySettingsConfigurable")
+                && pluginXml.contains("STVN Schema Registry"),
+            "Phase 5A/5B: Three-Tier Registry Settings services, pending lineage service, configurable, and notification group must be registered"
         );
         assertFalse(
             pluginXml.contains("StvnRepositorySettings"),
-            "US-PUB-00: StvnRepositorySettings / StvnRepositorySettingsConfigurable must remain unregistered in 2.0.0 GA plugin.xml"
+            "Retired pre-GA StvnRepositorySettings / StvnRepositorySettingsConfigurable must remain permanently absent"
+        );
+        assertFalse(
+            pluginXml.contains("STVN Repository Group"),
+            "Retired pre-GA 'STVN Repository Group' notification group must remain permanently absent"
         );
 
         String readme = Files.readString(REPO_ROOT.resolve("README.md"), StandardCharsets.UTF_8);
         assertTrue(
             readme.contains("**30** `<localInspection>`")
                 && readme.contains("**15** `<intentionAction>`")
-                && readme.contains("**16** active `<actions>`")
-                && readme.contains("US-PUB-00"),
-            "README.md must document 30 <localInspection>, 15 <intentionAction>, 16 active <actions>, and US-PUB-00"
+                && readme.contains("**19** active `<actions>`")
+                && readme.contains("Stvn.PublishSchemaToRepository")
+                && readme.contains("Stvn.EvolveSchemaNominalEpoch")
+                && readme.contains("Stvn.BrowseRemoteSchemaRegistry")
+                && readme.contains("STVN Schema Registries"),
+            "README.md must document 30 <localInspection>, 15 <intentionAction>, 19 active <actions>, and Phase 5A/5B/5C registry surface"
         );
 
         String pluginSpec = Files.readString(
@@ -363,9 +388,11 @@ final class PluginMarkdownSnippetAndHygieneUnitTest {
         assertTrue(
             pluginSpec.contains("**30** `<localInspection>`")
                 && pluginSpec.contains("**15** `<intentionAction>`")
-                && pluginSpec.contains("**16** active `<actions>`")
-                && pluginSpec.contains("US-PUB-00"),
-            "STVN_PLUGIN_SPEC.md § 1.1 must document 30 <localInspection>, 15 <intentionAction>, 16 active <actions>, and US-PUB-00"
+                && pluginSpec.contains("**19** active `<actions>`")
+                && pluginSpec.contains("StvnPendingLineageService")
+                && pluginSpec.contains("StvnRemoteRegistryBrowserPopup")
+                && pluginSpec.contains("StvnRegistrySettingsConfigurable"),
+            "STVN_PLUGIN_SPEC.md § 1.1 must document 30 <localInspection>, 15 <intentionAction>, 19 active <actions>, and Phase 5A/5B/5C registry surface"
         );
     }
 

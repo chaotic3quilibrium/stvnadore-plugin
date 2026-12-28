@@ -657,6 +657,9 @@ public final class StvnStemMismatchInspection extends LocalInspectionTool {
     }
 
     public static boolean isSystemPreludeOrSubstrateFile(@NotNull PsiFile file) {
+        if (org.stvnadore.plugin.reference.StvnPreludeBridge.isReadOnlySyntheticSystemFile(file)) {
+            return true;
+        }
         var name = file.getName();
         if (name.contains(".stvn_core.") || name.contains(".stvn_ir.") || name.contains(".stvn_cas.")) {
             return true;

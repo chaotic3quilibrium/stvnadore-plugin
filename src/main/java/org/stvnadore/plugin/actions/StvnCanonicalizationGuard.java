@@ -22,6 +22,7 @@ import org.stvnadore.core.validation.DiagnosticBag;
 import org.stvnadore.plugin.ir.StvnCompiledDocumentCache;
 import org.stvnadore.plugin.psi.StvnPsiUtils;
 import org.stvnadore.plugin.reference.StvnConstantReference;
+import org.stvnadore.plugin.reference.StvnPreludeBridge;
 import org.stvnadore.plugin.reference.StvnTypeReference;
 import org.stvnadore.plugin.settings.StvnProjectSettings;
 import org.stvnadore.plugin.util.StvnMetaTemplateUtil;
@@ -306,6 +307,9 @@ public final class StvnCanonicalizationGuard {
             PsiFile file,
             @Nullable String formatLabel
     ) {
+        if (ReadAction.compute(() -> StvnPreludeBridge.isSystemReadOnlySchemaFile(file))) {
+            return false;
+        }
         List<DestructiveConstruct> constructs = detectDestructiveConstructs(file);
         lastDetectedConstructs = constructs;
         if (constructs.isEmpty()) {

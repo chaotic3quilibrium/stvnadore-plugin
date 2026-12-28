@@ -1,6 +1,6 @@
 # STVN IDE Authoring Guide & Feature Handbook
 
-- **Strongly Typed Value Notation (STVN 2.0.1) for IntelliJ Platform**
+- **Strongly Typed Value Notation (STVN 2.1.0) for IntelliJ Platform**
 - *An Authoritative, Example-Driven Guide for Software Engineers, Data Engineers, and System Architects*
 
 ---
@@ -47,6 +47,7 @@
     * [6.4 Enumerations & Subset Filter Facets (`#filterIncl`, `#filterExcl`)](#64-enumerations--subset-filter-facets-filterincl-filterexcl)
     * [6.5 Temporal Types: `:TimeEpoch` Scales & Tripartite `:DateTime` Modes](#65-temporal-types-timeepoch-scales--tripartite-datetime-modes)
     * [6.6 Two-Tier IEEE-754 & RFC 8259 JSON Standard Library Prelude](#66-two-tier-ieee-754--rfc-8259-json-standard-library-prelude)
+    * [6.7 Bundled `:org/stvnadore/repo/v1` Control-Plane Schema, Pre-Publish Review, `409` Diff, Nominal Epoch Evolution & Remote Browser](#67-bundled-orgstvnadorerepov1-control-plane-schema-pre-publish-review-409-diff-nominal-epoch-evolution--remote-browser)
   * [7. Keyboard Shortcut Quick Reference](#7-keyboard-shortcut-quick-reference)
 <!-- TOC -->
 
@@ -56,7 +57,7 @@
 
 ### 1.1 Mathematical Typing Meets IDE Ergonomics
 
-Strongly Typed Value Notation (STVN 2.0.1) is a deterministic, human-readable data serialization language and algebraic type system governed by Value-Oriented Programming (VOP). Every payload compilation unit (`.stvn` or `.stvn_i`) establishes a single-pass verified contract between its root metadata (`:meta`), optional definitions (`:defs`), root schema (`:type`), and data payload (`:body`).
+Strongly Typed Value Notation (STVN 2.1.0) is a deterministic, human-readable data serialization language and algebraic type system governed by Value-Oriented Programming (VOP). Every payload compilation unit (`.stvn` or `.stvn_i`) establishes a single-pass verified contract between its root metadata (`:meta`), optional definitions (`:defs`), root schema (`:type`), and data payload (`:body`).
 
 The STVN IntelliJ Platform Plugin (`ij_stvnadore_plugin`) couples directly to the immutable `org.stvnadore.core.ir` model to provide real-time authoring assistance:
 * **Generates complete data skeletons** matching nominal and composite `:type` schemas with interactive tab-stops.
@@ -599,7 +600,7 @@ Right-click any textual STVN unit (`.stvn`, `.stvn_i`, `.stvn_d`, `.stvn_di`) an
 2. **Extract Hermetic Payload (`.stvn` — Includes `:body`):** Copies or exports a self-contained `#BODY` payload in **Pretty** or **Compact** format.
 3. **Canonicalize Active Buffer In-Place:** Replaces the active editor buffer with **Pretty IR** or **Compact IR** (guarded when comments or authoring sugar would be removed, undoable via `Ctrl+Z`).
 
-> **Note on Remote Schema Registry Publishing:** In `2.0.0` GA, stage hermetic `.stvn_d` artifacts via **Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only)** for offline or CI publication; direct multi-profile IDE remote registry publishing and remote catalog browsing arrive in `2.1.0`.
+> **Note on Remote Schema Registry Publishing & Browsing (`2.1.0`):** On non-system `.stvn_d` and `.stvn_di` schema files, **STVN >** surfaces **Publish Schema to Repository...** (also available under **Build**) and **Evolve Schema to Next Nominal Epoch...** (`_v2` / `_v<N+1>` sibling refactoring with `supersedes_cas_hash` lineage tracking). On any open project, **STVN >** and **Tools | Browse Remote Schema Registry...** open the interactive 5-column remote catalog browser (see § 6.7).
 
 ---
 
@@ -813,13 +814,94 @@ While built-in `:Float` remains a strictly finite, unsigned-zero continuous or `
 
 ---
 
+### 6.7 Bundled `:org/stvnadore/repo/v1` Control-Plane Schema, Pre-Publish Review, `409` Diff, Nominal Epoch Evolution & Remote Browser
+
+STVN `2.1.0` bundles the immutable repository control-plane schema (`repo_api_v1.stvn_repo.stvn_d`, package `:org/stvnadore/repo/v1`, `36` nominal types) directly inside `StvnPreludeBridge` as a read-only `LightVirtualFile` alongside three-tier registry settings, Environment-Tiered Pre-Publish Review, `409` side-by-side diffing, undoable Nominal Epoch Evolution, and the interactive Remote Schema Registry Browser:
+
+1. **Configure Registry Profiles (`Settings | Tools | STVN Schema Registries`)**:
+   * **IDE Scope (`stvnadore-registries.xml`)**: Pre-seeded with `Local Sandbox` (`http://127.0.0.1:8080`, `AuthMode.NONE`, `3000 ms` connect / `10000 ms` read timeout).
+   * **Project Scope (`.idea/stvnadore-registries.xml`)**: Commit team-shared `Staging` and `Production` HTTPS endpoints (`schemaVersion = 1`) to Git with zero secret fields; each engineer stores personal Bearer tokens in OS `PasswordSafe`.
+   * **Workspace Scope (`.idea/workspace.xml`)**: Tracks your active registry profile and optional Local Sandbox fast-publish toggle locally without Git churn. Click **Test Connection** to probe `GET /api/v1/health` over `application/stvn-bin; proto=1` and verify `#IMMUTABLE` vs. `#LOCAL_SANDBOX` governance before saving.
+2. **Run Client-Side Gate 1/2 Pre-Flight (`STVN > Publish Schema to Repository...` or `Build | Publish Schema to Repository...`)**:
+   * Enabled strictly on non-system `.stvn_d` and `.stvn_di` schema files.
+   * Validates live unsaved editor buffers offline via `StvnCatalogSchemaValidator.prepareForPublication` (enforcing explicit `#name` and `#domain`, promoting filename stem mismatches to `E031`/`E033`, and projecting modular `.stvn_di` units to 2-space hermetic `.stvn_d` with identical 64-hex `casHash`).
+   * On failure, opens zero network sockets and presents an XML-escaped **STVN Schema Pre-Flight Failed** balloon with clickable `[Open <file> at Line L:C]` links projected from `0`-based USV spans to exact UTF-16 editor offsets via `StvnSourceOffsets`.
+3. **Review Wire Digests, Dry-Run Verdict & Production Confirmation Gate (`Publish STVN Schema to Repository`)**:
+   * When **Skip follow-up receipt dialog on clean HTTP 201 Created in Local Sandbox mode** is enabled on a `Local Sandbox` profile (with `0` compiler warnings and no pending `supersedes_cas_hash`), publication executes directly in a per-file-locked background task, emitting an XML-escaped receipt balloon (**Copy CAS Hash**, **Copy CAS URI**, **Open in Remote Browser**) or automatically opening `409` Conflict Resolution on collision.
+   * On standard `Local Sandbox`, `Staging`, and `Production` workflows, the **Publish STVN Schema to Repository** review dialog displays the target profile selector, `<name>.<domain>.stvn_d` identity, 64-hex Document `cas_hash`, exported `:Type` Strategy `0x07` SHA-256 and Strategy `0x06` UUIDv8 wire digest table, collapsible `.stvn_d` source preview, async same-`#domain` `Supersedes CAS Hash` selector, and live `X-STVN-Dry-Run: true` status badge. Selecting a `Production` profile disables **Publish** until **I confirm permanent, irreversible publication to Production** is checked.
+4. **Resolve `409` Conflicts with 1-Click Side-by-Side Diff, Sandbox Rebind, or Nominal Epoch Evolution**:
+   * On `#Right :SchemaConflictDetail` (`#SCHEMA_CONFLICT` or `#STALE_SANDBOX_CAS`), click **Compare in Diff Viewer** to fetch and SHA-256-verify the remote `.stvn_d` in IntelliJ's native side-by-side STVN Diff Viewer, click **Replace Draft in Local Sandbox** (`If-Match-CAS`) during inner-loop sandbox iteration, or click **Evolve Schema to Next Nominal Epoch...** on `#IMMUTABLE` registries.
+   * On `#Left :AliasConflictDetail` (1:1 Nominal Bijectivity collision), click **Compare with Existing Authoritative Schema** or **Navigate to Existing Authoritative Schema**.
+5. **Evolve Breaking Schemas Undoably (`STVN > Evolve Schema to Next Nominal Epoch...`)**:
+   * Mints a sibling `<base>_v<N+1>.<domain>.<ext>` file inside a single `Ctrl+Z`-undoable command, advancing `:meta #name`, local `:package .../v<N+1>` paths, intra-file `:use` targets, and qualified `:pkg/Type` / `#pkg/CONST` references while preserving `//` comments and pre-filling `Supersedes CAS Hash` for publication review.
+6. **Browse, Inspect, Diff & Pull Verified Remote Schemas (`STVN > Browse Remote Schema Registry...` or `Tools | Browse Remote Schema Registry...`)**:
+   * Opens **STVN Remote Schema Registry** across any configured profile (or directly pre-filtered and pre-selected when clicking **Open in Remote Browser** on any `201`, `200`, `202` warning, or sandbox-rebind receipt balloon).
+   * Displays the 5-column `ColumnSchemaConfig` spreadsheet grid (`Domain | Schema Name | Document CAS Hash | Supersedes | Created At`) with `MIDDLE` ellipsis on 64-character SHA-256 columns, `Alt+R` / `Alt+Shift+R` water-filling window fit, and zero-latency live filtering across all five columns persisted in `.idea/workspace.xml`.
+   * Press `Enter` (**Open Read-Only**) to open a SHA-256-verified remote `.stvn_d` in a read-only `LightVirtualFile` tab, click **Diff with Active Editor** to compare the remote `.stvn_d` against your active editor (automatically comparing against the 2-space pretty-projected hermetic `.stvn_d` when editing a modular `.stvn_di` file), or click **Save `.stvn_d` to Workspace...** to write pure-Unix-`LF` UTF-8 bytes into your project with fail-closed `TamperedPayloadRejected` and path-traversal protection:
+
+```stvn
+// orders_v2.commerce.stvn_d
+{
+  :meta {
+    #name "orders_v2"
+    #domain "commerce"
+    #kind #DEFS
+  }
+  :defs {
+    :package :commerce/orders/v2 {
+      :use [
+        :org/stvnadore/prelude { #strip }
+      ]
+
+      :OrderId         :PosixId
+      :OrderTotalCents { #unsigned #size 64 } :Int
+      :OrderSummary    :Tuple(
+        :OrderId
+        :OrderTotalCents
+      )
+    }
+  }
+}
+```
+
+```stvn
+// registry_health_check.ops.stvn
+{
+  :meta {
+    #name   "registry_health_check"
+    #domain "ops"
+    #kind   #BODY
+  }
+  :defs {
+    :use [
+      :org/stvnadore/repo/v1 { #strip }
+    ]
+  }
+  :type :ServerHealth
+  :body (
+    "2.1.0"
+    "2.1.0"
+    #IMMUTABLE
+    #API_TOKEN
+    #FALSE
+    #TRUE
+    #TRUE
+    "ci_publisher"
+    ["commerce" "telemetry"]
+  )
+}
+```
+
+---
+
 ## 7. Keyboard Shortcut Quick Reference
 
 | Feature                             | Action Name                                         | Windows / Linux         | macOS                      |
 |:------------------------------------|:----------------------------------------------------|:------------------------|:---------------------------|
 | **Browse Namespace Dependencies**   | `STVN Namespace Dependencies` (`:defs`/`:type`/`:body`) | `Ctrl+Alt+N`        | `Cmd+Alt+N`                |
 | **Switch Browser Scope**            | Scope `:defs` / `:type` / `:body` inside popup      | `Alt+1` / `Alt+2` / `Alt+3` | `⌥1` / `⌥2` / `⌥3`    |
-| **Focus Browser Symbol Filter**     | Focus & select symbol filter inside popup           | `Alt+F` / `Ctrl+F`      | `⌥F` / `⌘F`               |
+| **Focus Browser Symbol Filter**     | Focus & select filter in `Namespace Dependencies`, `Available Packages`, or `Remote Schema Registry` | `Alt+F` / `Ctrl+F`      | `⌥F` / `⌘F`               |
+| **Open Selected Remote Schema**     | Open SHA-256-verified remote `.stvn_d` read-only inside `STVN Remote Schema Registry` | `Enter`                 | `↩`                        |
 | **Toggle Standard Library Prelude** | Show or hide Prelude definitions inside popup       | `Alt+P`                 | `⌥P`                       |
 | **Toggle Direct `:type` References**| Toggle `Direct :type references only` in `Scope: :type` | `Alt+D`             | `⌥D`                       |
 | **Toggle External Workspace Modules**| Show or hide un-included workspace modules in `STVN Available Packages` | `Alt+W` | `⌥W`          |

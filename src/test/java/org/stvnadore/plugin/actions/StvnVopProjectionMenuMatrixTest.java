@@ -128,21 +128,31 @@ public final class StvnVopProjectionMenuMatrixTest extends BasePlatformTestCase 
         DefaultActionGroup rootPopup = (DefaultActionGroup) am.getAction("org.stvnadore.plugin.actions.StvnEditorPopupMenu");
         assertNotNull(rootPopup);
         AnAction[] rootChildren = rootPopup.getChildren(TestActionEvent.createTestEvent(rootPopup, dataCtx));
-        assertEquals(7, rootChildren.length);
+        assertEquals(11, rootChildren.length);
         assertEquals(am.getAction("org.stvnadore.plugin.browser.StvnBrowseNamespaceAction"), rootChildren[0]);
         assertTrue(rootChildren[1] instanceof Separator);
 
         DefaultActionGroup sub1 = (DefaultActionGroup) am.getAction("org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup");
         DefaultActionGroup sub2 = (DefaultActionGroup) am.getAction("org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup");
         DefaultActionGroup sub3 = (DefaultActionGroup) am.getAction("org.stvnadore.plugin.actions.StvnCanonicalizeInPlaceMenuGroup");
+        AnAction publishSchema = am.getAction("Stvn.PublishSchemaToRepository");
+        AnAction evolveEpoch = am.getAction("Stvn.EvolveSchemaNominalEpoch");
+        AnAction browseRegistry = am.getAction("Stvn.BrowseRemoteSchemaRegistry");
         assertNotNull(sub1);
         assertNotNull(sub2);
         assertNotNull(sub3);
+        assertNotNull(publishSchema);
+        assertNotNull(evolveEpoch);
+        assertNotNull(browseRegistry);
         assertEquals(sub1, rootChildren[2]);
         assertTrue(rootChildren[3] instanceof Separator);
         assertEquals(sub2, rootChildren[4]);
         assertTrue(rootChildren[5] instanceof Separator);
         assertEquals(sub3, rootChildren[6]);
+        assertTrue(rootChildren[7] instanceof Separator);
+        assertEquals(publishSchema, rootChildren[8]);
+        assertEquals(evolveEpoch, rootChildren[9]);
+        assertEquals(browseRegistry, rootChildren[10]);
 
         AnAction[] sub1Children = sub1.getChildren(TestActionEvent.createTestEvent(sub1, dataCtx));
         assertEquals(5, sub1Children.length);
@@ -166,10 +176,16 @@ public final class StvnVopProjectionMenuMatrixTest extends BasePlatformTestCase 
         assertTrue(sub3Children[1] instanceof StvnReplaceBufferCompactIrAction);
 
         ActionGroup buildMenu = (ActionGroup) am.getAction("BuildMenu");
+        ActionGroup toolsMenu = (ActionGroup) am.getAction("ToolsMenu");
         AnAction buildExport = am.getAction("org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction");
         assertNotNull(buildMenu);
+        assertNotNull(toolsMenu);
         assertNotNull(buildExport);
-        assertTrue(Arrays.asList(buildMenu.getChildren(TestActionEvent.createTestEvent())).contains(buildExport));
+        List<AnAction> buildMenuChildren = Arrays.asList(buildMenu.getChildren(TestActionEvent.createTestEvent()));
+        List<AnAction> toolsMenuChildren = Arrays.asList(toolsMenu.getChildren(TestActionEvent.createTestEvent()));
+        assertTrue(buildMenuChildren.contains(buildExport));
+        assertTrue(buildMenuChildren.contains(publishSchema));
+        assertTrue(toolsMenuChildren.contains(browseRegistry));
 
         // Safeguard 1: Verify exact ".stvn_d" preservation (never ".stvnd" stripped by TextWithMnemonic)
         assertExactNonMnemonicLabel(

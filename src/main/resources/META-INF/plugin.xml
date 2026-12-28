@@ -11,10 +11,20 @@
         <li><b>Rich Hover Cards, Inlay Hints &amp; Navigation:</b> Type lineage and trait tables, multi-radix and UTC timestamp previews, per-hop <code>Ctrl+Click</code> alias and subset navigation, clickable sum-tag inlays, and synchronized fenced string tag refactoring.</li>
         <li><b>Namespace &amp; Package Tooling:</b> Interactive <b>STVN Namespace Dependencies</b> browser (<code>Ctrl+Alt+N</code>) across <code>:defs</code>, <code>:type</code>, and <code>:body</code> scopes, plus the <b>STVN Available Packages</b> locator for <code>:include</code> and <code>:use</code> imports.</li>
         <li><b>Source Formatting &amp; Hermetic Projections:</b> Non-destructive column-aligned formatting (<code>Ctrl+Alt+L</code>), one-click hermetic schema (<code>.stvn_d</code>) and payload (<code>.stvn</code>) extraction, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization.</li>
+        <li><b>Schema Registry Publishing, Diff Resolution, Nominal Epoch Evolution &amp; Remote Browser:</b> Three-tier OS <code>PasswordSafe</code> registry profiles, offline Gate 1/2 pre-flight, Environment-Tiered Pre-Publish Review with Production confirmation gate, side-by-side <code>409</code> Diff Viewer and Local Sandbox draft replacement, undoable Nominal Epoch Evolution, and the interactive <b>Browse Remote Schema Registry...</b> catalog popup.</li>
       </ul>
     ]]></description>
 
     <change-notes><![CDATA[
+      <h3>2.1.0 - 2026.12.24</h3>
+      <p>Feature release aligning <b>STVN Language Support</b> with <b>STVN 2.1.0</b> (<code>stvnadore-core:2.1.0</code> and <code>stvnadore-repository-client:2.1.0</code>), adding three-tier schema registry configuration, Environment-Tiered Pre-Publish Review, 1-click side-by-side <code>409</code> Diff Viewer and sandbox draft rebinding, undoable Nominal Epoch Evolution, and the interactive Remote Schema Registry Browser.</p>
+      <ul>
+        <li><b>Three-Tier Schema Registry Profiles &amp; OS PasswordSafe:</b> Configurable IDE-wide, VCS-shareable (<code>.idea/stvnadore-registries.xml</code>), and developer-local workspace registry profiles under <b>Settings | Tools | STVN Schema Registries</b> with <code>PasswordSafe</code> Bearer credential storage and cancellable <code>application/stvn-bin</code> <b>Test Connection</b> health probes.</li>
+        <li><b>Bundled <code>:org/stvnadore/repo/v1</code> Control-Plane Schema Support:</b> Read-only synthetic <code>repo_api_v1.stvn_repo.stvn_d</code> navigation, hover documentation, code completion, and zero-warning inspection parity across all 36 control-plane types with strict direct-package <code>:use</code> isolation.</li>
+        <li><b>Environment-Tiered Pre-Publish Review &amp; Local Sandbox Fast-Path:</b> Offline Gate 1/2 pre-flight validation, per-file submission locking, background <code>LOCAL_SANDBOX</code> fast-publish, Strategy <code>0x07</code>/<code>0x06</code> wire digest inspection, live asynchronous <code>X-STVN-Dry-Run</code> verdict badge, optional <code>Supersedes CAS Hash</code> lineage selector, and mandatory Production irreversible confirmation gate.</li>
+        <li><b>1-Click <code>409</code> Public Diff Viewer, Sandbox Rebind &amp; Nominal Epoch Evolution:</b> Algebraic <code>#Right :SchemaConflictDetail</code> vs. <code>#Left :AliasConflictDetail</code> resolution dialog with public OpenAPI side-by-side STVN diffing, optimistic <code>If-Match-CAS</code> sandbox draft replacement, and undoable <b>Evolve Schema to Next Nominal Epoch...</b> refactoring.</li>
+        <li><b>Remote Schema Registry Browser &amp; Escaped CAS Receipt Balloons:</b> Interactive <b>Browse Remote Schema Registry...</b> popup built on <code>ColumnSchemaConfig</code> water-fill column sizing with live 5-column filtering, SHA-256-verified read-only <code>.stvn_d</code> inspection, active-editor diffing (including pretty-projected modular <code>.stvn_di</code> buffers), pure-<code>LF</code> workspace <code>.stvn_d</code> saving, and XML-escaped receipt balloons with 1-click <b>Copy CAS Hash</b>, <b>Copy CAS URI</b>, and <b>Open in Remote Browser</b> actions.</li>
+      </ul>
       <h3>2.0.1 - 2026.12.18</h3>
       <p>Patch release aligning <b>STVN Language Support</b> with <b>STVN 2.0.1</b> (<code>stvnadore-core:2.0.1</code>), adding full IDE tooling for the 4-package Two-Tier IEEE-754 &amp; RFC 8259 JSON Standard Library Prelude Bridge and enforcing the Universal Unsigned Zero &amp; Finite Numeric Domain Invariant.</p>
       <ul>
@@ -678,9 +688,37 @@
             <description>Collapses all multi-line map entries in a map literal onto single lines</description>
         </intentionAction>
 
+        <!-- 15. Three-Tier STVN Schema Registry Settings, PasswordSafe Profiles & Notification Group (2.1.0 Phase 5A/5B) -->
+        <applicationService serviceImplementation="org.stvnadore.plugin.settings.StvnApplicationRegistries"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnProjectRegistries"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnWorkspaceRegistryState"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.settings.StvnRegistryProfileManager"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.repository.StvnPendingLineageService"/>
+        <projectService serviceImplementation="org.stvnadore.plugin.repository.StvnPublishWorkflowCoordinator"/>
+
+        <projectConfigurable parentId="tools"
+                             instance="org.stvnadore.plugin.settings.StvnRegistrySettingsConfigurable"
+                             id="org.stvnadore.plugin.settings.StvnRegistrySettingsConfigurable"
+                             key="stvn.registry.settings.display.name"
+                             bundle="messages.StvnBundle"
+                             nonDefaultProject="true"/>
+
+        <notificationGroup id="STVN Schema Registry"
+                           displayType="BALLOON"
+                           key="stvn.registry.notification.group"
+                           bundle="messages.StvnBundle"/>
+
     </extensions>
 
     <actions>
+        <action id="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
+                class="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
+                text="Export Hermetic STVN Schema (.stvn__d, Compact CAS)"
+                description="Resolves workspace dependencies and exports a compact CAS sibling .stvn_d schema file"
+                icon="/icons/stvn_file.svg">
+            <add-to-group group-id="BuildMenu" anchor="last"/>
+        </action>
+
         <group id="org.stvnadore.plugin.actions.StvnEditorPopupMenu"
                class="org.stvnadore.plugin.actions.StvnEditorPopupMenuGroup"
                text="STVN"
@@ -764,14 +802,28 @@
                         text="Replace Buffer with Compact IR"
                         description="Replaces the active buffer with AstCompactPrinter output while preserving extension-compatible #kind"/>
             </group>
+            <separator/>
+            <action id="Stvn.PublishSchemaToRepository"
+                    class="org.stvnadore.plugin.actions.PublishSchemaAction"
+                    text="Publish Schema to Repository..."
+                    description="Validate Gate 1 and Gate 2 catalog contracts and prepare STVN schema definitions for repository publication"
+                    icon="/icons/stvn_defs_file.svg">
+                <add-to-group group-id="BuildMenu"
+                              anchor="after"
+                              relative-to-action="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"/>
+            </action>
+            <action id="Stvn.EvolveSchemaNominalEpoch"
+                    class="org.stvnadore.plugin.actions.EvolveSchemaNominalEpochAction"
+                    text="Evolve Schema to Next Nominal Epoch..."
+                    description="Mint a sibling _v2/_vN+1 STVN schema file advancing :meta #name and local :package paths in an undoable command"
+                    icon="/icons/stvn_defs_file.svg"/>
+            <action id="Stvn.BrowseRemoteSchemaRegistry"
+                    class="org.stvnadore.plugin.actions.BrowseRemoteSchemaRegistryAction"
+                    text="Browse Remote Schema Registry..."
+                    description="Browse remote STVN Schema Registry catalogs, open read-only schemas, compare with the active editor, or save verified .stvn_d files to the workspace"
+                    icon="/icons/stvn_defs_file.svg">
+                <add-to-group group-id="ToolsMenu" anchor="last"/>
+            </action>
         </group>
-
-        <action id="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
-                class="org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction"
-                text="Export Hermetic STVN Schema (.stvn__d, Compact CAS)"
-                description="Resolves workspace dependencies and exports a compact CAS sibling .stvn_d schema file"
-                icon="/icons/stvn_file.svg">
-            <add-to-group group-id="BuildMenu" anchor="last"/>
-        </action>
     </actions>
 </idea-plugin>

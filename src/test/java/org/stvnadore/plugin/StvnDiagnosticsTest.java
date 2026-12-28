@@ -292,7 +292,10 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
                 .filter(p -> {
                     var name = p.getFileName().toString();
                     return !name.endsWith(".contract.stvn_i")
-                        && !name.contains(".stvn_ir.") && !name.contains(".stvn_core.") && !name.contains(".stvn_cas.");
+                        && !name.contains(".stvn_ir.")
+                        && !name.contains(".stvn_core.")
+                        && !name.contains(".stvn_cas.")
+                        && !name.contains(".stvn_repo.");
                 })
                 .sorted()
                 .toList();
@@ -325,7 +328,9 @@ public final class StvnDiagnosticsTest extends BasePlatformTestCase {
             var allFiles = stream.filter(Files::isRegularFile).sorted().toList();
             for (var path : allFiles) {
                 var name = path.getFileName().toString();
-                if (name.endsWith(".stvn_ir.stvn_i") || name.endsWith(".stvn_ir.stvn_d")) {
+                if (name.endsWith(".stvn_ir.stvn_i")
+                        || name.endsWith(".stvn_ir.stvn_d")
+                        || name.endsWith(".stvn_repo.stvn_d")) {
                     irSnapshotCount++;
                     var content = Files.readString(path);
                     var res = org.stvnadore.core.StvnCompiler.compile(

@@ -1,16 +1,16 @@
 # STVN Language Support for IntelliJ IDEA (`ij_stvnadore_plugin`)
 
-[![STVN IntelliJ Platform Plugin](https://img.shields.io/badge/STVN-2.0.1-blue.svg)](https://github.com/chaotic3quilibrium/stvnadore-plugin/blob/main/docs/STVN_IDE_AUTHORING_GUIDE.md)
+[![STVN IntelliJ Platform Plugin](https://img.shields.io/badge/STVN-2.1.0-blue.svg)](https://github.com/chaotic3quilibrium/stvnadore-plugin/blob/main/docs/STVN_IDE_AUTHORING_GUIDE.md)
 [![IntelliJ Platform](https://img.shields.io/badge/IntelliJ%20Platform-2025.3-blue.svg)](https://plugins.jetbrains.com/)
 [![Gradle IntelliJ Plugin](https://img.shields.io/badge/Gradle%20IntelliJ%20Plugin-2.16.0-green.svg)]()
 [![Grammar-Kit](https://img.shields.io/badge/Grammar--Kit-2023.3.0.3-orange.svg)]()
 [![Null Safety](https://img.shields.io/badge/NullMarked-JSpecify%201.0.0-brightgreen.svg)]()
 
-Provides clean-sheet **STVN 2.0.1** language support, pure-IR compiler diagnostics, CPU-bias-free validation, interactive refactoring, and hermetic CAS schema & payload projections for IntelliJ IDEA `2025.3+`.
+Provides clean-sheet **STVN 2.1.0** language support, pure-IR compiler diagnostics, CPU-bias-free validation, interactive refactoring, three-tier schema registry publishing and remote catalog browsing, and hermetic CAS schema & payload projections for IntelliJ IDEA `2025.3+`.
 
 ---
 
-- Version: 2.0.1 - 2026.12.18
+- Version: 2.1.0 - 2026.12.24
 
 ---
 
@@ -35,6 +35,7 @@ Provides clean-sheet **STVN 2.0.1** language support, pure-IR compiler diagnosti
     * [13. Native Code Formatter & Dual Projections (STVN 2.0)](#13-native-code-formatter--dual-projections-stvn-20)
     * [14. First-Class Rename Refactoring (Shift+F6)](#14-first-class-rename-refactoring-shiftf6)
     * [15. Interactive Namespace Dependency Browser](#15-interactive-namespace-dependency-browser)
+    * [16. Three-Tier Schema Registry Publishing, `409` Diff, Nominal Epoch Evolution & Remote Browser (STVN 2.1.0)](#16-three-tier-schema-registry-publishing-409-diff-nominal-epoch-evolution--remote-browser-stvn-210)
   * [Action Registrations](#action-registrations)
   * [Inspection Registrations](#inspection-registrations)
   * [IDE Settings & Configuration](#ide-settings--configuration)
@@ -48,6 +49,7 @@ Provides clean-sheet **STVN 2.0.1** language support, pure-IR compiler diagnosti
     * [FYI, I'd prefer to move stvnadore-plugin to an Apache 2.0 license](#fyi-id-prefer-to-move-stvnadore-plugin-to-an-apache-20-license)
     * [I'm not looking to win the lottery, I just don't want to work for free](#im-not-looking-to-win-the-lottery-i-just-dont-want-to-work-for-free)
   * [Release Notes](#release-notes)
+    * [2.1.0](#210)
     * [2.0.1](#201)
     * [2.0.0](#200)
 <!-- TOC -->
@@ -77,7 +79,7 @@ Provides clean-sheet **STVN 2.0.1** language support, pure-IR compiler diagnosti
 ### 4. Hermetic CAS Schema & Payload Projection
 
 * **3-Submenu VOP Projection Matrix (`STVN >` & `BuildMenu`)**: Separates non-destructive hermetic `.stvn_d` schema extraction (`Pretty` & `Compact CAS`), non-destructive hermetic `.stvn` payload extraction (`Pretty` & `Compact`), and undoable in-place buffer canonicalization (`Pretty IR` & `Compact IR`) with `ActionUpdateThread.BGT` self-overwrite guards.
-* **Offline & CI Repository Staging (`Compact CAS`)**: Exports deterministic zero-padded hermetic `.stvn_d` (`#kind #DEFS`) CAS preimage artifacts ready for content-addressable registry ingestion and CI verification (direct multi-profile IDE remote publishing arrives in `2.1.0`).
+* **Offline & CI Repository Staging (`Compact CAS`) & Gate 1/2 Pre-Flight**: Exports deterministic zero-padded hermetic `.stvn_d` (`#kind #DEFS`) CAS preimage artifacts and validates `.stvn_d` and `.stvn_di` schemas offline through **Publish Schema to Repository...** before any network I/O occurs.
 
 ### 5. Enum Subset Filtering & Derivation
 
@@ -198,16 +200,29 @@ Provides clean-sheet **STVN 2.0.1** language support, pure-IR compiler diagnosti
   3. `Upstream Target`: Canonical upstream FQNI (`:cooling/manifold/CoolantValveMode`, `#cooling/manifold/DEFAULT_VALVE_MODE`), or `—` when declared directly in root `:defs`.
   4. `Resolved Type`: Compact canonical STVN 2.0.0 underlying schema (`:Tuple(:ValveMode :LoopTempC :Int :Boolean :ZoneFlowMap)`, `{ #minSize 4 #maxSize 24 #minIncl "PKT-0000" #maxIncl "PKT-ZZZZ" #preserveIndent #TRUE #regex "^PKT-[A-Z0-9-]+$" } :String`) sorted strictly in § 6.1 5-tier decimal facet order (`1.1.1` through `5.0`).
   5. `Use Depth`: Unified SCC-safe Bottom-Up VOP Grounding Depth across all three scopes (`:defs`, `:type`, and `:body`: `0` when grounded on built-in primitives or root `:Enum`; `1 + max(referenced symbol depths)` across derived types, subsets, composites, and constants) paired with deterministic declaration/import tie-breaking so switching scopes or toggling `Alt+D` / `Alt+P` filters rows vertically in place without reordering.
-* **Synthetic Prelude Navigation**: Double-clicking or pressing `Enter` on a prelude symbol opens a read-only `LightVirtualFile` (`prelude.stvn_core.stvn_d`) positioned at the nominal declaration.
+* **Synthetic Prelude & Control-Plane Navigation**: Double-clicking or pressing `Enter` on a prelude or `:org/stvnadore/repo/v1` symbol opens a read-only `LightVirtualFile` (`prelude.stvn_core.stvn_d` or `repo_api_v1.stvn_repo.stvn_d`) positioned at the nominal declaration.
+
+### 16. Three-Tier Schema Registry Publishing, `409` Diff, Nominal Epoch Evolution & Remote Browser (STVN 2.1.0)
+
+* **Three-Tier Registry Configuration (`Settings | Tools | STVN Schema Registries`)**: Separates personal IDE-wide profiles (`stvnadore-registries.xml`, pre-seeded with `Local Sandbox` at `http://127.0.0.1:8080`), VCS-shareable project profiles (`.idea/stvnadore-registries.xml`, `schemaVersion = 1`, zero secrets), and developer-local workspace selections (`.idea/workspace.xml`), storing all Bearer API tokens exclusively in OS `PasswordSafe`.
+* **Live `application/stvn-bin` `Test Connection` & Environment-Tier Safety Latch**: Probes `GET /api/v1/health` off-EDT under cancellable progress over Strategy `0x07` (`0x87`) `application/stvn-bin; proto=1` frames and blocks saving `Staging` or `Production` profiles when a probed server reports `#LOCAL_SANDBOX` mode.
+* **Bundled `:org/stvnadore/repo/v1` Control-Plane Schema Parity**: Exposes all `36` control-plane types in read-only `repo_api_v1.stvn_repo.stvn_d` for `:use [ :org/stvnadore/repo/v1 { #strip } ]` completion, `Ctrl+Click` navigation, hover documentation, and zero-warning `30`-inspection validation with zero transitive Prelude leakage.
+* **Cancellable Client-Side Gate 1/2 Pre-Flight (`Publish Schema to Repository...`)**: Available strictly on non-system `.stvn_d` and `.stvn_di` files (`STVN >` and `BuildMenu`), validating unsaved editor buffers via `StvnCatalogSchemaValidator.prepareForPublication`, blocking all network I/O on failure, and projecting `0`-based USV spans via `StvnSourceOffsets` into clickable `[Open <file> at Line L:C]` UTF-16 editor links.
+* **Environment-Tiered Pre-Publish Review, `LOCAL_SANDBOX` Fast-Path & Production Gate**: Inspects target profile, canonical `<name>.<domain>.stvn_d` identity, 64-character Document `cas_hash`, exported `:Type` Strategy `0x07` SHA-256 and Strategy `0x06` UUIDv8 wire digests, collapsible read-only `.stvn_d` source preview (`AstPrettyPrinter` 2-space projection for `.stvn_di`, comment-preserving source for `.stvn_d`), optional `Supersedes CAS Hash` lineage selector populated asynchronously with same-`#domain` catalog candidates, and a live off-EDT `X-STVN-Dry-Run: true` verdict badge. Supports per-file duplicate-click-locked background fast-publishing on `LOCAL_SANDBOX` and enforces the irreversible `"I confirm permanent, irreversible publication to Production"` confirmation checkbox on `Production` profiles.
+* **1-Click `409` Public `DiffManager` Viewer, Sandbox Rebind & Nominal Epoch Evolution**: Matches sealed `#Right :SchemaConflictDetail` (`#SCHEMA_CONFLICT` and `#STALE_SANDBOX_CAS`) vs. `#Left :AliasConflictDetail` (1:1 Nominal Bijectivity) outcomes without string-matching error prose, opening IntelliJ's native STVN side-by-side Diff Viewer (`DiffManager` + `SimpleDiffRequest`) over SHA-256-verified remote `.stvn_d` artifacts, supporting optimistic `If-Match-CAS` **Replace Draft in Local Sandbox** rebinding, and executing single-step undoable **Evolve Schema to Next Nominal Epoch...** (`Stvn.EvolveSchemaNominalEpoch`) refactoring that mints `<base>_v<N+1>.<domain>.<ext>`, advances `:meta #name`, local `:package .../v<N+1>` paths, and intra-document references, and pre-fills `supersedes_cas_hash`.
+* **Escaped Post-Publish Receipt Balloons & Interactive Remote Schema Registry Browser (`Browse Remote Schema Registry...`)**: Emits XML-escaped `201 Created`, `200 Idempotent Match`, `202 Accepted` (`NotificationType.WARNING`), and `200 Local Sandbox Draft Replaced` balloons displaying non-blocking warning counts (`> 0`) with 1-click **Copy CAS Hash**, **Copy CAS URI**, and **Open in Remote Browser** actions. **Browse Remote Schema Registry...** (`Stvn.BrowseRemoteSchemaRegistry`, available under `STVN >` and **Tools | Browse Remote Schema Registry...** even in empty projects) reuses `StvnNamespaceColumnManager.ColumnSchemaConfig` and `StvnPopupTableSupport` across `Domain | Schema Name | Document CAS Hash | Supersedes | Created At` (`MIDDLE` ellipsis on 64-hex hash columns, `TRAILING` on text/UTC timestamp columns, `Alt+R` / `Alt+Shift+R` water-fill fitting, live 5-column `SearchTextField` persisted to `workspace.xml`, `Enter` read-only `LightVirtualFile` inspection, **Diff with Active Editor** supporting pretty-projected modular `.stvn_di` buffers, and path-traversal-guarded pure-Unix-`LF` **Save `.stvn_d` to Workspace...**).
 
 ---
 
 ## Action Registrations
 
-In STVN `2.0.0` GA, `META-INF/plugin.xml` registers **30** `<localInspection>` implementations, **15** `<intentionAction>` implementations, and **16** active `<actions>` entries (`4` `<group>` menus and `12` `<action>` commands). Direct IDE remote schema repository publishing (`PublishSchemaAction` and `Settings | Tools | STVN Schema Registries`) is unregistered in `2.0.0` GA (`US-PUB-00`) and scheduled for `2.1.0`; use **STVN > Extract Hermetic Schema (`.stvn_d` — `#DEFS` Only)** or **Build | Export Hermetic STVN Schema (`.stvn_d`, Compact CAS)** for repository staging.
+In STVN `2.1.0`, `META-INF/plugin.xml` registers **30** `<localInspection>` implementations, **15** `<intentionAction>` implementations, and **19** active `<actions>` entries (`4` `<group>` menus and `15` `<action>` commands), plus **Settings | Tools | STVN Schema Registries** (`StvnRegistrySettingsConfigurable`) and the `"STVN Schema Registry"` balloon notification group.
 
 | Action ID                                                            | Name                                                   | Menu Location                     | Shortcut / Trigger                                |
 |:---------------------------------------------------------------------|:-------------------------------------------------------|:----------------------------------|:--------------------------------------------------|
+| `Stvn.PublishSchemaToRepository`                                     | **Publish Schema to Repository...**                    | `STVN >` & Build Menu             | Active non-system `.stvn_d` or `.stvn_di` file    |
+| `Stvn.EvolveSchemaNominalEpoch`                                      | **Evolve Schema to Next Nominal Epoch...**             | `STVN >`                          | Active non-system `.stvn_d` or `.stvn_di` file    |
+| `Stvn.BrowseRemoteSchemaRegistry`                                    | **Browse Remote Schema Registry...**                   | `STVN >` & Tools Menu             | Any open project (empty project or STVN editor)   |
 | `org.stvnadore.plugin.actions.StvnBuildExportSchemaCompactCasAction` | **Export Hermetic STVN Schema (.stvn_d, Compact CAS)** | Build Menu                        | Active `.stvn_di`, `.stvn_i`, or `.stvn` file     |
 | `org.stvnadore.plugin.actions.StvnExtractSchemaMenuGroup`            | **Extract Hermetic Schema (.stvn_d — #DEFS Only)**     | `STVN >` Submenu 1                | Clipboard & Sibling `.stvn_d` (`Pretty` / `CAS`)  |
 | `org.stvnadore.plugin.actions.StvnExtractPayloadMenuGroup`           | **Extract Hermetic Payload (.stvn — Includes :body)**  | `STVN >` Submenu 2                | Clipboard & Sibling `.stvn` (`Pretty` / `Compact`)|
@@ -279,10 +294,18 @@ All **30** `<localInspection>` registrations declared in [`plugin.xml`](file:///
 
 ## IDE Settings & Configuration
 
-Configure STVN options under: **Settings | Languages & Frameworks | STVN**.
+Configure STVN language options under **Settings | Languages & Frameworks | STVN** and schema registry connection profiles under **Settings | Tools | STVN Schema Registries**.
 
 ```
 Settings
+├── Tools
+│   └── STVN Schema Registries
+│       ├── Active workspace registry profile (.idea/workspace.xml)
+│       ├── [ ] Skip follow-up receipt dialog on clean HTTP 201 Created in Local Sandbox mode
+│       ├── Profiles Table (IDE stvnadore-registries.xml + Project .idea/stvnadore-registries.xml)
+│       ├── Bearer token stored exclusively in OS PasswordSafe
+│       ├── Connect & Read Timeouts (100..120000 ms)
+│       └── Test Connection (application/stvn-bin GET /api/v1/health + #LOCAL_SANDBOX tier latch)
 └── Languages & Frameworks
     └── STVN
         ├── [X] Use long-form variants for algebraic sum types (e.g., #Left instead of #L)
@@ -319,7 +342,7 @@ Settings
 ### Prerequisites
 
 * JDK 21 LTS
-* Local installation of `stvnadore-core:2.0.1` (`mvn clean install` in `ij_stvnadore_core`)
+* Local installation of `stvnadore-core:2.1.0` (`mvn clean install` in `ij_stvnadore_core`) and `stvnadore-repository-client:2.1.0` (`mvn clean install` in `ij_stvnadore_repository`)
 
 ### Build Commands
 
@@ -379,6 +402,13 @@ Please email: <jim.oflaherty.jr+sprml@gmail.com>, letting us know what license y
 ---
 
 ## Release Notes
+
+### 2.1.0
+
+- 2026.12.24
+- **Phase 5C — Escaped Post-Publish Receipt Balloons, `ColumnSchemaConfig` Remote Schema Registry Browser & Final `2.1.0` Marketplace Sign-Off (`US-PUB-14`):** Wires `StvnPublishWorkflowCoordinator` and `StvnConflictResolutionDialog` by default so clicking **Open in Remote Browser** on any XML-escaped `201 Created`, `200 Idempotent Match`, `202 Accepted` (`NotificationType.WARNING`), or `200 Local Sandbox Draft Replaced` receipt balloon persists `lastBrowserDomainFilter` in `StvnWorkspaceRegistryState` and opens `StvnRemoteRegistryBrowserPopup` pre-targeted to the publishing profile and pre-selecting the published `cas_hash` row; extends `StvnNamespaceColumnManager.ColumnSchemaConfig` with per-column `NamespaceEllipsisMode` overrides (`MIDDLE` on 64-hex `Document CAS Hash` and `Supersedes`, `TRAILING` on `Domain`, `Schema Name`, and UTC ISO-8601 `Created At`) with zero duplicate table-layout code; introduces pure-Java `StvnRemoteRegistryBrowserFilter`, `StvnRemoteRegistryCatalogTableModel`, `StvnRemoteRegistryBrowserPopup`, and **Browse Remote Schema Registry...** (`Stvn.BrowseRemoteSchemaRegistry` in `STVN >` and `ToolsMenu`, `19` active `ActionUpdateThread.BGT` `<actions>`) supporting generation-cancelled off-EDT `:CatalogPage` pagination, `Enter` read-only `LightVirtualFile` inspection, side-by-side active-editor diffing (comparing against 2-space pretty-projected hermetic `.stvn_d` on modular `.stvn_di` buffers), path-traversal-guarded pure-Unix-`LF` workspace `.stvn_d` saving under `WriteCommandAction`, and fail-closed `TamperedPayloadRejected` blocking; and synchronizes `1:1` `2.1.0` Marketplace metadata across `META-INF/plugin.xml` and `build.gradle.kts`.
+- **Phase 5B — Environment-Tiered Pre-Publish Review, `409` Public `DiffManager` Viewer, Sandbox Rebind & Nominal Epoch Evolution (`US-PUB-12` & `US-PUB-13`):** Upgrades `StvnPublishWorkflowCoordinator` with per-file concurrent submission locking (`StvnInFlightPublishGuard`), background `LOCAL_SANDBOX` fast-publication (`X-STVN-Expected-CAS`), XML-escaped `201`/`200`/`202`/rebind receipt balloons (`Copy CAS Hash`, `Copy CAS URI`, and Phase 5C `RemoteBrowserLauncher` hook), and modal `StvnPrePublishReviewDialog` presenting target profile selection, `<name>.<domain>.stvn_d` identity, 64-hex Document `cas_hash`, Strategy `0x07`/`0x06` `:Type` wire digest `JBTable`, collapsible read-only `EditorTextField` `.stvn_d` preview, async same-`#domain` `Supersedes CAS Hash` lineage selector, generation-cancelled off-EDT `X-STVN-Dry-Run: true` status badge with inline diff comparison, and the mandatory `Production` irreversible confirmation gate; adds `StvnConflictResolutionDialog` and `StvnDiffViewerLauncher` matching `#Right :SchemaConflictDetail` vs. `#Left :AliasConflictDetail` exhaustively over public IntelliJ OpenAPI `DiffManager` / `DiffContentFactory` / `SimpleDiffRequest` (`0` internal diff API usages) with cryptographic `TamperedPayloadRejected` blocking, optimistic `If-Match-CAS` sandbox draft replacement with in-place `#STALE_SANDBOX_CAS` refresh, and authoritative alias navigation; and registers **Evolve Schema to Next Nominal Epoch...** (`Stvn.EvolveSchemaNominalEpoch`, `18` active `ActionUpdateThread.BGT` `<actions>`) backed by `StvnNominalEpochPlanner`, `StvnPendingLineageService`, and single-step `Ctrl+Z` undoable `StvnNominalEpochEvolver`.
+- **Phase 5A — Three-Tier Schema Registry Profiles, Bundled `:org/stvnadore/repo/v1` PSI Parity & Client-Side Gate 1/2 Pre-Flight (`US-PUB-10` & `US-PUB-11`):** Integrates unshaded `stvnadore-repository-client:2.1.0` (`0` JSON, web-server, or JDBC transitive dependencies) with automatic sibling `target/classes` sandbox hot-sync; extends `StvnPreludeBridge` with an immutable read-only `LightVirtualFile` (`repo_api_v1.stvn_repo.stvn_d`) resolving all `36` `:org/stvnadore/repo/v1` control-plane types and enum variants across `Ctrl+Click` navigation, hover cards, code completion, `:use` quick-fixes, and all `30` local inspections with strict direct-package `:use` isolation (`0` transitive Prelude or bare-name leakage); replaces the retired pre-GA single-URL prototype with the Three-Tier Registry Settings architecture (`StvnApplicationRegistries` pre-seeded with `local-sandbox` at `http://127.0.0.1:8080`, VCS-shareable zero-secret `.idea/stvnadore-registries.xml` `StvnProjectRegistries`, developer-local `workspace.xml` `StvnWorkspaceRegistryState`, public OpenAPI `PasswordSafe` Bearer credential storage with orphan cleanup, and **Settings | Tools | STVN Schema Registries** with cancellable `application/stvn-bin; proto=1` `Test Connection` probes blocking `Staging` / `Production` saves against `#LOCAL_SANDBOX` servers); and registers **Publish Schema to Repository...** (`Stvn.PublishSchemaToRepository`, `ActionUpdateThread.BGT`, strictly enabled on non-system `.stvn_d` and `.stvn_di` files) running cancellable off-EDT `StvnCatalogSchemaValidator.prepareForPublication` pre-flight over live unsaved `Document` buffers with `StvnSourceOffsets` astral USV-to-UTF-16 diagnostic coordinate projection, XML-escaped multi-diagnostic balloons, and clickable `[Open <file> at Line L:C]` editor links.
 
 ### 2.0.1
 

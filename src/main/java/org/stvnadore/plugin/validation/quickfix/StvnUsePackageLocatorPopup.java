@@ -36,6 +36,7 @@ import org.jetbrains.annotations.TestOnly;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnSchemaFlattener;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.core.stdlib.StvnRepoApi;
 import org.stvnadore.plugin.StvnBundle;
 import org.stvnadore.plugin.browser.StvnNamespaceBrowserPopup;
 import org.stvnadore.plugin.browser.StvnNamespaceColumnManager;
@@ -397,7 +398,7 @@ public final class StvnUsePackageLocatorPopup {
             }
         }
 
-        // 4. Standard Library Prelude packages (:org/stvnadore/prelude and :org/stvnadore/prelude/meta)
+        // 4. Standard Library Prelude & Bundled Control-Plane Schema packages
         PsiFile preludePsi = StvnPreludeBridge.getPreludeFile(project);
         VirtualFile preludeVf = StvnPreludeBridge.getPreludeVirtualFile(project);
         Map<String, DeclaredPackageInfo> preludePkgs =
@@ -412,8 +413,27 @@ public final class StvnUsePackageLocatorPopup {
                 OriginKind.PRELUDE,
                 StvnBundle.message("stvn.locator.origin.prelude"),
                 null,
-                "prelude.stvn_core.stvn_d",
+                StvnVocabulary.PRELUDE_FILENAME,
                 preludeVf,
+                true
+            ));
+        }
+        PsiFile repoApiPsi = StvnPreludeBridge.getRepoApiFile(project);
+        VirtualFile repoApiVf = StvnPreludeBridge.getRepoApiVirtualFile(project);
+        Map<String, DeclaredPackageInfo> repoApiPkgs =
+            StvnUnresolvedUsePackageQuickFixProvider.collectDeclaredPackagesInFile(repoApiPsi, true);
+        for (DeclaredPackageInfo info : repoApiPkgs.values()) {
+            if (info.exportedSymbols().isEmpty()) {
+                continue;
+            }
+            String key = OriginKind.PRELUDE + "|" + info.packagePath();
+            deduplicated.putIfAbsent(key, buildCandidateEntry(
+                info,
+                OriginKind.PRELUDE,
+                StvnBundle.message("stvn.locator.origin.repoApi"),
+                null,
+                StvnRepoApi.REPO_API_FILENAME,
+                repoApiVf,
                 true
             ));
         }

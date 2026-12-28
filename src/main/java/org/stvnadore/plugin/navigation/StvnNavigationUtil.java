@@ -45,6 +45,9 @@ public final class StvnNavigationUtil {
         if (StvnPreludeBridge.isPreludeFile(file)) {
             return StvnPreludeBridge.getPreludeVirtualFile(element.getProject());
         }
+        if (StvnPreludeBridge.isRepoApiFile(file)) {
+            return StvnPreludeBridge.getRepoApiVirtualFile(element.getProject());
+        }
         return null;
     }
 

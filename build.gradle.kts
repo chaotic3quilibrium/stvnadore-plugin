@@ -25,7 +25,7 @@ plugins {
 }
 
 group = "io.github.chaotic3quilibrium"
-version = "2.0.1"
+version = "2.1.0-SNAPSHOT"
 
 repositories {
     mavenLocal() // Prioritize local Maven repository for stvnadore-core SDK
@@ -48,15 +48,20 @@ val stvnFixtures: Configuration by configurations.creating {
 }
 
 dependencies {
-    // 1. Ingest local Maven repository dependency with sibling core classes priority
+    // 1. Ingest local Maven repository dependencies with sibling classes priority
     val siblingCoreClasses = file("../ij_stvnadore_core/target/classes")
     if (siblingCoreClasses.exists() && siblingCoreClasses.isDirectory) {
         implementation(files(siblingCoreClasses))
     }
-    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.0.1")
+    val siblingRepoClientClasses = file("../ij_stvnadore_repository/stvnadore-repository-client/target/classes")
+    if (siblingRepoClientClasses.exists() && siblingRepoClientClasses.isDirectory) {
+        implementation(files(siblingRepoClientClasses))
+    }
+    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.1.0-SNAPSHOT")
+    implementation("io.github.chaotic3quilibrium:stvnadore-repository-client:2.1.0-SNAPSHOT")
     
     // 2. Local Maven dependency for zip classifier fixtures
-    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.0.1:fixtures@zip")
+    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.1.0-SNAPSHOT:fixtures@zip")
 
     // 3. Modern IntelliJ Platform SDK (2025.3) and Testing Frameworks
     intellijPlatform {
@@ -124,10 +129,20 @@ intellijPlatform {
               <li><b>Real-Time Schema &amp; Payload Validation:</b> Syntax, type, trait capability, 5-tier metadata facet, <code>:Enum</code> subset, temporal mode, and tagged fenced string validation with 30 configurable inspections and diff-preview quick-fixes.</li>
               <li><b>Rich Hover Cards, Inlay Hints &amp; Navigation:</b> Type lineage and trait tables, multi-radix and UTC timestamp previews, per-hop <code>Ctrl+Click</code> alias and subset navigation, clickable sum-tag inlays, and synchronized fenced string tag refactoring.</li>
               <li><b>Namespace &amp; Package Tooling:</b> Interactive <b>STVN Namespace Dependencies</b> browser (<code>Ctrl+Alt+N</code>) across <code>:defs</code>, <code>:type</code>, and <code>:body</code> scopes, plus the <b>STVN Available Packages</b> locator for <code>:include</code> and <code>:use</code> imports.</li>
-              <li><b>Source Formatting &amp; Hermetic Projections:</b> Non-destructive column-aligned formatting (<code>Ctrl+Alt+L</code>), one-click hermetic schema (<code>.stvn_d</code>) and payload (<code>.stvn</code>) extraction, and confirmation-guarded in-place Pretty/Compact IR canonicalization.</li>
+              <li><b>Source Formatting &amp; Hermetic Projections:</b> Non-destructive column-aligned formatting (<code>Ctrl+Alt+L</code>), one-click hermetic schema (<code>.stvn_d</code>) and payload (<code>.stvn</code>) extraction, and confirmation-guarded in-place Pretty/Compact IR buffer canonicalization.</li>
+              <li><b>Schema Registry Publishing, Diff Resolution, Nominal Epoch Evolution &amp; Remote Browser:</b> Three-tier OS <code>PasswordSafe</code> registry profiles, offline Gate 1/2 pre-flight, Environment-Tiered Pre-Publish Review with Production confirmation gate, side-by-side <code>409</code> Diff Viewer and Local Sandbox draft replacement, undoable Nominal Epoch Evolution, and the interactive <b>Browse Remote Schema Registry...</b> catalog popup.</li>
             </ul>
         """.trimIndent())
         changeNotes.set("""
+            <h3>2.1.0 - 2026.12.24</h3>
+            <p>Feature release aligning <b>STVN Language Support</b> with <b>STVN 2.1.0</b> (<code>stvnadore-core:2.1.0</code> and <code>stvnadore-repository-client:2.1.0</code>), adding three-tier schema registry configuration, Environment-Tiered Pre-Publish Review, 1-click side-by-side <code>409</code> Diff Viewer and sandbox draft rebinding, undoable Nominal Epoch Evolution, and the interactive Remote Schema Registry Browser.</p>
+            <ul>
+              <li><b>Three-Tier Schema Registry Profiles &amp; OS PasswordSafe:</b> Configurable IDE-wide, VCS-shareable (<code>.idea/stvnadore-registries.xml</code>), and developer-local workspace registry profiles under <b>Settings | Tools | STVN Schema Registries</b> with <code>PasswordSafe</code> Bearer credential storage and cancellable <code>application/stvn-bin</code> <b>Test Connection</b> health probes.</li>
+              <li><b>Bundled <code>:org/stvnadore/repo/v1</code> Control-Plane Schema Support:</b> Read-only synthetic <code>repo_api_v1.stvn_repo.stvn_d</code> navigation, hover documentation, code completion, and zero-warning inspection parity across all 36 control-plane types with strict direct-package <code>:use</code> isolation.</li>
+              <li><b>Environment-Tiered Pre-Publish Review &amp; Local Sandbox Fast-Path:</b> Offline Gate 1/2 pre-flight validation, per-file submission locking, background <code>LOCAL_SANDBOX</code> fast-publish, Strategy <code>0x07</code>/<code>0x06</code> wire digest inspection, live asynchronous <code>X-STVN-Dry-Run</code> verdict badge, optional <code>Supersedes CAS Hash</code> lineage selector, and mandatory Production irreversible confirmation gate.</li>
+              <li><b>1-Click <code>409</code> Public Diff Viewer, Sandbox Rebind &amp; Nominal Epoch Evolution:</b> Algebraic <code>#Right :SchemaConflictDetail</code> vs. <code>#Left :AliasConflictDetail</code> resolution dialog with public OpenAPI side-by-side STVN diffing, optimistic <code>If-Match-CAS</code> sandbox draft replacement, and undoable <b>Evolve Schema to Next Nominal Epoch...</b> refactoring.</li>
+              <li><b>Remote Schema Registry Browser &amp; Escaped CAS Receipt Balloons:</b> Interactive <b>Browse Remote Schema Registry...</b> popup built on <code>ColumnSchemaConfig</code> water-fill column sizing with live 5-column filtering, SHA-256-verified read-only <code>.stvn_d</code> inspection, active-editor diffing (including pretty-projected modular <code>.stvn_di</code> buffers), pure-<code>LF</code> workspace <code>.stvn_d</code> saving, and XML-escaped receipt balloons with 1-click <b>Copy CAS Hash</b>, <b>Copy CAS URI</b>, and <b>Open in Remote Browser</b> actions.</li>
+            </ul>
             <h3>2.0.1 - 2026.12.18</h3>
             <p>Patch release aligning <b>STVN Language Support</b> with <b>STVN 2.0.1</b> (<code>stvnadore-core:2.0.1</code>), adding full IDE tooling for the 4-package Two-Tier IEEE-754 &amp; RFC 8259 JSON Standard Library Prelude Bridge and enforcing the Universal Unsigned Zero &amp; Finite Numeric Domain Invariant.</p>
             <ul>
@@ -197,8 +212,11 @@ intellijPlatform {
     instrumentCode.set(false)
 }
 
-@DisableCachingByDefault(because = "Synchronizes local sibling core classes into prepared IntelliJ sandbox library JARs in place")
+@DisableCachingByDefault(because = "Synchronizes local sibling module classes into prepared IntelliJ sandbox library JARs in place")
 abstract class SyncSiblingCoreTask : DefaultTask() {
+    @get:Input
+    abstract val jarNamePrefix: Property<String>
+
     @get:Internal
     abstract val siblingClassesDir: DirectoryProperty
 
@@ -207,6 +225,10 @@ abstract class SyncSiblingCoreTask : DefaultTask() {
 
     @get:Input
     abstract val targetPluginsDirName: Property<String>
+
+    init {
+        jarNamePrefix.convention("stvnadore-core-")
+    }
 
     @TaskAction
     fun sync() {
@@ -227,6 +249,7 @@ abstract class SyncSiblingCoreTask : DefaultTask() {
             return
         }
 
+        val jarPrefix = jarNamePrefix.get()
         val targetDirName = targetPluginsDirName.get()
         val excludedDirNames = setOf(
             "system",
@@ -238,36 +261,37 @@ abstract class SyncSiblingCoreTask : DefaultTask() {
             if (targetDirName == "plugins") "plugins-test" else "plugins"
         )
 
-        val coreJars = sandboxRoot.walkTopDown()
+        val targetJars = sandboxRoot.walkTopDown()
             .onEnter { dir -> dir == sandboxRoot || dir.name !in excludedDirNames }
             .filter { file ->
                 file.isFile &&
-                    isTargetCoreBinaryJar(file.name) &&
+                    isTargetBinaryJar(file.name, jarPrefix) &&
                     hasAncestorNamed(file, sandboxRoot, targetDirName)
             }
             .sortedBy { it.absolutePath }
             .toList()
 
-        coreJars.forEach { coreJar ->
-            cleanupStaleTempFiles(coreJar.parentFile)
-            val differingCount = countDifferingOrMissingEntries(coreJar, siblingFiles)
+        targetJars.forEach { targetJar ->
+            cleanupStaleTempFiles(targetJar.parentFile, jarPrefix)
+            val differingCount = countDifferingOrMissingEntries(targetJar, siblingFiles)
             if (differingCount == 0) {
-                logger.info("Sibling core classes already match sandbox library: ${coreJar.absolutePath}")
+                logger.info("Sibling classes already match sandbox library: ${targetJar.absolutePath}")
             } else {
                 logger.lifecycle(
-                    "Syncing $differingCount updated sibling core file(s) into: ${coreJar.absolutePath}"
+                    "Syncing $differingCount updated sibling file(s) into: ${targetJar.absolutePath}"
                 )
-                rewriteJarAtomically(coreJar, siblingClasses, siblingFiles, differingCount)
+                rewriteJarAtomically(targetJar, siblingClasses, siblingFiles, differingCount)
             }
         }
     }
 
-    private fun isTargetCoreBinaryJar(fileName: String): Boolean =
-        fileName.startsWith("stvnadore-core-") &&
+    private fun isTargetBinaryJar(fileName: String, jarPrefix: String): Boolean =
+        fileName.startsWith(jarPrefix) &&
             fileName.endsWith(".jar") &&
             !fileName.endsWith("-sources.jar") &&
             !fileName.endsWith("-javadoc.jar") &&
-            !fileName.endsWith("-tests.jar")
+            !fileName.endsWith("-tests.jar") &&
+            !fileName.endsWith("-cli.jar")
 
     private fun hasAncestorNamed(file: File, stopExclusive: File, expectedName: String): Boolean {
         var current: File? = file.parentFile
@@ -293,14 +317,14 @@ abstract class SyncSiblingCoreTask : DefaultTask() {
         return sorted
     }
 
-    private fun cleanupStaleTempFiles(libDir: File?) {
+    private fun cleanupStaleTempFiles(libDir: File?, jarPrefix: String) {
         val candidates = libDir?.listFiles() ?: return
         for (candidate in candidates) {
             if (!candidate.isFile || !candidate.name.endsWith(".tmp")) {
                 continue
             }
             if (candidate.name.startsWith("zipfstmp") ||
-                (candidate.name.startsWith("stvnadore-core-") && candidate.name.contains(".sync-"))
+                (candidate.name.startsWith(jarPrefix) && candidate.name.contains(".sync-"))
             ) {
                 deleteQuietly(candidate.toPath())
             }
@@ -486,21 +510,45 @@ abstract class SyncSiblingCoreTask : DefaultTask() {
     }
 }
 
-val syncSiblingCoreToSandbox by tasks.registering(SyncSiblingCoreTask::class) {
-    description = "Syncs sibling core classes to main IDE sandbox plugin libraries (plugins/)"
+val syncSiblingRepoClientToSandbox by tasks.registering(SyncSiblingCoreTask::class) {
+    description = "Syncs sibling repository-client classes to main IDE sandbox plugin libraries (plugins/)"
     group = "verification"
-    siblingClassesDir.set(layout.projectDirectory.dir("../ij_stvnadore_core/target/classes"))
+    jarNamePrefix.set("stvnadore-repository-client-")
+    siblingClassesDir.set(layout.projectDirectory.dir("../ij_stvnadore_repository/stvnadore-repository-client/target/classes"))
     sandboxRootDir.set(layout.projectDirectory.dir(".intellijPlatform/sandbox"))
     targetPluginsDirName.set("plugins")
     mustRunAfter(tasks.prepareSandbox)
 }
 
-val syncSiblingCoreToTestSandbox by tasks.registering(SyncSiblingCoreTask::class) {
-    description = "Syncs sibling core classes to test IDE sandbox plugin libraries (plugins-test/)"
+val syncSiblingCoreToSandbox by tasks.registering(SyncSiblingCoreTask::class) {
+    description = "Syncs sibling core and repository-client classes to main IDE sandbox plugin libraries (plugins/)"
     group = "verification"
+    jarNamePrefix.set("stvnadore-core-")
+    siblingClassesDir.set(layout.projectDirectory.dir("../ij_stvnadore_core/target/classes"))
+    sandboxRootDir.set(layout.projectDirectory.dir(".intellijPlatform/sandbox"))
+    targetPluginsDirName.set("plugins")
+    dependsOn(syncSiblingRepoClientToSandbox)
+    mustRunAfter(tasks.prepareSandbox)
+}
+
+val syncSiblingRepoClientToTestSandbox by tasks.registering(SyncSiblingCoreTask::class) {
+    description = "Syncs sibling repository-client classes to test IDE sandbox plugin libraries (plugins-test/)"
+    group = "verification"
+    jarNamePrefix.set("stvnadore-repository-client-")
+    siblingClassesDir.set(layout.projectDirectory.dir("../ij_stvnadore_repository/stvnadore-repository-client/target/classes"))
+    sandboxRootDir.set(layout.projectDirectory.dir(".intellijPlatform/sandbox"))
+    targetPluginsDirName.set("plugins-test")
+    mustRunAfter(tasks.prepareTestSandbox)
+}
+
+val syncSiblingCoreToTestSandbox by tasks.registering(SyncSiblingCoreTask::class) {
+    description = "Syncs sibling core and repository-client classes to test IDE sandbox plugin libraries (plugins-test/)"
+    group = "verification"
+    jarNamePrefix.set("stvnadore-core-")
     siblingClassesDir.set(layout.projectDirectory.dir("../ij_stvnadore_core/target/classes"))
     sandboxRootDir.set(layout.projectDirectory.dir(".intellijPlatform/sandbox"))
     targetPluginsDirName.set("plugins-test")
+    dependsOn(syncSiblingRepoClientToTestSandbox)
     mustRunAfter(tasks.prepareTestSandbox)
 }
 
@@ -519,7 +567,7 @@ tasks.prepareSandbox {
         val merged = (existing + noisyBundledPlugins).filter { it.isNotEmpty() }.toSortedSet()
         disabledFile.writeText(merged.joinToString("\n") + "\n")
     }
-    finalizedBy(syncSiblingCoreToSandbox)
+    finalizedBy(syncSiblingRepoClientToSandbox, syncSiblingCoreToSandbox)
 }
 
 tasks.buildPlugin {
@@ -541,7 +589,7 @@ tasks.prepareJarSearchableOptions {
 }
 
 tasks.prepareTestSandbox {
-    finalizedBy(syncSiblingCoreToTestSandbox)
+    finalizedBy(syncSiblingRepoClientToTestSandbox, syncSiblingCoreToTestSandbox)
 }
 
 tasks.prepareTest {
@@ -730,6 +778,13 @@ val unitTest = tasks.register<Test>("unitTest") {
     exclude("**/StvnExplicitSumContainerInlayAndLexicalModeTest*.class")
     exclude("**/StvnUniversalUnsignedZeroPluginAlignmentTest*.class")
     exclude("**/StvnIeee754AndJsonPreludePluginAlignmentTest*.class")
+    exclude("**/StvnRepoApiPreludeBridgeTest*.class")
+    exclude("**/StvnRegistrySettingsPersistenceAndPasswordSafeTest*.class")
+    exclude("**/StvnPublishSchemaActionAndPreFlightTest*.class")
+    exclude("**/StvnPrePublishReviewAndFastPathTest*.class")
+    exclude("**/StvnConflictDiffAndSandboxRebindTest*.class")
+    exclude("**/StvnNominalEpochEvolutionTest*.class")
+    exclude("**/StvnRemoteRegistryBrowserPopupTest*.class")
     
     classpath = sourceSets.test.get().runtimeClasspath.filter { file ->
         val path = file.absolutePath.replace('\\', '/').lowercase()

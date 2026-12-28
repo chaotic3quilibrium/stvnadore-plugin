@@ -22,6 +22,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.stvnadore.core.StvnVocabulary;
 import org.stvnadore.core.stdlib.StvnPrelude;
+import org.stvnadore.core.stdlib.StvnRepoApi;
 import org.stvnadore.plugin.StvnFileType;
 import org.stvnadore.plugin.StvnLanguage;
 import org.stvnadore.plugin.psi.StvnNamespaceRules;
@@ -120,6 +121,11 @@ public final class StvnPackageCompletionContributor extends CompletionContributo
                             .withIcon(AllIcons.Nodes.PpLib)
                             .withTypeText(formatPreludePackageTypeText(preludePkg), true));
                     }
+                    for (String repoApiPkg : StvnRepoApi.declaredRepoApiPackages()) {
+                        targetResult.addElement(LookupElementBuilder.create(repoApiPkg)
+                            .withIcon(AllIcons.Nodes.PpLib)
+                            .withTypeText(formatRepoApiPackageTypeText(repoApiPkg), true));
+                    }
 
                     var candidatePackages = StvnFlatDocumentIncludeInspection.isHermeticCompilationUnit(file)
                         ? StvnFlatDocumentIncludeInspection.collectLocalNonReservedPackages(file)
@@ -153,6 +159,14 @@ public final class StvnPackageCompletionContributor extends CompletionContributo
             return "Standard Library Prelude (" + typeCount + " types, " + constCount + " constants)";
         }
         return "Standard Library Prelude (" + typeCount + " types)";
+    }
+
+    private static String formatRepoApiPackageTypeText(String repoApiPkg) {
+        String typePrefix = repoApiPkg + "/";
+        long typeCount = StvnRepoApi.repoApiCatalog().nominalTypes().keySet().stream()
+            .filter(k -> k.startsWith(typePrefix) && k.indexOf('/', typePrefix.length()) < 0)
+            .count();
+        return "Bundled Control-Plane Schema (" + typeCount + " types)";
     }
 
     private static void addUseElementBlockCompletions(
@@ -291,6 +305,11 @@ public final class StvnPackageCompletionContributor extends CompletionContributo
         if (StvnPrelude.isPreludePackageTarget(targetPkg)) {
             PsiFile preludeFile = StvnPreludeBridge.getPreludeFile(project);
             collectPackageSymbolsFromFile(preludeFile, targetPkg, symbols, "Prelude Symbol");
+            return symbols;
+        }
+        if (StvnRepoApi.isRepoApiPackageTarget(targetPkg)) {
+            PsiFile repoApiFile = StvnPreludeBridge.getRepoApiFile(project);
+            collectPackageSymbolsFromFile(repoApiFile, targetPkg, symbols, "Control-Plane Symbol");
             return symbols;
         }
         collectPackageSymbolsFromFile(file, targetPkg, symbols, targetPkg);

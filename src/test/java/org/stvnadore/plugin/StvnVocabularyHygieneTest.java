@@ -3,6 +3,7 @@ package org.stvnadore.plugin;
 import junit.framework.TestCase;
 import org.jspecify.annotations.NullMarked;
 import org.stvnadore.core.StvnVocabulary;
+import org.stvnadore.core.stdlib.StvnRepoApi;
 
 import java.io.File;
 import java.io.IOException;
@@ -51,6 +52,15 @@ public final class StvnVocabularyHygieneTest extends TestCase {
         // Dual-track prefix sigils
         ":", "#"
     );
+
+    private static final Set<String> FORBIDDEN_BUNDLED_REPO_API_LITERALS = buildForbiddenRepoApiLiterals();
+
+    private static Set<String> buildForbiddenRepoApiLiterals() {
+        var combined = new java.util.LinkedHashSet<String>();
+        combined.addAll(StvnRepoApi.declaredRepoApiPackages());
+        combined.addAll(StvnRepoApi.repoApiCatalog().nominalTypes().keySet());
+        return java.util.Collections.unmodifiableSet(combined);
+    }
 
     private static final Pattern INVENTED_TYPE_LITERAL_PATTERN = Pattern.compile(
         ":(?:Value|Any|Record|Product|MapEntry|Optional|Variant|Tagged)\\b"
@@ -106,7 +116,8 @@ public final class StvnVocabularyHygieneTest extends TestCase {
         ".stvn_incl",
         ".stvn_bin",
         ".stvn_f",
-        "ERR_UNFENCED_BLOCK_STRING_PROHIBITED"
+        "ERR_UNFENCED_BLOCK_STRING_PROHIBITED",
+        "application/vnd.stvn"
     );
 
     private static final List<String> FORBIDDEN_RAW_ANTLR_JARGON_IN_MAIN = List.of(
@@ -410,7 +421,8 @@ public final class StvnVocabularyHygieneTest extends TestCase {
             Matcher m = DOUBLE_QUOTED_STRING_PATTERN.matcher(codePortion);
             while (m.find()) {
                 String literalValue = m.group(1);
-                if (FORBIDDEN_EXACT_STRING_LITERALS.contains(literalValue)) {
+                if (FORBIDDEN_EXACT_STRING_LITERALS.contains(literalValue)
+                        || FORBIDDEN_BUNDLED_REPO_API_LITERALS.contains(literalValue)) {
                     violations.add(file + ":" + (i + 1) + " -> hardcoded literal \"" + literalValue + "\" in: " + trimmed);
                 }
             }
