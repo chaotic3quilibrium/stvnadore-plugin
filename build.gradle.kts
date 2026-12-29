@@ -25,7 +25,7 @@ plugins {
 }
 
 group = "io.github.chaotic3quilibrium"
-version = "2.1.0-SNAPSHOT"
+version = "2.1.0"
 
 repositories {
     mavenLocal() // Prioritize local Maven repository for stvnadore-core SDK
@@ -57,11 +57,11 @@ dependencies {
     if (siblingRepoClientClasses.exists() && siblingRepoClientClasses.isDirectory) {
         implementation(files(siblingRepoClientClasses))
     }
-    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.1.0-SNAPSHOT")
-    implementation("io.github.chaotic3quilibrium:stvnadore-repository-client:2.1.0-SNAPSHOT")
+    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.1.0")
+    implementation("io.github.chaotic3quilibrium:stvnadore-repository-client:2.1.0")
     
     // 2. Local Maven dependency for zip classifier fixtures
-    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.1.0-SNAPSHOT:fixtures@zip")
+    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.1.0:fixtures@zip")
 
     // 3. Modern IntelliJ Platform SDK (2025.3) and Testing Frameworks
     intellijPlatform {
@@ -134,7 +134,7 @@ intellijPlatform {
             </ul>
         """.trimIndent())
         changeNotes.set("""
-            <h3>2.1.0 - 2026.12.24</h3>
+            <h3>2.1.0 - 2026.12.29</h3>
             <p>Feature release aligning <b>STVN Language Support</b> with <b>STVN 2.1.0</b> (<code>stvnadore-core:2.1.0</code> and <code>stvnadore-repository-client:2.1.0</code>), adding three-tier schema registry configuration, Environment-Tiered Pre-Publish Review, 1-click side-by-side <code>409</code> Diff Viewer and sandbox draft rebinding, undoable Nominal Epoch Evolution, and the interactive Remote Schema Registry Browser.</p>
             <ul>
               <li><b>Three-Tier Schema Registry Profiles &amp; OS PasswordSafe:</b> Configurable IDE-wide, VCS-shareable (<code>.idea/stvnadore-registries.xml</code>), and developer-local workspace registry profiles under <b>Settings | Tools | STVN Schema Registries</b> with <code>PasswordSafe</code> Bearer credential storage and cancellable <code>application/stvn-bin</code> <b>Test Connection</b> health probes.</li>
