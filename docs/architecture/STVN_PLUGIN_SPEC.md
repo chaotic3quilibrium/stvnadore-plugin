@@ -10,7 +10,7 @@
 - `STVN_LANGUAGE_SPEC.md` (STVN 2.1.0 baseline)  
 - `STVN-VOP-MANIFESTO.md` (Value-Oriented Programming Canonical Foundations)  
 - [`docs/architecture/STVN_REPOSITORY_SPEC.md`](file:///c:/Projects/Java/stvnadore/ij_stvnadore_repository/docs/architecture/STVN_REPOSITORY_SPEC.md) (STVN 2.1.0 baseline)  
-- [`docs/architecture/STVN_CHESS_SHOWCASE_SPEC.md`](file:///c:/Projects/Java/stvnadore/ij_stvnadore_example_chess/docs/architecture/STVN_CHESS_SHOWCASE_SPEC.md) (STVN 2.0.0 baseline)  
+- [`docs/architecture/STVN_CHESS_SHOWCASE_SPEC.md`](file:///c:/Projects/Java/stvnadore/ij_stvnadore_example_chess/docs/architecture/STVN_CHESS_SHOWCASE_SPEC.md) (STVN 2.1.0 baseline)  
 **Toolchain:** Java 21 LTS | Gradle 8.x / 9.x (Configuration Cache Enabled) | IntelliJ Platform SDK 2025.3  
 
 ---
