@@ -25,7 +25,7 @@ plugins {
 }
 
 group = "io.github.chaotic3quilibrium"
-version = "2.1.0"
+version = "2.2.0-SNAPSHOT"
 
 repositories {
     mavenLocal() // Prioritize local Maven repository for stvnadore-core SDK
@@ -57,11 +57,11 @@ dependencies {
     if (siblingRepoClientClasses.exists() && siblingRepoClientClasses.isDirectory) {
         implementation(files(siblingRepoClientClasses))
     }
-    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.1.0")
-    implementation("io.github.chaotic3quilibrium:stvnadore-repository-client:2.1.0")
+    implementation("io.github.chaotic3quilibrium:stvnadore-core:2.2.0-SNAPSHOT")
+    implementation("io.github.chaotic3quilibrium:stvnadore-repository-client:2.2.0-SNAPSHOT")
     
     // 2. Local Maven dependency for zip classifier fixtures
-    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.1.0:fixtures@zip")
+    stvnFixtures("io.github.chaotic3quilibrium:stvnadore-core:2.2.0-SNAPSHOT:fixtures@zip")
 
     // 3. Modern IntelliJ Platform SDK (2025.3) and Testing Frameworks
     intellijPlatform {
